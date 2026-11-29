@@ -94,6 +94,9 @@ document.querySelector('#results-panel .results').addEventListener('click', (e) 
     toolSelect.dispatchEvent(new Event('change'));
 
     const params = JSON.parse(card.dataset.params || '{}');
+    const failed = [...card.querySelectorAll('[data-failed-sources] span[title]')].map((s) => s.title);
+    const links = card.dataset.source ? [card.dataset.source] : failed;
+    if (links.length && Array.isArray(params.urls)) params.urls = links;
     const fieldset = document.querySelector(`fieldset[data-tool="${option.value}"]`);
     for (const [key, value] of Object.entries(params)) {
         const field = fieldset.querySelector(`[name="${key}"]`);

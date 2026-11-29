@@ -140,7 +140,7 @@ def _require_provider(body: GenerateLinks, owner_id: int) -> None:
         msg = "Add this domain on Self links first"
         raise RefusedError(msg)
     [state] = [p for p in link_keys.provider_states(owner_id) if p.key == body.provider]
-    if problem := _no_room(state, len(set(body.account_ids))):
+    if problem := _no_room(state, len(set(body.account_ids)) or 1):
         raise RefusedError(problem)
 
 
@@ -149,6 +149,9 @@ def planned(body: GenerateLinks, owner_id: int) -> list[int]:
         msg = f"At most {settings.links.max_generate} links at once"
         raise RefusedError(msg)
     _require_provider(body, owner_id)
+    if body.creator and body.creator not in list_creators(owner_id):
+        msg = "Unknown creator"
+        raise NotFoundError(msg)
     mine = {a.id: a for a in short_links.source_accounts(list_accounts(owner_id))}
     if any(i not in mine for i in body.account_ids):
         msg = "Account not tracked"

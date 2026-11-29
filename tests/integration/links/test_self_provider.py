@@ -63,7 +63,9 @@ def test_create_lists_a_live_gated_link():
     rid = _make_live_link(user.id, "dany", "mybridge.test", "https://onlyfans.com/dany")
 
     provider = _client(user.id)
-    links = provider.list_links()
+    listing = provider.list_links()
+    links = listing.links
+    assert listing.complete is True
     assert [x.slug for x in links] == ["dany"]
     link = links[0]
     assert link.remote_id == rid == "mybridge.test/dany"
@@ -116,4 +118,4 @@ def test_delete_drops_it_from_the_listing():
 
     short_links.set_status([link_id], "deleting")
     provider.delete(rid)
-    assert provider.list_links() == []
+    assert provider.list_links().links == []

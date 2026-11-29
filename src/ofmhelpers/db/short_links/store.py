@@ -10,12 +10,14 @@ from ofmhelpers.db.short_links.catalog import (
     Usage,
     detect_target,
     provider_infos,
+    targets,
 )
 from ofmhelpers.db.short_links.models import AccountLinks, ProviderState, ShortLink
 from ofmhelpers.db.short_links.repository import ShortLinkRepository
 from ofmhelpers.db.short_links.schema import PlannedLink, utc_today
 from ofmhelpers.db.tracked_accounts.models import names_of
 lazy from ofmhelpers.db.short_links.catalog import LinkDays
+lazy from ofmhelpers.db.short_links.catalog.schema import RemoteListing
 lazy from ofmhelpers.db.short_links.models import GenerateLinks
 lazy from ofmhelpers.db.short_links.schema import LinkSyncKey
 lazy from ofmhelpers.db.tracked_accounts.schema import TrackedAccount
@@ -115,9 +117,15 @@ def plan(
 ) -> list[PlannedLink]:
     rules = provider_infos()[form.provider].slug
     taken = taken_slugs(user_id, form.provider, form.domain)
-    planned = []
+    destination = str(form.destination)
+    names: dict[int | None, str] = {}
     for account in accounts:
-        base = rules.make(account.handle)
+        names[account.id] = account.handle
+    if not names:
+        names[None] = targets()[form.target].profile_name(destination)
+    planned: list[PlannedLink] = []
+    for account_id, name in names.items():
+        base = rules.make(name)
         slug, n = base, 1
         while slug in taken:
             n += 1
@@ -127,9 +135,9 @@ def plan(
             PlannedLink(
                 slug=slug,
                 domain=form.domain,
-                destination=str(form.destination),
+                destination=destination,
                 target=form.target,
-                account_id=account.id,
+                account_id=account_id,
                 creator=form.creator,
             ),
         )
@@ -167,6 +175,15 @@ def set_slug(link_id: int, slug: str) -> None:
     _repository().set_slug(link_id, slug)
 
 
+def set_destination(link_id: int, owner: int, destination: str) -> None:
+    _repository().set_destination(
+        link_id,
+        owner,
+        destination,
+        detect_target(destination),
+    )
+
+
 def gated(link_ids: list[int]) -> None:
     _repository().set_adult(link_ids)
 
@@ -186,7 +203,7 @@ def assign_creator(
 def record_sync(
     user_id: int,
     provider: str,
-    remotes: list[RemoteLink],
+    listing: RemoteListing,
     days: list[LinkDays],
     accounts: list[TrackedAccount],
 ) -> None:
@@ -194,10 +211,14 @@ def record_sync(
     _repository().record_sync(
         user_id,
         provider,
-        [{**r.model_dump(), "target": detect_target(r.destination)} for r in remotes],
+        [
+            {**r.model_dump(), "target": detect_target(r.destination)}
+            for r in listing.links
+        ],
         {d.remote_id: [x.model_dump(mode="json") for x in d.days] for d in days},
         by_slug,
         settings.links.create_ttl_s,
+        drop_unlisted=listing.complete,
     )
 
 

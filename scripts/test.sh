@@ -104,7 +104,18 @@ case "${1:-}" in
         fi
         echo "test.sh: affected: ${#picked[@]} test files:"
         printf '  %s\n' "${picked[@]}"
-        args=(-m "not e2e and not live and not snapshot and not paid" "${parallel[@]}" "${picked[@]}" "$@")
+        browser_files=()
+        plain_files=()
+        for file in "${picked[@]}"; do
+            if [[ "$file" == tests/e2e/* ]]; then browser_files+=("$file"); else plain_files+=("$file"); fi
+        done
+        selected="not live and not snapshot and not paid"
+        if [[ ${#plain_files[@]} -eq 0 ]]; then
+            args=(-m "e2e and $selected" "${browser_files[@]}" "$@")
+        else
+            args=(-m "not e2e and $selected" "${parallel[@]}" "${plain_files[@]}" "$@")
+            [[ ${#browser_files[@]} -eq 0 ]] || browser_args=(-m "e2e and $selected" "${browser_files[@]}" "$@")
+        fi
         ;;
     *) preset=files; args=("${parallel[@]}" "$@") ;;
 esac

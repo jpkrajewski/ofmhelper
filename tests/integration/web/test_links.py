@@ -1,6 +1,8 @@
 # Copyright (C) 2026 jpkrajewski
 
+import json
 from datetime import timedelta
+lazy import logging
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +12,7 @@ from statements import counting
 
 from ofmhelpers.db.jobs.store import history
 from ofmhelpers.db.models import ShortLinkRow
+from ofmhelpers.db.self_links import store as self_links
 from ofmhelpers.db.session import session_scope
 from ofmhelpers.db.short_links import store as short_links
 from ofmhelpers.db.short_links.schema import LinkSyncKey, PlannedLink, utc_today
@@ -19,13 +22,17 @@ from ofmhelpers.db.users.schema import Role, UserForm
 from ofmhelpers.features.links import keys as link_keys
 from ofmhelpers.features.links import sync as link_sync
 from ofmhelpers.integrations.outbound import FakeReply
+from ofmhelpers.integrations.short_links import NewLink
+from ofmhelpers.integrations.short_links.errors import LinkError
 from ofmhelpers.integrations.short_links.fake import (
     BOUNCY_FAKE_KEY,
     OOPSIE_FAKE_KEY,
     FakeBouncy,
+    FakeOopsie,
     fake_bouncy,
     fake_oopsie,
 )
+from ofmhelpers.integrations.short_links.providers import oopsie as oopsie_provider
 from ofmhelpers.integrations.short_links.providers.bouncy import BouncyProvider
 from ofmhelpers.integrations.short_links.providers.oopsie import OopsieProvider
 from ofmhelpers.web.main import app
@@ -151,10 +158,10 @@ def test_oopsie_links_are_direct_deeplinks_with_the_age_gate(client, admin):
     )
     assert response.status_code == 202
     page = fake_oopsie().pages["rachel.rose"]
-    assert page.theme["age_gate"] is True
-    assert page.theme["page_type"] == "direct"
-    assert page.theme["preferred_public_host"] == "cutie.bio"
-    assert page.theme["destination_url"] == "https://onlyfans.com/rachel.rosee/c124"
+    assert page.theme.age_gate is True
+    assert page.theme.page_type == "direct"
+    assert page.theme.preferred_public_host == "cutie.bio"
+    assert page.theme.destination_url == "https://onlyfans.com/rachel.rosee/c124"
     assert _links(admin.id)["rachel.rose"].url == "https://cutie.bio/rachel.rose"
 
 
@@ -295,7 +302,7 @@ def test_sync_imports_links_matches_accounts_and_stores_days(client, admin):
     assert dany.target == "stacked"
     assert (dany.views(7), dany.clicks(7), dany.clicks(30)) == (10, 8, 48)
     assert links["ungated"].adult is True
-    assert fake_oopsie().pages["ungated"].theme["age_gate"] is True
+    assert fake_oopsie().pages["ungated"].theme.age_gate is True
     page = client.get("/links?period=30")
     assert "without the 18+ confirmation" not in page.text
     assert "48" in page.text
@@ -354,7 +361,7 @@ def test_turn_on_18_plus_for_an_ungated_page(client, admin):
     link_sync.sync_now(admin.id)
     [link] = short_links.list_links(admin.id)
     assert client.post("/links/adult", json={"ids": [link.id]}).json() == {"count": 1}
-    assert fake_oopsie().pages["ungated"].theme["age_gate"] is True
+    assert fake_oopsie().pages["ungated"].theme.age_gate is True
     assert short_links.list_links(admin.id)[0].adult is True
 
 
@@ -549,7 +556,7 @@ def test_a_sync_on_an_odd_answer_is_recorded_not_lost(client, admin, monkeypatch
     monkeypatch.setattr(BouncyProvider, "list_links", odd)
     link_sync.sync_now(admin.id, "bouncy")
     [state] = [s for s in link_keys.provider_states(admin.id) if s.key == "bouncy"]
-    assert state.error == "Sync failed (KeyError): 'pagination'"
+    assert state.error == "Sync failed: try again later"
     due = [LinkSyncKey(user_id=admin.id, provider="bouncy")]
     assert short_links.claim_due(due) == []
 
@@ -614,3 +621,438 @@ def test_a_sync_writes_every_links_days_in_one_delete_and_one_insert(admin):
         "two": 8,
         "three": 8,
     }
+
+
+STACKED = "https://www.stacked.com/@dane_walker_johnson"
+
+
+def _edit(client, link_id: int, destination: str):
+    return client.post(
+        "/links/destination",
+        json={"id": link_id, "destination": destination},
+    )
+
+
+def test_edit_changes_a_bouncy_links_destination_there_and_here(client, admin):
+    _generate(client, _accounts(admin.id, "Dane", "dane.walker"))
+    [link] = short_links.list_links(admin.id)
+
+    assert _edit(client, link.id, STACKED).status_code == 204
+
+    assert fake_bouncy().links[link.remote_id].destination == STACKED
+    [edited] = short_links.list_links(admin.id)
+    assert (edited.destination, edited.target) == (STACKED, "stacked")
+
+
+def test_edit_changes_an_oopsie_page_and_keeps_its_18_plus_gate(client, admin):
+    fake_oopsie().add_page("danewalker", "https://www.stacked.com/@dane_old")
+    link_sync.sync_now(admin.id)
+    [link] = short_links.list_links(admin.id)
+
+    assert _edit(client, link.id, STACKED).status_code == 204
+
+    theme = fake_oopsie().pages["danewalker"].theme
+    assert (theme.destination_url, theme.age_gate) == (STACKED, True)
+    assert short_links.list_links(admin.id)[0].destination == STACKED
+
+
+def test_edit_points_our_own_bridge_page_at_the_new_destination(client, admin):
+    self_links.add_domain("mybridge.test", None)
+    ids = _accounts(admin.id, "Dane", "dane.walker")
+    _generate(client, ids, provider="self", domain="mybridge.test")
+    [link] = short_links.list_links(admin.id)
+
+    assert _edit(client, link.id, STACKED).status_code == 204
+
+    bridge = self_links.bridge_target("mybridge.test", link.slug)
+    assert bridge.destination == STACKED
+
+
+def test_edit_refuses_a_link_that_is_no_known_target_page(client, admin):
+    _generate(client, _accounts(admin.id, "Dane", "dane.walker"))
+    [link] = short_links.list_links(admin.id)
+
+    answer = _edit(client, link.id, "https://example.com/dane")
+
+    assert answer.status_code == 422
+    assert short_links.list_links(admin.id)[0].destination == FANVUE
+
+
+def test_edit_of_someone_elses_link_is_not_found(client, admin):
+    _generate(client, _accounts(admin.id, "Dane", "dane.walker"))
+    [link] = short_links.list_links(admin.id)
+    sign_in(client)
+
+    assert _edit(client, link.id, STACKED).status_code == 404
+    assert fake_bouncy().links[link.remote_id].destination == FANVUE
+
+
+def test_no_model_makes_one_link_tied_to_no_account_and_no_model(client, admin):
+    ids = _accounts(admin.id, "Dane", "dane.walker")
+
+    answer = _generate(client, ids, creator="", destination=FANVUE)
+
+    assert answer.json() == {"count": 1}
+    [link] = short_links.list_links(admin.id)
+    assert (link.slug, link.account_id, link.creator) == ("walker_dane", None, None)
+    assert link.destination == FANVUE
+    assert _generate(client, [], creator="").json() == {"count": 1}
+    slugs: set[str] = set()
+    for made in short_links.list_links(admin.id):
+        slugs.add(made.slug)
+    assert len(slugs) == 2
+
+
+def test_generate_refuses_a_model_that_does_not_exist(client, admin):
+    ids = _accounts(admin.id, "Dane", "dane.walker")
+
+    assert _generate(client, ids, creator="Nobody").status_code == 404
+    assert short_links.list_links(admin.id) == []
+
+
+def test_edit_waits_for_a_link_still_being_deleted(client, admin):
+    _generate(client, _accounts(admin.id, "Dane", "dane.walker"))
+    [link] = short_links.list_links(admin.id)
+    short_links.set_status([link.id], "deleting")
+
+    answer = _edit(client, link.id, STACKED)
+
+    assert answer.status_code == 400
+    assert "still being made or deleted" in answer.json()["detail"]
+    assert fake_bouncy().links[link.remote_id].destination == FANVUE
+
+
+def test_edit_refuses_an_unreadable_provider_answer(client, admin, monkeypatch):
+    _generate(client, _accounts(admin.id, "Dane", "dane.walker"))
+    [link] = short_links.list_links(admin.id)
+    monkeypatch.setattr(
+        FakeBouncy,
+        "handle",
+        lambda self, request: FakeReply(status=200, body=b"<html>busy</html>"),
+    )
+
+    answer = _edit(client, link.id, STACKED)
+
+    assert answer.status_code == 400
+    assert short_links.list_links(admin.id)[0].destination == FANVUE
+
+
+def test_edit_refuses_an_unreadable_oopsie_answer(client, admin, monkeypatch):
+    fake_oopsie().add_page("danewalker", "https://www.stacked.com/@dane_old")
+    link_sync.sync_now(admin.id)
+    [link] = short_links.list_links(admin.id)
+    monkeypatch.setattr(
+        FakeOopsie,
+        "handle",
+        lambda self, request: FakeReply(status=200, body=b"<html>busy</html>"),
+    )
+
+    answer = _edit(client, link.id, STACKED)
+
+    assert answer.status_code == 400
+    assert short_links.list_links(admin.id)[0].destination == (
+        "https://www.stacked.com/@dane_old"
+    )
+
+
+def test_edit_shows_the_providers_refusal_and_keeps_the_old_destination(
+    client,
+    admin,
+):
+    _generate(client, _accounts(admin.id, "Dane", "dane.walker"))
+    [link] = short_links.list_links(admin.id)
+    fake_bouncy().remove(link.remote_id)
+
+    answer = _edit(client, link.id, STACKED)
+
+    assert answer.status_code == 400
+    assert "Deeplink not found" in answer.json()["detail"]
+    assert short_links.list_links(admin.id)[0].destination == FANVUE
+
+
+def _has_trace(record: logging.LogRecord) -> bool:
+    return record.exc_info is not None
+
+
+def _answering(monkeypatch, fake: type, body: object) -> None:
+    monkeypatch.setattr(
+        fake,
+        "handle",
+        lambda self, request: FakeReply.json_body(body),
+    )
+
+
+@pytest.mark.parametrize(
+    ("call", "body"),
+    [
+        (BouncyProvider.list_links, {"data": {}, "pagination": {"hasMore": False}}),
+        (BouncyProvider.list_links, {"data": [], "pagination": {}}),
+        (BouncyProvider.usage, {"success": True, "data": {"links": {"total": "x"}}}),
+    ],
+)
+def test_a_malformed_bouncy_answer_is_a_link_error(monkeypatch, caplog, call, body):
+    _answering(monkeypatch, FakeBouncy, body)
+    provider = BouncyProvider(BOUNCY_FAKE_KEY)
+
+    with pytest.raises(LinkError) as refused:
+        call(provider)
+
+    assert str(refused.value) == "Bouncy sent an answer we could not read: try again"
+    [logged] = filter(_has_trace, caplog.records)
+    assert "unreadable answer" in logged.getMessage()
+    assert "data" in logged.getMessage()
+
+
+@pytest.mark.parametrize(
+    ("call", "body"),
+    [
+        (OopsieProvider.list_links, {"success": True, "data": {"slug": "x"}}),
+        (OopsieProvider.list_links, {"data": []}),
+        (OopsieProvider.usage, {"success": True, "data": {"pages_used": "many"}}),
+    ],
+)
+def test_a_malformed_oopsie_answer_is_a_link_error(monkeypatch, caplog, call, body):
+    _answering(monkeypatch, FakeOopsie, body)
+    provider = OopsieProvider(OOPSIE_FAKE_KEY)
+
+    with pytest.raises(LinkError) as refused:
+        call(provider)
+
+    assert str(refused.value) == "Oopsie sent an answer we could not read: try again"
+    [logged] = filter(_has_trace, caplog.records)
+    assert "unreadable answer" in logged.getMessage()
+
+
+@pytest.mark.parametrize(
+    ("fake", "body"),
+    [
+        (FakeBouncy, {"success": True, "data": {"links": {"total": "x"}}}),
+        (FakeOopsie, {"success": True, "data": {"pages_used": "many"}}),
+    ],
+)
+def test_a_sync_shows_a_malformed_answer_as_unreadable_and_keeps_no_link(
+    client,
+    admin,
+    monkeypatch,
+    fake,
+    body,
+):
+    _answering(monkeypatch, fake, body)
+
+    link_sync.sync_now(admin.id)
+
+    assert short_links.list_links(admin.id) == []
+    assert "sent an answer we could not read: try again" in client.get("/links").text
+
+
+def _breaking_row(monkeypatch, fake: type, slug: str, field: str) -> None:
+    answer = fake.handle
+
+    def handle(self, request):
+        reply = answer(self, request)
+        body = json.loads(reply.body)
+        rows = body.get("data") if request.method == "GET" else None
+        for row in rows if isinstance(rows, list) else []:
+            if row.get("slug") == slug:
+                row[field] = "maybe"
+        return FakeReply.json_body(body, reply.status)
+
+    monkeypatch.setattr(fake, "handle", handle)
+
+
+def _keeps_the_unreadable_link(admin, monkeypatch, fake: type, field: str) -> None:
+    link_sync.sync_now(admin.id)
+    assert _links(admin.id)["broken"].views(7) == 5
+    _breaking_row(monkeypatch, fake, "broken", field)
+
+    link_sync.sync_now(admin.id)
+
+    links = _links(admin.id)
+    assert {"broken", "fine"} <= set(links)
+    assert links["broken"].views(7) == 5
+    assert links["broken"].status == "active"
+
+
+def test_a_bouncy_sync_keeps_a_link_whose_listed_row_is_unreadable(
+    client,
+    admin,
+    monkeypatch,
+):
+    fake_bouncy().add_link("broken", FANVUE)
+    fake_bouncy().add_link("fine", FANVUE)
+    fake_bouncy().set_traffic("broken", utc_today(), 5, 3)
+
+    _keeps_the_unreadable_link(admin, monkeypatch, FakeBouncy, "isActive")
+
+
+def test_an_oopsie_sync_keeps_a_link_whose_listed_row_is_unreadable(
+    client,
+    admin,
+    monkeypatch,
+):
+    fake_oopsie().add_page("broken", FANVUE)
+    fake_oopsie().add_page("fine", FANVUE)
+    fake_oopsie().set_traffic("broken", utc_today(), 5, 3)
+
+    _keeps_the_unreadable_link(admin, monkeypatch, FakeOopsie, "is_active")
+
+
+def test_an_incomplete_listing_still_fails_a_stale_link_and_a_later_one_heals_it(
+    client,
+    admin,
+    monkeypatch,
+):
+    [account] = _accounts(admin.id, "Dane", "lost.one")
+    planned = PlannedLink(
+        slug="lost-one",
+        domain="bouncy.ai",
+        destination=FANVUE,
+        target="fanvue",
+        account_id=account,
+        creator="Dane",
+    )
+    short_links.add_creating(admin.id, "bouncy", [planned])
+    with session_scope() as s:
+        s.execute(text("SET LOCAL session_replication_role = replica"))
+        s.query(ShortLinkRow).update(
+            {ShortLinkRow.created_at: func.now() - text("interval '1 hour'")},
+        )
+    fake_bouncy().add_link("broken", FANVUE)
+    _breaking_row(monkeypatch, FakeBouncy, "broken", "isActive")
+
+    link_sync.sync_now(admin.id)
+
+    assert _links(admin.id)["lost-one"].status == "failed"
+    fake_bouncy().remove("broken")
+    fake_bouncy().add_link("lost-one", FANVUE)
+
+    link_sync.sync_now(admin.id)
+
+    assert _links(admin.id)["lost-one"].status == "active"
+
+
+def test_a_row_target_is_saved_only_for_its_owner(client, admin):
+    _generate(client, _accounts(admin.id, "Dane", "dane.walker"))
+    [link] = short_links.list_links(admin.id)
+
+    short_links.set_destination(link.id, admin.id + 1000, STACKED)
+    assert short_links.list_links(admin.id)[0].destination == FANVUE
+
+    short_links.set_destination(link.id, admin.id, STACKED)
+    assert short_links.list_links(admin.id)[0].destination == STACKED
+
+
+def test_a_bouncy_link_whose_create_answer_is_unreadable_is_still_gated(monkeypatch):
+    answer = FakeBouncy.handle
+
+    def no_created_at(self, request):
+        reply = answer(self, request)
+        if request.method != "POST":
+            return reply
+        body = json.loads(reply.body)
+        del body["data"]["createdAt"]
+        return FakeReply.json_body(body, reply.status)
+
+    monkeypatch.setattr(FakeBouncy, "handle", no_created_at)
+
+    with pytest.raises(LinkError, match="sent an answer we could not read"):
+        BouncyProvider(BOUNCY_FAKE_KEY).create(
+            NewLink(slug="half-read", domain="bouncy.ai", destination=FANVUE),
+        )
+
+    assert fake_bouncy().adult == {"half-read"}
+
+
+class _RecordedLock:
+    def __init__(self, held: list[list[str]]) -> None:
+        self.held = held
+        self.before = 0
+
+    def acquire(self) -> bool:
+        self.before = len(fake_oopsie().calls)
+        return True
+
+    def release(self) -> None:
+        self.held.append(fake_oopsie().calls[self.before :])
+
+
+class _RecordingRedis:
+    def __init__(self) -> None:
+        self.keys: list[str] = []
+        self.held: list[list[str]] = []
+
+    def lock(self, key: str, timeout: int, blocking_timeout: int) -> _RecordedLock:
+        self.keys.append(f"{key} {timeout}/{blocking_timeout}")
+        return _RecordedLock(self.held)
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda provider: provider.enable_adult("ungated"),
+        lambda provider: provider.set_destination("ungated", STACKED),
+    ],
+)
+def test_an_oopsie_write_holds_the_page_lock_from_read_to_patch(monkeypatch, write):
+    fake_oopsie().add_page("ungated", "https://onlyfans.com/x", age_gate=False)
+    redis = _RecordingRedis()
+    monkeypatch.setattr(oopsie_provider, "get_redis", lambda: redis)
+
+    write(OopsieProvider(OOPSIE_FAKE_KEY))
+
+    assert redis.keys == ["links:write:oopsie:ungated 120/120"]
+    assert redis.held == [["GET /api/pages/ungated", "PATCH /api/pages/ungated"]]
+    assert fake_oopsie().pages["ungated"].theme.age_gate is True
+
+
+class _BusyLock(_RecordedLock):
+    def acquire(self) -> bool:
+        return False
+
+
+class _BusyRedis(_RecordingRedis):
+    def lock(self, key: str, timeout: int, blocking_timeout: int) -> _BusyLock:
+        self.keys.append(f"{key} {timeout}/{blocking_timeout}")
+        return _BusyLock(self.held)
+
+
+def test_an_oopsie_write_waits_out_a_busy_page_and_never_writes_unlocked(monkeypatch):
+    fake_oopsie().add_page("busy", "https://onlyfans.com/x")
+    redis = _BusyRedis()
+    monkeypatch.setattr(oopsie_provider, "get_redis", lambda: redis)
+
+    with pytest.raises(LinkError, match="being changed right now"):
+        OopsieProvider(OOPSIE_FAKE_KEY).set_destination("busy", STACKED)
+
+    assert redis.keys == ["links:write:oopsie:busy 120/120"]
+    assert "PATCH /api/pages/busy" not in fake_oopsie().calls
+    assert fake_oopsie().pages["busy"].theme.destination_url == "https://onlyfans.com/x"
+
+
+def test_an_html_error_page_shows_a_plain_sentence_not_its_markup(monkeypatch):
+    monkeypatch.setattr(
+        FakeBouncy,
+        "handle",
+        lambda self, request: FakeReply.text("<html>Cloudflare 502</html>", 502),
+    )
+
+    with pytest.raises(LinkError) as refused:
+        BouncyProvider(BOUNCY_FAKE_KEY).list_links()
+
+    assert str(refused.value) == "Bouncy could not list links: Bouncy answered HTTP 502"
+
+
+def test_an_unreadable_answer_never_carries_its_body_in_the_error(monkeypatch, caplog):
+    secret = "https://onlyfans.com/private-destination"
+    _answering(
+        monkeypatch,
+        FakeBouncy,
+        {"data": [], "pagination": {"hasMore": secret}},
+    )
+
+    with pytest.raises(LinkError) as refused:
+        BouncyProvider(BOUNCY_FAKE_KEY).list_links()
+
+    assert secret not in str(refused.value)
+    assert secret not in str(refused.value.__cause__)
+    assert caplog.text.count(secret) == 1

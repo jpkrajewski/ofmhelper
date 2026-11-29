@@ -4,11 +4,12 @@ import hashlib
 import logging
 import time
 from abc import ABC, abstractmethod
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, ClassVar
 lazy from datetime import date
 
 import requests
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from redis import RedisError
 
 from ofmhelpers.cache import get_redis
@@ -21,12 +22,16 @@ from ofmhelpers.integrations.short_links.errors import (
     QuotaError,
     RateLimitedError,
 )
+from ofmhelpers.integrations.short_links.providers.constants import (
+    short_links_constants,
+)
 lazy from ofmhelpers.db.short_links.catalog.schema import (
     LinkDays,
     LinkHours,
     NewLink,
     ProviderInfo,
     RemoteLink,
+    RemoteListing,
     Usage,
 )
 
@@ -40,16 +45,52 @@ class RequestHeaders(BaseModel):
     pass
 
 
+class ProviderErrorDetail(BaseModel):
+    message: str | None = None
+    code: str | None = None
+
+
+class ProviderError(BaseModel):
+    error: str | ProviderErrorDetail | None = None
+    message: str | None = None
+    details: list[JsonValue] = Field(default_factory=list)
+    code: str | None = None
+
+    @property
+    def error_code(self) -> str | None:
+        if isinstance(self.error, ProviderErrorDetail) and self.error.code:
+            return self.error.code
+        return self.code
+
+    def text(self) -> str:
+        error = self.error
+        if isinstance(error, ProviderErrorDetail):
+            error = error.message
+        parts: list[str] = []
+        if error:
+            parts.append(error)
+        if self.message and self.message != error:
+            parts.append(self.message)
+        if self.details:
+            parts.append("; ".join(map(str, self.details[:3])))
+        return ": ".join(parts)
+
+
+class WireModel(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+
 def listed[T](
     provider: str,
     rows: Iterable[T],
     make: Callable[[T], RemoteLink],
-) -> list[RemoteLink]:
-    found: list[RemoteLink] = []
+) -> RemoteListing:
+    found = RemoteListing()
     for row in rows:
         try:
-            found.append(make(row))
+            found.links.append(make(row))
         except ValidationError:
+            found.complete = False
             logger.warning(
                 "%s: a listed link was dropped: %s",
                 provider,
@@ -57,20 +98,6 @@ def listed[T](
                 exc_info=True,
             )
     return found
-
-
-_TURN_SCRIPT = """
-local now = tonumber(ARGV[1])
-local gap = tonumber(ARGV[2])
-local nxt = tonumber(redis.call('GET', KEYS[1]) or '0')
-local at = math.max(now, nxt)
-redis.call('SET', KEYS[1], tostring(at + gap), 'PX', math.ceil(gap * 1000) + 60000)
-return tostring(at - now)
-"""
-
-_UNAUTHORIZED = 401
-_PAYMENT_REQUIRED = 402
-_TOO_MANY = 429
 
 
 class LinkProvider(ABC):
@@ -100,23 +127,17 @@ class LinkProvider(ABC):
     @abstractmethod
     def _headers(self) -> RequestHeaders: ...
 
-    def _error(self, response: requests.Response) -> str:
+    @staticmethod
+    def _problem(response: requests.Response) -> ProviderError | None:
         try:
-            body = response.json()
-        except ValueError:  # silent: not JSON: the text is the error
-            return response.text[:200] or response.reason
-        if isinstance(body, dict):
-            error = body.get("error")
-            if isinstance(error, dict):
-                error = error.get("message")
-            message = body.get("message")
-            details = body.get("details")
-            parts = [str(p) for p in (error, message) if p]
-            if isinstance(details, list) and details:
-                parts.append("; ".join(str(d) for d in details[:3]))
-            if parts:
-                return ": ".join(dict.fromkeys(parts))
-        return str(body)[:200]
+            return ProviderError.model_validate_json(response.content)
+        except ValidationError:  # silent: not a JSON error body: the text is the error
+            return None
+
+    def _error(self, response: requests.Response) -> str:
+        problem = self._problem(response)
+        shown = problem.text() if problem else ""
+        return shown or f"{self.label()} answered HTTP {response.status_code}"
 
     def _wait_turn(self, gap_s: float) -> None:
         if gap_s <= 0:
@@ -125,7 +146,7 @@ class LinkProvider(ABC):
         try:
             wait = float(
                 get_redis().eval(
-                    _TURN_SCRIPT,
+                    short_links_constants().turn_script,
                     1,
                     f"links:turn:{self.key}:{digest}",
                     time.time(),
@@ -161,13 +182,13 @@ class LinkProvider(ABC):
             logger.warning("%s %s %s failed", self.key, method, path, exc_info=True)
             msg = f"{info.label} did not answer ({type(exc).__name__}): try again"
             raise LinkError(msg) from exc
-        if response.status_code == _UNAUTHORIZED:
+        if response.status_code == HTTPStatus.UNAUTHORIZED:
             msg = f"{info.label} refused the API key: {self._error(response)}"
             raise AuthError(msg)
-        if response.status_code == _PAYMENT_REQUIRED:
+        if response.status_code == HTTPStatus.PAYMENT_REQUIRED:
             msg = f"{info.label} plan limit reached: {self._error(response)}"
             raise QuotaError(msg)
-        if response.status_code == _TOO_MANY:
+        if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
             msg = f"{info.label} rate limit reached: {self._error(response)}"
             raise RateLimitedError(msg)
         return response
@@ -178,15 +199,31 @@ class LinkProvider(ABC):
             self.key,
             what,
             response.status_code,
-            self._error(response),
+            response.text[:200],
         )
         return LinkError(f"{self.label()} could not {what}: {self._error(response)}")
+
+    def _unreadable(
+        self,
+        response: requests.Response,
+        what: str,
+        refusal: ValidationError,
+    ) -> LinkError:
+        logger.warning(
+            "%s %s: unreadable answer: HTTP %s %s",
+            self.key,
+            what,
+            response.status_code,
+            response.text[:200],
+            exc_info=refusal,
+        )
+        return LinkError(f"{self.label()} sent an answer we could not read: try again")
 
     @abstractmethod
     def create(self, link: NewLink) -> RemoteLink: ...
 
     @abstractmethod
-    def list_links(self) -> list[RemoteLink]: ...
+    def list_links(self) -> RemoteListing: ...
 
     @abstractmethod
     def daily(
@@ -201,6 +238,9 @@ class LinkProvider(ABC):
 
     @abstractmethod
     def enable_adult(self, remote_id: str) -> None: ...
+
+    @abstractmethod
+    def set_destination(self, remote_id: str, destination: str) -> None: ...
 
     @abstractmethod
     def delete(self, remote_id: str) -> None: ...

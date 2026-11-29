@@ -5,6 +5,7 @@ lazy from datetime import date
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.self_links import store
+from ofmhelpers.db.short_links.catalog.schema import RemoteListing
 from ofmhelpers.integrations.short_links import RemoteLink, Usage
 from ofmhelpers.integrations.short_links.providers.base import (
     LinkProvider,
@@ -39,8 +40,8 @@ class SelfProvider(LinkProvider):
             created_at=time.time(),
         )
 
-    def list_links(self) -> list[RemoteLink]:
-        return store.live_links(self.user_id)
+    def list_links(self) -> RemoteListing:
+        return RemoteListing(links=store.live_links(self.user_id))
 
     def daily(self, remote_ids: list[str], start: date, end: date) -> list[LinkDays]:
         return store.daily(self.user_id, remote_ids, start, end)
@@ -49,6 +50,8 @@ class SelfProvider(LinkProvider):
         return store.hourly(self.user_id, remote_ids, day)
 
     def enable_adult(self, remote_id: str) -> None: ...
+
+    def set_destination(self, remote_id: str, destination: str) -> None: ...
 
     def delete(self, remote_id: str) -> None: ...
 

@@ -57,6 +57,9 @@ class Target(BaseModel):
         host = (urlsplit(url).hostname or "").lower()
         return any(host == h or host.endswith(f".{h}") for h in self.hosts)
 
+    def profile_name(self, url: str) -> str:
+        return urlsplit(url).path.strip("/").split("/")[0].lstrip("@")
+
     def problem(self, url: str) -> str | None:
         if not self.matches(url):
             return f"Not a {self.label} link: {url}"
@@ -89,6 +92,15 @@ class RemoteLink(BaseModel):
             msg = "must be an http(s) URL"
             raise ValueError(msg)
         return value
+
+
+class RemoteListing(BaseModel):
+    links: list[RemoteLink] = Field(default_factory=list)
+    complete: bool = True
+
+    def add(self, more: RemoteListing) -> None:
+        self.links += more.links
+        self.complete = self.complete and more.complete
 
 
 class DayStat(BaseModel):

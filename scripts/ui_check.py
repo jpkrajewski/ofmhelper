@@ -133,13 +133,29 @@ class PageForm(BaseModel, frozen=True):
     gallery: str = "#results-panel .results"
     confirm: str | None = None
     answer: dict[str, JsonValue] = {"job_id": FAKE_JOB, "job_ids": [FAKE_JOB]}
+    opens: tuple[str, ...] = ()
     fills: tuple[Fill, ...] = ()
     picks: tuple[Pick, ...] = ()
     real: Literal["download", "spoof"] | None = None
+    starts_work: bool = True
 
     @property
     def can_submit(self) -> bool:
         return bool(self.submit and self.post)
+
+    def click_problems(self, keys: list[str]) -> list[str]:
+        if not keys:
+            return [f"{CLICKS} clicks sent no request"]
+        if not self.starts_work:
+            return [] if len(keys) == 1 else [f"{len(keys)} requests, want 1"]
+        problems: list[str] = []
+        if "" in keys:
+            problems.append("a request went without an Idempotency-Key")
+        if len(set(keys) - {""}) > 1:
+            problems.append(
+                f"{len(set(keys))} different Idempotency-Key values, want 1",
+            )
+        return problems
 
 
 API_KEY = Fill(selector="#api-key", text="ui-check-key", only_if_empty=True)
@@ -166,6 +182,20 @@ PAGES: frozendict[str, PageForm] = frozendict(
                 ),
             ),
             real="download",
+        ),
+        "/links": PageForm(
+            path="/links",
+            submit='#links-edit-form button[type="submit"]',
+            post="**/links/destination",
+            status="#links-edit-status",
+            opens=(".links-pick", "#links-bulk-edit"),
+            starts_work=False,
+            fills=(
+                Fill(
+                    selector="#links-edit-destination",
+                    text="https://www.stacked.com/@ui_check",
+                ),
+            ),
         ),
         "/spoof": PageForm(
             path="/spoof",
@@ -562,6 +592,8 @@ class Check:
 
     def prepare(self, watch: Watch) -> None:
         watch.page.goto(self.form.path, wait_until="load")
+        for opener in self.form.opens:
+            watch.page.locator(opener).first.click()
         watch.page.locator(self.form.submit).wait_for(state="visible")
         for pick in self.form.picks:
             watch.page.locator(pick.selector).set_input_files(self.file_for(pick))
@@ -744,16 +776,13 @@ class Check:
                 self.click(watch.page, missed)
             watch.page.wait_for_timeout(SETTLE_MS)
             keys = set(mock.keys)
-            problems = [] if mock.keys else [f"{CLICKS} clicks sent no request"]
-            if "" in keys:
-                problems.append("a request went without an Idempotency-Key")
-            if len(keys - {""}) > 1:
-                problems.append(f"{len(keys)} different Idempotency-Key values, want 1")
+            problems = self.form.click_problems(mock.keys)
             problems += [*mock.problems(), *watch.problems(mock.expected)]
             return Step(
                 done=(
                     f"{CLICKS} clicks ({len(missed)} on a busy page) sent"
-                    f" {len(mock.keys)} requests with one Idempotency-Key"
+                    f" {len(mock.keys)} requests"
+                    f"{' with one Idempotency-Key' if self.form.starts_work else ''}"
                 ),
                 problems=problems,
                 requests=len(mock.keys),

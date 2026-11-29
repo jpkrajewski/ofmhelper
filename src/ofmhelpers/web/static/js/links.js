@@ -15,16 +15,25 @@
     }
 
     async function postJson(url, body) {
-        const response = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body ?? {}),
-        });
+        let response;
+        try {
+            response = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body ?? {}),
+            });
+        } catch {
+            throw new Error("No connection: try again");
+        }
         let data = null;
+        let readable = true;
         try {
             data = await response.json();
         } catch {
-
+            readable = response.status === 204;
+        }
+        if (response.ok && !readable) {
+            throw new Error("Something went wrong. Try again.");
         }
         if (!response.ok) {
             const detail = data?.detail;
@@ -122,8 +131,9 @@
 
     function showAccounts() {
         const creator = form.creator.value;
+        picker.hidden = !creator;
         accountRows.forEach((row) => {
-            row.hidden = !(creator && row.dataset.creator === creator);
+            row.hidden = !creator || row.dataset.creator !== creator;
             boxOf(row).checked = false;
         });
         $("links-gen-none").hidden = !creator || shownRows().length > 0;
@@ -198,7 +208,7 @@
         const ids = accountRows
             .filter((row) => !row.hidden && row.querySelector("input").checked)
             .map((row) => Number(row.querySelector("input").value));
-        if (!ids.length) {
+        if (form.creator.value && !ids.length) {
             setStatus(genStatus, "Pick at least one account", true);
             return;
         }
@@ -208,7 +218,7 @@
         }
         const provider = form.provider.selectedOptions[0];
         const room = provider.dataset.room;
-        if (room !== undefined && ids.length > Number(room)) {
+        if (room !== undefined && Math.max(ids.length, 1) > Number(room)) {
             setStatus(genStatus, `${provider.text.replace(/ \(.*$/, "")} has room for ${room} more live link(s): pick fewer accounts`, true);
             return;
         }
@@ -252,9 +262,11 @@
         const bulkCount = $("links-bulk-count");
         const pickAll = $("links-pick-all");
         const ids = () => picks().map((row) => Number(row.dataset.id));
+        const editButton = $("links-bulk-edit");
         const refreshBulk = () => {
             const n = picks().length;
             bulk.hidden = n === 0;
+            editButton.hidden = n !== 1;
             bulkCount.textContent = `${n} selected`;
         };
         const run = async (url, body, done) => {
@@ -285,9 +297,50 @@
             { ids: ids(), creator: $("links-bulk-creator").value },
             (r) => `${r.count} link(s) updated`,
         ));
-        $("links-bulk-adult").addEventListener("click", () => run(
-            "/links/adult", { ids: ids() }, (r) => `18+ turning on for ${r.count} link(s)…`,
-        ));
+        const editDialog = $("links-edit");
+        const editForm = $("links-edit-form");
+        const editStatus = $("links-edit-status");
+        let editing = null;
+        editButton.addEventListener("click", () => {
+            [editing] = picks();
+            if (!editing) return;
+            $("links-edit-title").textContent = `Edit ${editing.dataset.address}`;
+            editForm.destination.value = editing.dataset.destination;
+            setStatus(editStatus, "");
+            editDialog.showModal();
+            editForm.destination.focus();
+        });
+        const editCancel = $("links-edit-cancel");
+        const save = editForm.querySelector("[type=submit]");
+        let saving = false;
+        const setSaving = (pending) => {
+            saving = pending;
+            save.disabled = pending;
+            editCancel.disabled = pending;
+        };
+        editCancel.addEventListener("click", () => {
+            if (!saving) editDialog.close();
+        });
+        editDialog.addEventListener("cancel", (event) => {
+            if (saving) event.preventDefault();
+        });
+        editForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            if (!editing || saving) return;
+            setSaving(true);
+            setStatus(editStatus, "Saving…");
+            try {
+                await postJson("/links/destination", {
+                    id: Number(editing.dataset.id),
+                    destination: editForm.destination.value.trim(),
+                });
+                setStatus(editStatus, "Saved");
+                window.location.reload();
+            } catch (error) {
+                setStatus(editStatus, error.message, true);
+                setSaving(false);
+            }
+        });
         $("links-bulk-delete").addEventListener("click", () => {
             const n = picks().length;
             if (!window.confirm(`Delete ${n} link(s) on their provider? Their addresses stop working.`)) return;
@@ -297,7 +350,7 @@
 
     if (document.querySelector('tr[data-status="creating"], tr[data-status="deleting"], #links-syncing')) {
         window.setInterval(() => {
-            const busy = dialog.open || picks().length
+            const busy = dialog.open || $("links-edit")?.open || picks().length
                 || document.activeElement.matches("input, textarea, select");
             if (!busy && !document.hidden) window.location.reload();
         }, POLL_MS);

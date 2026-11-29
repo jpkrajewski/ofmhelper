@@ -18,6 +18,18 @@ lazy import requests
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.short_links.providers.bouncy_wire import (
+    BouncyCreate,
+    BouncyLink,
+    BouncyMadeLink,
+    BouncyTimestamp,
+)
+from ofmhelpers.integrations.short_links.providers.oopsie_wire import (
+    OopsieCreate,
+    OopsiePage,
+    OopsiePageTheme,
+    OopsieThemed,
+)
 
 OOPSIE_FAKE_KEY = "gmp_live_fake"
 BOUNCY_FAKE_KEY = "bcy_live_pk_fake"
@@ -47,30 +59,14 @@ class Traffic(BaseModel, frozen=True):
     clicks: int = 0
 
 
-class OopsieCreate(BaseModel, extra="allow"):
-    slug: str
-    theme: dict[str, Any]
-    display_name: str = ""
-
-
-class OopsiePatch(BaseModel, extra="allow"):
-    pass
-
-
 class OopsieActivityRequest(BaseModel, extra="allow"):
     first: str = Field(alias="from")
     last: str = Field(alias="to")
     scope_value: str = Field(alias="scopeValue")
 
 
-class BouncyCreate(BaseModel, extra="allow"):
-    url: str
-    slug: str
-    domain: str = "bouncy.ai"
-
-
 class BouncyUpdate(BaseModel, extra="allow"):
-    pass
+    destination: str | None = None
 
 
 class BouncyPage(BaseModel):
@@ -81,27 +77,6 @@ class BouncyPage(BaseModel):
 class BouncyRange(BaseModel):
     first: str = Field(alias="from")
     last: str = Field(alias="to")
-
-
-class OopsiePage(BaseModel, extra="allow"):
-    id: str
-    slug: str
-    display_name: str
-    links: list[Any]
-    is_active: bool
-    created_at: str
-    theme: dict[str, Any]
-
-
-class BouncyLink(BaseModel):
-    id: str
-    slug: str
-    domain: str
-    destination: str
-    url: str
-    is_active: bool = Field(alias="isActive")
-    type: str
-    created_at: dict[str, int] = Field(alias="createdAt")
 
 
 class FakeAccount(BaseModel):
@@ -218,26 +193,26 @@ class FakeOopsie(_Fake):
         return FakeReply.json_body({"success": False, "error": error}, status)
 
     @staticmethod
-    def _page(slug: str, theme: dict[str, Any], name: str = "") -> OopsiePage:
+    def _page(slug: str, theme: OopsiePageTheme) -> OopsiePage:
+        now = datetime.now(UTC)
         return OopsiePage(
-            id=f"page-{slug}",
             slug=slug,
-            display_name=name or slug,
-            links=[],
             is_active=True,
-            created_at=datetime.now(UTC).isoformat(),
+            created_at=now,
+            updated_at=now,
+            links=[],
             theme=theme,
         )
 
     def add_page(self, slug: str, destination: str, *, age_gate: bool = True) -> None:
-        theme = {
-            "page_type": "direct",
-            "destination_url": destination,
-            "age_gate": age_gate,
-            "preferred_public_host": "oopsie.bio",
-        }
+        theme = OopsiePageTheme(
+            page_type="direct",
+            destination_url=destination,
+            age_gate=age_gate,
+            preferred_public_host="oopsie.bio",
+        )
         with self._state() as state:
-            state.links[slug] = self._page(slug, theme).model_dump()
+            state.links[slug] = self._page(slug, theme).model_dump(mode="json")
 
     def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
         if request.headers.get("x-api-key") != OOPSIE_FAKE_KEY:
@@ -269,7 +244,8 @@ class FakeOopsie(_Fake):
             return self._no("Slug already taken", 409)
         if len(state.links) >= state.limit:
             return self._no("Page limit reached for your plan", 402)
-        page = self._page(slug, body.theme, body.display_name).model_dump()
+        theme = OopsiePageTheme.model_validate(body.theme.model_dump(mode="json"))
+        page = self._page(slug, theme).model_dump(mode="json")
         state.links[slug] = page
         return self._ok(page, 201)
 
@@ -287,7 +263,8 @@ class FakeOopsie(_Fake):
             del state.links[slug]
             return self._ok({"deleted": True, "clicks_deleted": 0})
         if method == "PATCH":
-            page.update(_body(request, OopsiePatch).model_dump())
+            page["theme"] = _body(request, OopsieThemed).theme.model_dump(mode="json")
+            page["updated_at"] = datetime.now(UTC).isoformat()
         return self._ok(page)
 
     def _activity(self, state: FakeAccount, body: OopsieActivityRequest) -> FakeReply:
@@ -356,6 +333,11 @@ class FakeBouncy(_Fake):
             state.active_limit or 0
         )
         link_id = slug if domain == "bouncy.ai" else f"{domain}__{slug}"
+        now = datetime.now(UTC)
+        stamp = BouncyTimestamp(
+            _seconds=int(now.timestamp()),
+            _nanoseconds=now.microsecond * 1000,
+        )
         link = BouncyLink(
             id=link_id,
             slug=slug,
@@ -363,8 +345,8 @@ class FakeBouncy(_Fake):
             destination=destination,
             url=f"https://{domain}/{slug}",
             isActive=active,
-            type="deeplink",
-            createdAt={"_seconds": int(datetime.now(UTC).timestamp())},
+            createdAt=stamp,
+            updatedAt=stamp,
         )
         state.links[link_id] = link.model_dump(by_alias=True)
         return link
@@ -400,7 +382,7 @@ class FakeBouncy(_Fake):
             "total": len(state.links),
             "totalLimit": state.limit,
             "active": sum(x["isActive"] for x in state.links.values()),
-            "activeLimit": state.active_limit,
+            "activeLimit": -1 if state.active_limit is None else state.active_limit,
         }
         return FakeReply.json_body({"success": True, "data": {"links": links}})
 
@@ -415,6 +397,7 @@ class FakeBouncy(_Fake):
                     "page": page,
                     "limit": limit,
                     "totalCount": len(items),
+                    "totalPages": -(-len(items) // limit),
                     "hasMore": page * limit < len(items),
                 },
             },
@@ -439,8 +422,17 @@ class FakeBouncy(_Fake):
                 403,
             )
         link = self._new(state, slug, body.url, domain)
+        made = BouncyMadeLink(
+            id=link.id,
+            slug=link.slug,
+            domain=link.domain,
+            destination=link.destination,
+            url=link.url,
+            isActive=link.is_active,
+            createdAt=datetime.fromtimestamp(link.created_at.seconds, UTC),
+        )
         return FakeReply.json_body(
-            {"success": True, "data": link.model_dump(by_alias=True)},
+            {"success": True, "data": made.model_dump(by_alias=True, mode="json")},
             201,
         )
 
@@ -461,7 +453,10 @@ class FakeBouncy(_Fake):
             state.adult = [x for x in state.adult if x != link_id]
             return FakeReply.json_body({"success": True, "id": link_id})
         if method == "PUT":
-            body = _body(request, BouncyUpdate).model_dump()
+            update = _body(request, BouncyUpdate)
+            if update.destination:
+                state.links[link_id]["destination"] = update.destination
+            body = update.model_dump(exclude_none=True)
             known = {
                 "destination",
                 "title",

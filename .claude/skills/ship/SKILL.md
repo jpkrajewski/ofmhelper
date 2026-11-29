@@ -135,6 +135,11 @@ comment. List them with `gh pr view <n> --comments` and
    resolved and still blocks the merge: once every request in its threads
    and its summary is fixed or disproved, dismiss it with the reason
    (`gh api -X PUT repos/<owner>/<repo>/pulls/<n>/reviews/<id>/dismissals -f message=... -f event=DISMISS`).
+5. CodeRabbit pauses itself after several pushed commits (a PR comment
+   "Reviews paused"); after that no new review comes, and
+   `@coderabbitai review` is refused for commits it already reviewed
+   (PR #118, 2026-11-29). Never wait on it: once its last threads and
+   summary requests are closed as above, dismiss its change request and go on.
 
 The `pr_comments` guard denies `gh pr merge` while a review thread is
 unresolved or a reviewer's latest review requests changes. Name every comment

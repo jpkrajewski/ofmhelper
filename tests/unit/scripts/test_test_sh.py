@@ -14,6 +14,8 @@ case "$*" in
   *affected_tests.py*)
     [ -f "$FAKE_SELECTOR_FAILS" ] && { echo "Traceback: selector" >&2; exit 3; }
     printf '%s\n' "$@" > "$FAKE_SELECTOR_ARGS"
+    [ -n "$FAKE_SELECTOR_E2E" ] && echo tests/e2e/test_page.py
+    [ "$FAKE_SELECTOR_E2E" = only ] && exit 0
     echo tests/unit/x/test_a.py
     echo "tests/unit/with space/test_b.py"
     ;;
@@ -43,6 +45,7 @@ class Project:
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "FAKE_SELECTOR_FAILS": str(self.selector_fails),
             "FAKE_SELECTOR_ARGS": str(root.parent / "selector-args"),
+            "FAKE_SELECTOR_E2E": "",
             "FAKE_SUMMARY_ARGS": str(root.parent / "summary-args"),
             "FAKE_RESULT": "GREEN",
             "FAKE_SUMMARY_EXIT": "0",
@@ -167,6 +170,41 @@ def test_affected_runs_the_heavy_tests_of_the_files_it_picks(project):
     assert result.returncode == 0, result.stderr
     assert "-m not e2e and not live and not snapshot and not paid" in result.stdout
     assert "not heavy" not in result.stdout
+
+
+def test_affected_runs_the_e2e_files_it_picks_in_a_browser_run(project):
+    project.env["FAKE_SELECTOR_E2E"] = "mixed"
+    (project.root / "app.py").write_text("v2", encoding="utf-8")
+    result = project.run("affected")
+    assert result.returncode == 0, result.stderr
+    plain = re.search(r"^ran pytest .*$", result.stdout, re.MULTILINE)
+    browser = re.search(r"^ran browser pytest .*$", result.stdout, re.MULTILINE)
+    assert plain is not None
+    assert browser is not None
+    assert "tests/e2e/test_page.py" not in plain[0]
+    assert "tests/unit/x/test_a.py" in plain[0]
+    assert "tests/e2e/test_page.py" in browser[0]
+    assert "tests/unit/x/test_a.py" not in browser[0]
+    assert " -n " not in browser[0]
+
+
+def test_affected_is_red_when_its_browser_run_fails(project):
+    project.env["FAKE_SELECTOR_E2E"] = "mixed"
+    project.env["FAKE_BROWSER_EXIT"] = "1"
+    (project.root / "app.py").write_text("v2", encoding="utf-8")
+    result = project.run("affected")
+    assert result.returncode == 1
+    assert "ran browser pytest" in result.stdout
+
+
+def test_affected_with_only_e2e_files_runs_one_browser_run(project):
+    project.env["FAKE_SELECTOR_E2E"] = "only"
+    (project.root / "app.py").write_text("v2", encoding="utf-8")
+    result = project.run("affected")
+    assert result.returncode == 0, result.stderr
+    assert re.search(r"^ran pytest ", result.stdout, re.MULTILINE) is None
+    assert "ran browser pytest" in result.stdout
+    assert "tests/e2e/test_page.py" in result.stdout
 
 
 def test_affected_fails_when_the_selector_crashes(project):
