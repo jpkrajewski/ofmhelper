@@ -21,6 +21,7 @@ from ofmhelpers.config import settings
 from ofmhelpers.config.settings import QueueName
 from ofmhelpers.db.jobs.store import drop_job, get_job, list_jobs_page
 from ofmhelpers.features.assets.manifests import keep_files
+from ofmhelpers.features.assets.names import download_name
 from ofmhelpers.features.assets.store import (
     EDIT_STAGING,
     register_generated_asset,
@@ -147,7 +148,7 @@ def _fps(path: Path) -> float | None:
 def _video(path: Path, seconds: float, fps: float | None = None) -> EditVideo:
     return EditVideo(
         path=str(path),
-        name=_shown_name(path),
+        name=download_name(_shown_name(path)),
         seconds=seconds,
         url=f"/refs/file?path={quote(str(path))}",
         fps=fps,

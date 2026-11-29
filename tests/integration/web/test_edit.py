@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -653,6 +654,6 @@ def test_add_video_opens_a_stored_one_for_the_timeline_and_refuses_anothers(
     refused = client.get("/edit/video", params={"video": str(theirs)})
 
     assert added.status_code == 200
-    assert added.json()["name"] == "clip.mp4"
+    assert re.fullmatch(r"VID_\d{4}\.mp4", added.json()["name"])
     assert added.json()["seconds"] == pytest.approx(4, abs=0.1)
     assert refused.status_code == 400
