@@ -133,6 +133,7 @@ class PageForm(BaseModel, frozen=True):
     gallery: str = "#results-panel .results"
     confirm: str | None = None
     answer: dict[str, JsonValue] = {"job_id": FAKE_JOB, "job_ids": [FAKE_JOB]}
+    opens: tuple[str, ...] = ()
     fills: tuple[Fill, ...] = ()
     picks: tuple[Pick, ...] = ()
     real: Literal["download", "spoof"] | None = None
@@ -166,6 +167,19 @@ PAGES: frozendict[str, PageForm] = frozendict(
                 ),
             ),
             real="download",
+        ),
+        "/links": PageForm(
+            path="/links",
+            submit='#links-edit-form button[type="submit"]',
+            post="**/links/destination",
+            status="#links-edit-status",
+            opens=(".links-pick", "#links-bulk-edit"),
+            fills=(
+                Fill(
+                    selector="#links-edit-destination",
+                    text="https://www.stacked.com/@ui_check",
+                ),
+            ),
         ),
         "/spoof": PageForm(
             path="/spoof",
@@ -562,6 +576,8 @@ class Check:
 
     def prepare(self, watch: Watch) -> None:
         watch.page.goto(self.form.path, wait_until="load")
+        for opener in self.form.opens:
+            watch.page.locator(opener).first.click()
         watch.page.locator(self.form.submit).wait_for(state="visible")
         for pick in self.form.picks:
             watch.page.locator(pick.selector).set_input_files(self.file_for(pick))

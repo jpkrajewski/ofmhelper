@@ -1,0 +1,31 @@
+{
+  "totalViews": 1,
+  "geoRouted": 0,
+  "languageRouted": 0,
+  "dailyViews": [
+    {
+      "date": "2026-11-26",
+      "views": 1,
+      "geoRouted": 0,
+      "languageRouted": 0,
+      "countries": {"us": 1},
+      "devices": {"desktop": 1},
+      "platforms": {"windows": 1},
+      "referrers": {"direct": 1},
+      "clicks": 0,
+      "adultClicks": 0
+    }
+  ],
+  "deviceStats": {"desktop": 1},
+  "countryStats": [{"name": "United States", "views": 1}],
+  "topCountry": "United States",
+  "topCountryViews": 1,
+  "lastViewed": "2026-11-26T23:19:24.000Z",
+  "totalClicks": 0,
+  "clicksByLink": [],
+  "adultConfirmation": null,
+  "id": "sample-model",
+  "identifier": "sample-model",
+  "type": "Direct Deeplink",
+  "resolvedBy": "documentId"
+}

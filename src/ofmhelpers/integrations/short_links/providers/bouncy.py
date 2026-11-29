@@ -1,12 +1,11 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from datetime import date, timedelta
+from http import HTTPStatus
 from urllib.parse import quote
-lazy from collections.abc import Mapping
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ValidationError
 lazy import requests
 
 from ofmhelpers.db.short_links.catalog.schema import (
@@ -15,6 +14,7 @@ from ofmhelpers.db.short_links.catalog.schema import (
     LinkDays,
     LinkHours,
     RemoteLink,
+    RemoteListing,
     Usage,
 )
 from ofmhelpers.integrations.short_links.errors import (
@@ -25,61 +25,33 @@ from ofmhelpers.integrations.short_links.errors import (
 )
 from ofmhelpers.integrations.short_links.providers.base import (
     LinkProvider,
-    RequestHeaders,
     listed,
+)
+from ofmhelpers.integrations.short_links.providers.bouncy_wire import (
+    BouncyAdultUpdate,
+    BouncyAnalytics,
+    BouncyCreate,
+    BouncyCreated,
+    BouncyDestinationUpdate,
+    BouncyHeaders,
+    BouncyLimits,
+    BouncyLink,
+    BouncyLinks,
+    BouncyUpdated,
+    Bucket,
+)
+from ofmhelpers.integrations.short_links.providers.constants import (
+    BouncyField,
+    short_links_constants,
 )
 lazy from ofmhelpers.db.short_links.catalog.schema import NewLink
 
 logger = logging.getLogger(__name__)
 
-_FORBIDDEN = 403
-_NOT_FOUND = 404
-_PAGE_SIZE = 100
-_ADULT = {"forceAdultWarning": True, "adultContentCheckpoint": True}
-_QUOTA_CODES = {"TOTAL_LINK_LIMIT_REACHED", "plan_upgrade_required"}
-
-
-def _code(response: requests.Response) -> str | None:
-    try:
-        body = response.json()
-    except ValueError:  # silent: not JSON: no code
-        return None
-    error = body.get("error") if isinstance(body, dict) else None
-    if isinstance(error, dict):
-        return error.get("code")
-    return body.get("code") if isinstance(body, dict) else None
-
-
-def _timestamp(value: Mapping[str, Any] | str | None) -> float | None:
-    if isinstance(value, dict) and "_seconds" in value:
-        return float(value["_seconds"])
-    if isinstance(value, str):
-        try:
-            return datetime.fromisoformat(value).timestamp()
-        except ValueError:  # silent: not a date
-            return None
-    return None
-
-
-def _hour_of(label: str) -> datetime:
-    if len(label) > len("YYYY-MM-DD"):
-        return datetime.strptime(label[:13], "%Y-%m-%d %H").replace(tzinfo=UTC)
-    return datetime.fromisoformat(label[:10]).replace(tzinfo=UTC)
-
-
-class BouncyHeaders(RequestHeaders):
-    authorization: str = Field(serialization_alias="Authorization")
-
 
 class Span(BaseModel, frozen=True):
     first: date
     last: date
-
-
-class Bucket(BaseModel):
-    date: str
-    views: int = 0
-    clicks: int = 0
 
 
 def _spans(start: date, end: date, size: int) -> list[Span]:
@@ -89,19 +61,6 @@ def _spans(start: date, end: date, size: int) -> list[Span]:
         spans.append(Span(first=start, last=last))
         start = last + timedelta(days=1)
     return spans
-
-
-def _remote(link: dict[str, Any], adult: bool | None = None) -> RemoteLink:  # noqa: FBT001
-    return RemoteLink(
-        remote_id=link["id"],
-        slug=link.get("slug") or link["id"],
-        domain=link.get("domain") or "bouncy.ai",
-        url=link["url"],
-        destination=link.get("destination") or "",
-        active=bool(link.get("isActive")),
-        adult=adult,
-        created_at=_timestamp(link.get("createdAt")),
-    )
 
 
 class BouncyProvider(LinkProvider):
@@ -114,72 +73,117 @@ class BouncyProvider(LinkProvider):
     def _path(remote_id: str) -> str:
         return f"/links/{quote(remote_id, safe='')}"
 
-    def create(self, link: NewLink) -> RemoteLink:
-        body: dict[str, Any] = {
-            "url": link.destination,
-            "slug": link.slug,
-            "domain": link.domain,
-        }
-        if self.info().behavior:
-            body["behavior"] = self.info().behavior
-        response = self._call("POST", "/links", json=body)
+    def _answer[M: BaseModel](
+        self,
+        response: requests.Response,
+        shape: type[M],
+        what: str,
+    ) -> M:
         if not response.ok:
-            message = self._error(response)
-            if "taken" in message.lower():
-                msg = f"Bouncy: {link.domain}/{link.slug} is taken"
-                raise SlugTakenError(msg)
-            if response.status_code == _FORBIDDEN and _code(response) in _QUOTA_CODES:
-                msg = f"Bouncy plan limit reached: {message}"
-                raise QuotaError(msg)
-            raise self._failed(response, f"make {link.domain}/{link.slug}")
-        made = response.json()["data"]
+            raise self._failed(response, what)
         try:
-            self.enable_adult(made["id"])
+            return shape.model_validate_json(response.content)
+        except ValidationError as exc:
+            raise self._unreadable(response, what, exc) from exc
+
+    def _refused(self, response: requests.Response, link: NewLink) -> LinkError:
+        message = self._error(response)
+        if "taken" in message.lower():
+            return SlugTakenError(f"Bouncy: {link.domain}/{link.slug} is taken")
+        problem = self._problem(response)
+        if (
+            response.status_code == HTTPStatus.FORBIDDEN
+            and problem is not None
+            and problem.error_code in short_links_constants().bouncy_quota_codes
+        ):
+            return QuotaError(f"Bouncy plan limit reached: {message}")
+        return self._failed(response, f"make {link.domain}/{link.slug}")
+
+    def create(self, link: NewLink) -> RemoteLink:
+        payload = BouncyCreate(
+            url=link.destination,
+            slug=link.slug,
+            domain=link.domain,
+            behavior=self.info().behavior or None,
+        )
+        response = self._call(
+            "POST",
+            "/links",
+            json=payload.model_dump(exclude_none=True),
+        )
+        if not response.ok:
+            raise self._refused(response, link)
+        what = f"make {link.domain}/{link.slug}"
+        made = self._answer(response, BouncyCreated, what).data
+        try:
+            self.enable_adult(made.id)
         except LinkError:
             logger.warning(
                 "bouncy %s: no 18+ gate, deleting it",
-                made["id"],
+                made.id,
                 exc_info=True,
             )
             try:
-                self.delete(made["id"])
+                self.delete(made.id)
             except LinkError as exc:
                 msg = (
-                    f"Bouncy: {made['id']} is live without the 18+ gate and could"
-                    " not be deleted: Turn on 18+ or delete it"
+                    f"Bouncy: {made.id} is live without the 18+ gate and could"
+                    " not be deleted: delete it"
                 )
-                raise UngatedError(msg, _remote(made, adult=False)) from exc
+                raise UngatedError(msg, made.remote(adult=False)) from exc
             raise
-        return _remote(made, adult=True)
+        return made.remote(adult=True)
 
-    def list_links(self) -> list[RemoteLink]:
-        found: list[RemoteLink] = []
+    def list_links(self) -> RemoteListing:
+        found = RemoteListing()
         page = 1
         while True:
             response = self._call(
                 "GET",
                 "/links",
-                params={"page": page, "limit": _PAGE_SIZE, "type": "deeplink"},
+                params={
+                    "page": page,
+                    "limit": short_links_constants().bouncy_page_size,
+                    "type": "deeplink",
+                },
             )
-            if not response.ok:
-                raise self._failed(response, "list links")
-            body = response.json()
-            found += listed(self.key, body["data"], _remote)
-            if not body["pagination"]["hasMore"]:
+            answer = self._answer(response, BouncyLinks, "list links")
+            found.add(listed(self.key, answer.data, BouncyLink.listed_remote))
+            if not answer.pagination.has_more:
                 return found
             page += 1
 
+    def _updated(self, response: requests.Response, what: str) -> set[str]:
+        return set(self._answer(response, BouncyUpdated, what).updated_fields)
+
     def enable_adult(self, remote_id: str) -> None:
-        response = self._call("PUT", self._path(remote_id), json=_ADULT)
-        if not response.ok:
-            raise self._failed(response, f"turn 18+ on for {remote_id}")
-        if "forceAdultWarning" not in response.json().get("updatedFields", []):
+        what = f"turn 18+ on for {remote_id}"
+        response = self._call(
+            "PUT",
+            self._path(remote_id),
+            json=BouncyAdultUpdate().model_dump(by_alias=True),
+        )
+        if BouncyField.FORCE_ADULT_WARNING not in self._updated(response, what):
             msg = f"Bouncy did not take the 18+ gate on {remote_id}"
+            raise LinkError(msg)
+
+    def set_destination(self, remote_id: str, destination: str) -> None:
+        what = f"change the target of {remote_id}"
+        response = self._call(
+            "PUT",
+            self._path(remote_id),
+            json=BouncyDestinationUpdate(destination=destination).model_dump(
+                by_alias=True,
+            ),
+        )
+        needed = {BouncyField.DESTINATION, BouncyField.FORCE_ADULT_WARNING}
+        if not needed <= self._updated(response, what):
+            msg = f"Bouncy did not take the new target of {remote_id} with its 18+ gate"
             raise LinkError(msg)
 
     def delete(self, remote_id: str) -> None:
         response = self._call("DELETE", self._path(remote_id))
-        if not response.ok and response.status_code != _NOT_FOUND:
+        if not response.ok and response.status_code != HTTPStatus.NOT_FOUND:
             raise self._failed(response, f"delete {remote_id}")
 
     def daily(self, remote_ids: list[str], start: date, end: date) -> list[LinkDays]:
@@ -197,7 +201,7 @@ class BouncyProvider(LinkProvider):
             if buckets is not None:
                 hours = [
                     HourStat(
-                        hour=_hour_of(bucket.date),
+                        hour=bucket.hour(),
                         views=bucket.views,
                         clicks=bucket.clicks,
                     )
@@ -214,7 +218,7 @@ class BouncyProvider(LinkProvider):
             if buckets is None:
                 return None
             for bucket in buckets:
-                day = date.fromisoformat(bucket.date[:10])
+                day = bucket.hour().date()
                 totals = per_day.setdefault(day, [0, 0])
                 totals[0] += bucket.views
                 totals[1] += bucket.clicks
@@ -229,25 +233,12 @@ class BouncyProvider(LinkProvider):
             f"/analytics/links/{quote(remote_id, safe='')}",
             params={"from": first.isoformat(), "to": last.isoformat()},
         )
-        if response.status_code == _NOT_FOUND:
+        if response.status_code == HTTPStatus.NOT_FOUND:
             logger.warning("bouncy link %s is gone: its numbers are skipped", remote_id)
             return None
-        if not response.ok:
-            raise self._failed(response, f"read analytics of {remote_id}")
-        return [Bucket.model_validate(b) for b in response.json().get("dailyViews", [])]
+        what = f"read analytics of {remote_id}"
+        return self._answer(response, BouncyAnalytics, what).daily_views
 
     def usage(self) -> Usage:
         response = self._call("GET", "/account/limits")
-        if not response.ok:
-            raise self._failed(response, "read limits")
-        links = response.json()["data"]["links"]
-
-        def limit(value: int) -> int | None:
-            return None if value < 0 else value
-
-        return Usage(
-            used=links["total"],
-            limit=limit(links["totalLimit"]),
-            active=links["active"],
-            active_limit=limit(links["activeLimit"]),
-        )
+        return self._answer(response, BouncyLimits, "read limits").data.links.usage()

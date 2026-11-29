@@ -276,6 +276,19 @@ class ShortLinkRepository(CachedRepository):
                 .values(slug=slug),
             )
 
+    def set_destination(
+        self,
+        link_id: int,
+        destination: str,
+        target: str | None,
+    ) -> None:
+        with session_scope() as s:
+            s.execute(
+                update(ShortLinkRow)
+                .where(ShortLinkRow.id == link_id)
+                .values(destination=destination, target=target, error=None),
+            )
+
     def set_adult(self, ids: list[int]) -> None:
         with session_scope() as s:
             s.execute(
@@ -326,6 +339,8 @@ class ShortLinkRepository(CachedRepository):
         days: dict[str, list[dict[str, Any]]],
         accounts: dict[str, int],
         create_ttl_s: float,
+        *,
+        drop_unlisted: bool,
     ) -> None:
         cutoff = datetime.now(UTC) - timedelta(seconds=create_ttl_s)
         link = ShortLinkRow
@@ -384,7 +399,7 @@ class ShortLinkRepository(CachedRepository):
             seen.update(row.id for row, _ in kept)
             self._replace_days(s, {row.id: link_days for row, link_days in kept})
             for row in rows:
-                if row.id in seen:
+                if row.id in seen or not drop_unlisted:
                     continue
                 if row.status in (*LIVE, "deleting"):
                     s.delete(row)

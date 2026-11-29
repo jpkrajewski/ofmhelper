@@ -58,10 +58,16 @@ def sync_links(user_id: int, provider: str) -> None:
     start = end - timedelta(days=days - 1)
     try:
         usage = found.usage()
-        remotes = found.list_links()
-        daily = found.daily([r.remote_id for r in remotes], start, end)
+        listing = found.list_links()
+        if not listing.complete:
+            logger.warning(
+                "%s sync of user %s: some links could not be read, none deleted",
+                provider,
+                user_id,
+            )
+        daily = found.daily([r.remote_id for r in listing.links], start, end)
         accounts = store.source_accounts(list_accounts(user_id))
-        store.record_sync(user_id, provider, remotes, daily, accounts)
+        store.record_sync(user_id, provider, listing, daily, accounts)
         _regate(found, user_id, provider)
     except LinkError as exc:
         logger.warning(
@@ -73,17 +79,17 @@ def sync_links(user_id: int, provider: str) -> None:
         )
         store.finish_sync(user_id, provider, None, str(exc))
         return
-    except Exception as exc:
+    except Exception:
         logger.exception("%s sync of user %s failed", provider, user_id)
-        store.finish_sync(
-            user_id,
-            provider,
-            None,
-            f"Sync failed ({type(exc).__name__}): {exc}",
-        )
+        store.finish_sync(user_id, provider, None, "Sync failed: try again later")
         return
     store.finish_sync(user_id, provider, usage, None)
-    logger.info("%s: synced %d link(s) of user %s", provider, len(remotes), user_id)
+    logger.info(
+        "%s: synced %d link(s) of user %s",
+        provider,
+        len(listing.links),
+        user_id,
+    )
 
 
 def _make(provider: LinkProvider, link: ShortLink, taken: set[str]) -> None:

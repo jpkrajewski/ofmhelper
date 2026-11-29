@@ -1,0 +1,18 @@
+{
+  "success": true,
+  "data": {
+    "plan_id": "paid_50",
+    "plan_name": "Pro",
+    "effective_limit": 50,
+    "pages_used": 29,
+    "remaining": 21,
+    "is_unlimited": false,
+    "override": null,
+    "subscription_status": "active",
+    "expires_at": "2026-12-13T22:42:44.900024+00:00",
+    "days_remaining": 15,
+    "price_usd": 20,
+    "custom_plan": null,
+    "pending_custom_plan": null
+  }
+}

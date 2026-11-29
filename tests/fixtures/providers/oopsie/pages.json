@@ -1,0 +1,65 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "slug": "sample.model.1",
+      "display_name": "@sample.model.1",
+      "avatar_url": null,
+      "bio": null,
+      "theme": {
+        "age_gate": true,
+        "page_type": "direct",
+        "traffic_source": "instagram",
+        "deeplink_escape": true,
+        "destination_url": "https://www.fanvue.com/sample_model/fv-1",
+        "country_destinations": {"blocked": [], "alternatives": []},
+        "preferred_public_host": "oopsie.bio",
+        "destination_url_restricted": ""
+      },
+      "links": [],
+      "is_active": true,
+      "created_at": "2026-11-16T18:57:48.70316+00:00",
+      "updated_at": "2026-11-24T00:44:37.850534+00:00",
+      "account_id": "00000000-0000-4000-8000-0000000000aa",
+      "widgets": {},
+      "meta_pixel_id": null,
+      "ga_measurement_id": null,
+      "ab_test_id": null,
+      "ab_test_status": "off",
+      "ab_test_dimensions": [],
+      "ab_test_started_at": null,
+      "ab_test_ended_at": null,
+      "meta_capi_token_set": false
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "slug": "othermodel",
+      "display_name": "@othermodel",
+      "avatar_url": null,
+      "bio": null,
+      "theme": {
+        "age_gate": true,
+        "page_type": "direct",
+        "traffic_source": "instagram",
+        "deeplink_escape": true,
+        "destination_url": "https://www.stacked.com/@other_model/membership",
+        "preferred_public_host": "oopsie.bio"
+      },
+      "links": [],
+      "is_active": true,
+      "created_at": "2026-11-16T18:57:47.657296+00:00",
+      "updated_at": "2026-11-16T18:57:47.657296+00:00",
+      "account_id": "00000000-0000-4000-8000-0000000000aa",
+      "widgets": {},
+      "meta_pixel_id": null,
+      "ga_measurement_id": null,
+      "ab_test_id": null,
+      "ab_test_status": "off",
+      "ab_test_dimensions": [],
+      "ab_test_started_at": null,
+      "ab_test_ended_at": null,
+      "meta_capi_token_set": false
+    }
+  ]
+}

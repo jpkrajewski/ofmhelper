@@ -2,17 +2,19 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from ofmhelpers.db.short_links.models import (
     AssignLinkCreator,
     GenerateLinks,
+    LinkDestination,
     LinkQuery,
 )
 from ofmhelpers.db.short_links.schema import LinksQueued, SelectedLinks
 from ofmhelpers.features.links import page
+from ofmhelpers.features.links.destination import LinkDestinations
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, OwnerId, Scope
 from ofmhelpers.web.templates_config import render
@@ -52,6 +54,15 @@ def creator(body: AssignLinkCreator, scope: Scope) -> _Count:
 @router.post("/adult")
 def adult(body: SelectedLinks, scope: Scope) -> LinksQueued:
     return page.gate(body.ids, scope)
+
+
+@router.post("/destination", status_code=204)
+def destination(
+    body: LinkDestination,
+    scope: Scope,
+    links: Annotated[LinkDestinations, Depends(LinkDestinations)],
+) -> None:
+    links.change(body, scope)
 
 
 @router.post("/delete")

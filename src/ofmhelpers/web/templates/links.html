@@ -88,7 +88,7 @@
             {% for c in creators %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
         </select>
         {{ ui.button("Assign model", attrs={"id": "links-bulk-assign"}) }}
-        {{ ui.button("Turn on 18+", attrs={"id": "links-bulk-adult"}) }}
+        {{ ui.button("Edit link", attrs={"id": "links-bulk-edit", "hidden": true}) }}
         {{ ui.button("Copy links", icon="copy", attrs={"id": "links-bulk-copy"}) }}
         {{ ui.button("Delete", "ghost", hook="accounts-bulk-remove", attrs={"id": "links-bulk-delete"}) }}
     </div>
@@ -108,7 +108,7 @@
         </thead>
         <tbody>
             {% for x in page.rows %}
-            <tr id="link-{{ x.id }}" data-id="{{ x.id }}" data-status="{{ x.status }}" data-url="{{ x.url }}"
+            <tr id="link-{{ x.id }}" data-id="{{ x.id }}" data-status="{{ x.status }}" data-url="{{ x.url }}" data-address="{{ x.address }}" data-destination="{{ x.destination }}"
                 data-search="{{ (x.address ~ ' ' ~ x.destination ~ ' ' ~ (x.account_handle or '') ~ ' ' ~ (x.creator or '') ~ ' ' ~ x.provider_label)|lower }}"
                 {% if x.error %}data-problem title="{{ x.error }}"{% endif %}>
                 <td class="accounts-pick-cell"><input type="checkbox" class="links-pick" aria-label="Select {{ x.address }}"></td>
@@ -171,8 +171,8 @@
         <h2>Generate links</h2>
         <div class="field">
             <label for="links-gen-creator">Model</label>
-            <select id="links-gen-creator" name="creator" required>
-                <option value="">Pick a model</option>
+            <select id="links-gen-creator" name="creator">
+                <option value="">No model</option>
                 {% for c in creators %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
             </select>
         </div>
@@ -214,12 +214,27 @@
                 <label data-creator="{{ a.creator or '' }}" hidden><input type="checkbox" name="account_ids" value="{{ a.id }}"> @{{ a.handle }}</label>
                 {% endfor %}
             </div>
-            <p class="pending" id="links-gen-none" hidden>No {{ source_label }} accounts of this model on Accounts</p>
+            <p class="pending" id="links-gen-none" hidden>No {{ source_label }} accounts to pick on Accounts</p>
         </fieldset>
         <div class="generation-status" id="links-generate-status" role="status" aria-live="polite"></div>
         <div class="accounts-dialog-actions">
             {{ ui.button("Cancel", "ghost", attrs={"id": "links-generate-cancel"}) }}
             {{ ui.button("Generate", "primary", type="submit") }}
+        </div>
+    </form>
+</dialog>
+
+<dialog class="accounts-dialog" id="links-edit">
+    <form id="links-edit-form" method="dialog">
+        <h2 id="links-edit-title">Edit link</h2>
+        <div class="field">
+            <label for="links-edit-destination">Target link</label>
+            <input type="url" id="links-edit-destination" name="destination" required autocomplete="off">
+        </div>
+        <div class="generation-status" id="links-edit-status" role="status" aria-live="polite"></div>
+        <div class="accounts-dialog-actions">
+            {{ ui.button("Cancel", "ghost", attrs={"id": "links-edit-cancel"}) }}
+            {{ ui.button("Save", "primary", type="submit") }}
         </div>
     </form>
 </dialog>

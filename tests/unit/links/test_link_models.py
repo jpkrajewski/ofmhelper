@@ -191,8 +191,7 @@ def test_every_target_prefix_is_its_own_host():
         ({"domain": "oopsie.bio"}, "Bouncy has no domain oopsie.bio"),
         ({"provider": "linktree"}, "Unknown link provider"),
         ({"target": "patreon"}, "Unknown target page"),
-        ({"creator": ""}, "Pick a model"),
-        ({"account_ids": []}, "at least 1 item"),
+        ({"account_ids": []}, "Pick at least one account"),
     ],
 )
 def test_generate_form_rejects(changes, message):

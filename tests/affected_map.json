@@ -17,6 +17,10 @@
       "run": ["tests/e2e/test_viral_page.py"]
     },
     {
+      "when": ["src/ofmhelpers/web/templates/links.html", "src/ofmhelpers/web/static/js/links.js"],
+      "run": ["tests/e2e/test_links_page.py"]
+    },
+    {
       "when": ["src/ofmhelpers/web/static/js/tour.js"],
       "run": ["tests/e2e/test_tour_page.py"]
     },

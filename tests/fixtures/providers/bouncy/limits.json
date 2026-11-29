@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "data": {
+    "plan": "growth",
+    "eligibleForApi": true,
+    "links": {"active": 2, "total": 2, "activeLimit": 5, "totalLimit": 10},
+    "customDomains": {"used": 0, "limit": -1},
+    "behaviors": ["conservative"]
+  }
+}

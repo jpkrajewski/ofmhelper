@@ -12,6 +12,7 @@ from ofmhelpers.db.short_links.catalog import (
     HourStat,
     RemoteLink,
     Usage,
+    detect_target,
     provider_infos,
     targets,
 )
@@ -225,13 +226,29 @@ class ProviderState(BaseModel):
     usage: Usage | None = None
 
 
+class LinkDestination(BaseModel):
+    id: int
+    destination: HttpUrl
+
+    @model_validator(mode="after")
+    def _known_target(self) -> Self:
+        url = str(self.destination)
+        target = targets().get(detect_target(url) or "")
+        if target is None:
+            msg = f"Not a link to a target page: {url}"
+            raise ValueError(msg)
+        if problem := target.problem(url):
+            raise ValueError(problem)
+        return self
+
+
 class GenerateLinks(BaseModel):
     provider: str
     creator: CreatorName
     target: str
     destination: HttpUrl
     domain: str
-    account_ids: list[int] = Field(min_length=1)
+    account_ids: list[int] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _known(self) -> Self:
@@ -249,7 +266,9 @@ class GenerateLinks(BaseModel):
         if problem := target.problem(str(self.destination)):
             raise ValueError(problem)
         if not self.creator:
-            msg = "Pick a model"
+            self.account_ids = []
+        elif not self.account_ids:
+            msg = "Pick at least one account"
             raise ValueError(msg)
         return self
 

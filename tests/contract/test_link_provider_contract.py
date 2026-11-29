@@ -80,7 +80,7 @@ def listed(provider, backend):
 
 
 def test_links_are_listed_with_address_destination_and_gate(listed):
-    links = listed.list_links()
+    links = listed.list_links().links
     assert links
     for link in links:
         assert link.url == f"https://{link.domain}/{link.slug}"
@@ -90,18 +90,18 @@ def test_links_are_listed_with_address_destination_and_gate(listed):
 
 def test_oopsie_says_whether_a_page_is_gated(backend):
     assert all(
-        isinstance(x.adult, bool) for x in _client("oopsie", backend).list_links()
+        isinstance(x.adult, bool) for x in _client("oopsie", backend).list_links().links
     )
 
 
 def test_bouncy_never_says(backend):
-    assert all(x.adult is None for x in _client("bouncy", backend).list_links())
+    assert all(x.adult is None for x in _client("bouncy", backend).list_links().links)
 
 
 def test_daily_numbers_fall_in_the_range(provider):
     end = utc_today()
     start = end - timedelta(days=89)
-    ids = [x.remote_id for x in provider.list_links()][:3]
+    ids = [x.remote_id for x in provider.list_links().links][:3]
     found = provider.daily(ids, start, end)
     assert {x.remote_id for x in found} <= set(ids)
     for days in [x.days for x in found]:
@@ -112,7 +112,7 @@ def test_daily_numbers_fall_in_the_range(provider):
 
 def test_daily_leaves_out_a_link_gone_since_it_was_listed(provider):
     end = utc_today()
-    ids = [x.remote_id for x in provider.list_links()][:2]
+    ids = [x.remote_id for x in provider.list_links().links][:2]
     gone = f"ofmh-gone-{uuid.uuid4().hex[:8]}"
     found = provider.daily([*ids, gone], end - timedelta(days=6), end)
     assert gone not in {x.remote_id for x in found}
@@ -123,7 +123,7 @@ def test_daily_leaves_out_a_link_gone_since_it_was_listed(provider):
 def test_fake_reports_the_seeded_traffic(name, fake_externals):
     provider = _client(name, "fake")
     end = utc_today()
-    [link] = provider.list_links()
+    [link] = provider.list_links().links
     [found] = provider.daily([link.remote_id], end - timedelta(days=6), end)
     assert found.remote_id == link.remote_id
     days = found.days
@@ -133,7 +133,7 @@ def test_fake_reports_the_seeded_traffic(name, fake_externals):
 
 def test_one_day_comes_back_by_the_hour(provider):
     day = utc_today()
-    ids = [x.remote_id for x in provider.list_links()][:3]
+    ids = [x.remote_id for x in provider.list_links().links][:3]
     found = provider.hourly(ids, day)
     assert {x.remote_id for x in found} <= set(ids)
     for hours in [x.hours for x in found]:
@@ -145,7 +145,7 @@ def test_one_day_comes_back_by_the_hour(provider):
 @pytest.mark.parametrize("name", PROVIDERS)
 def test_fake_reports_the_seeded_hours(name, fake_externals):
     provider = _client(name, "fake")
-    [link] = provider.list_links()
+    [link] = provider.list_links().links
     [found] = provider.hourly([link.remote_id], utc_today())
     assert found.remote_id == link.remote_id
     hours = found.hours
@@ -167,10 +167,16 @@ def _round_trip(provider) -> None:
         assert made.slug == slug
         assert made.adult is True
         assert made.url == f"https://{info.default_domain}/{slug}"
-        assert slug in {x.slug for x in provider.list_links()}
+        assert slug in {x.slug for x in provider.list_links().links}
+        provider.set_destination(made.remote_id, "https://example.org/moved")
+        moved_to = None
+        for listed_link in provider.list_links().links:
+            if listed_link.slug == slug:
+                moved_to = listed_link.destination
+        assert moved_to == "https://example.org/moved"
     finally:
         provider.delete(made.remote_id)
-    assert slug not in {x.slug for x in provider.list_links()}
+    assert slug not in {x.slug for x in provider.list_links().links}
 
 
 @pytest.mark.parametrize("key", PROVIDERS)
@@ -193,4 +199,4 @@ def test_real_bouncy_link_shows_the_18_plus_page(real_env):
         assert _BOUNCY_GATE in page.text
     finally:
         provider.delete(made.remote_id)
-    assert slug not in {x.slug for x in provider.list_links()}
+    assert slug not in {x.slug for x in provider.list_links().links}

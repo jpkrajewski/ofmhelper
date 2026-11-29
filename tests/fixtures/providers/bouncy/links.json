@@ -1,0 +1,21 @@
+{
+  "data": [
+    {
+      "id": "sample-model",
+      "destination": "https://www.stacked.com/@sample_model/membership",
+      "slug": "sample-model",
+      "domain": "bouncy.ai",
+      "title": null,
+      "description": null,
+      "tags": [],
+      "groupId": null,
+      "isActive": true,
+      "linkType": null,
+      "type": "deeplink",
+      "createdAt": {"_seconds": 1795541632, "_nanoseconds": 353000000},
+      "updatedAt": {"_seconds": 1795541632, "_nanoseconds": 716000000},
+      "url": "https://bouncy.ai/sample-model"
+    }
+  ],
+  "pagination": {"page": 1, "limit": 2, "totalCount": 1, "totalPages": 1, "hasMore": false}
+}
