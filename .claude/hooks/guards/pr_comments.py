@@ -32,7 +32,7 @@ COUNT = (
     " more: ($pr.reviewThreads.pageInfo.hasNextPage"
     " or $pr.latestReviews.pageInfo.hasNextPage)}"
 )
-MERGE_ENDPOINT = re.compile(r"pulls/[^/]*/merge/?$")
+MERGE_ENDPOINT = re.compile(r"^[^?]*/merge/?$")
 CANONICAL = re.compile(r"(?:rtk\s+)?gh\s+pr\s+merge\s+(\d+)\s+--merge")
 HAS_COMMENTS = (
     "PR #{number} has {count} open review comment(s): an unresolved review thread or a "
