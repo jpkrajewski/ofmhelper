@@ -50,7 +50,7 @@
     },
     {
       "when": ["src/ofmhelpers/web/templates/download_assets_form.html"],
-      "run": ["tests/e2e/test_download_sheet_page.py"]
+      "run": ["tests/e2e/test_download_sheet_page.py", "tests/e2e/test_download_cards_page.py"]
     },
     {
       "when": ["src/ofmhelpers/web/static/js/idempotency.js", "src/ofmhelpers/web/static/js/upload-guard.js"],
