@@ -20,6 +20,7 @@ case "$*" in
   *test_summary.py*)
     printf '%s\n' "$@" > "$FAKE_SUMMARY_ARGS"
     echo "RESULT $FAKE_RESULT"
+    exit "$FAKE_SUMMARY_EXIT"
     ;;
   *pytest*"-m e2e and "*) echo "ran browser pytest $*"; exit "$FAKE_BROWSER_EXIT" ;;
   *pytest*) echo "ran pytest $*"; exit "$FAKE_PYTEST_EXIT" ;;
@@ -44,6 +45,7 @@ class Project:
             "FAKE_SELECTOR_ARGS": str(root.parent / "selector-args"),
             "FAKE_SUMMARY_ARGS": str(root.parent / "summary-args"),
             "FAKE_RESULT": "GREEN",
+            "FAKE_SUMMARY_EXIT": "0",
             "FAKE_PYTEST_EXIT": "0",
             "FAKE_BROWSER_EXIT": "0",
             "GIT_AUTHOR_NAME": "t",
@@ -229,19 +231,27 @@ def test_a_red_browser_run_makes_the_deploy_red_and_writes_no_gate(project):
 
 
 @pytest.mark.parametrize(
-    ("ordinary", "browser", "verdict"),
-    [("5", "0", 0), ("0", "5", 0), ("5", "1", 1), ("1", "0", 1), ("5", "5", 5)],
+    ("ordinary", "browser", "verdict", "final"),
+    [
+        ("5", "0", 0, 0),
+        ("0", "5", 0, 0),
+        ("5", "1", 1, 1),
+        ("1", "0", 1, 1),
+        ("5", "5", 5, 1),
+    ],
 )
 def test_a_half_that_collected_nothing_leaves_the_verdict_to_the_other(
     project,
     ordinary,
     browser,
     verdict,
+    final,
 ):
     project.env["FAKE_PYTEST_EXIT"] = ordinary
     project.env["FAKE_BROWSER_EXIT"] = browser
+    project.env["FAKE_SUMMARY_EXIT"] = str(final)
     result = project.run("deploy", "tests/unit/x.py")
-    assert result.returncode == verdict
+    assert result.returncode == final
     assert f"test.sh: pytest exit {verdict} in" in result.stdout
 
 
@@ -255,8 +265,10 @@ def test_a_bare_full_run_whose_half_collected_nothing_is_red_and_writes_no_gate(
 ):
     project.env["FAKE_PYTEST_EXIT"] = ordinary
     project.env["FAKE_BROWSER_EXIT"] = browser
+    project.env["FAKE_RESULT"] = "NOT GREEN"
+    project.env["FAKE_SUMMARY_EXIT"] = "1"
     result = project.run(preset)
-    assert result.returncode == 5
+    assert result.returncode == 1
     assert "test.sh: pytest exit 5 in" in result.stdout
     assert project.summarized[0] == "--every-run-collects"
     assert not project.gate_green.exists()

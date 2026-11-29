@@ -126,10 +126,11 @@ comment. List them with `gh pr view <n> --comments` and
      `resolveReviewThread`), and dismiss the CodeQL alert with the matching
      reason (`false positive` or `won't fix`) and the same text
      (`gh api -X PATCH .../code-scanning/alerts/<id> -f state=dismissed ...`).
-3. A review whose only text is its summary has no thread to resolve: close
-   each request in it the same two ways (fixed with its test, or disproved
-   with the evidence), then answer it in a PR comment that names how each
-   one was closed. A reply alone closes nothing.
+3. A review's summary text has no thread to resolve, whatever the review's
+   state and whether it also has inline threads: close each request in it
+   the same two ways (fixed with its test, or disproved with the evidence),
+   then answer it in a PR comment that names how each one was closed. A
+   reply alone closes nothing.
 4. A `CHANGES_REQUESTED` review stays open after all its threads are
    resolved and still blocks the merge: once every request in its threads
    and its summary is fixed or disproved, dismiss it with the reason
