@@ -1557,13 +1557,21 @@ def test_a_chaos_run_heals_a_timeout_or_a_broken_download_by_itself(
         tried = piece.attempts
         attempts.append(tried)
     assert attempts == [1, 1]
-    colour = VideoTools(20)._mean_rgb(_joined(job_id))
-    assert colour.green > colour.red
+    _assert_untinted(_joined(job_id), tmp_path / "long.mp4")
     assert _length(_joined(job_id)) == pytest.approx(20, abs=0.5)
 
 
+def _assert_untinted(made: Path, source: Path) -> None:
+    tools = VideoTools(20)
+    colour = tools._mean_rgb(made)
+    original = tools._mean_rgb(source)
+    assert colour.red == pytest.approx(original.red, abs=6)
+    assert colour.green == pytest.approx(original.green, abs=6)
+    assert colour.blue == pytest.approx(original.blue, abs=6)
+
+
 @pytest.mark.slow
-def test_a_chaos_piece_refused_by_moderation_stops_and_retry_makes_it_green(
+def test_a_chaos_piece_refused_by_moderation_stops_and_retry_makes_it(
     admin,
     tmp_path,
     monkeypatch,
@@ -1585,8 +1593,7 @@ def test_a_chaos_piece_refused_by_moderation_stops_and_retry_makes_it_green(
     finished = _workflow(job_id)
     assert finished.state == JobState.SUCCEEDED
     assert finished.pieces[0].attempts == 2
-    colour = VideoTools(20)._mean_rgb(_joined(job_id))
-    assert colour.green > colour.red
+    _assert_untinted(_joined(job_id), tmp_path / "long.mp4")
 
 
 @pytest.mark.slow

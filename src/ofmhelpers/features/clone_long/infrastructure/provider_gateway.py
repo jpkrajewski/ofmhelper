@@ -49,7 +49,7 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
-lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
+lazy from ofmhelpers.integrations.ai_providers.spec import Fields, ModelSpec, Payload
 
 logger = logging.getLogger(__name__)
 
@@ -216,18 +216,11 @@ class WanGenerationGateway(GenerationGateway):
         values = self._values(request)
         provider = self.provider
         spec = self.spec
-
-        def payload() -> Payload:
-            try:
-                return spec.request(
-                    values.model_dump(),
-                    uploader(provider, spec),
-                ).model_dump()
-            except ProviderUnavailableError as exc:
-                raise ProviderUnavailableError(str(exc), maybe_made=False) from exc
-
         with normalized_errors():
-            task_id = self._new_task(payload, idempotency_slot)
+            task_id = self._new_task(
+                lambda: self._body(values).model_dump(),
+                idempotency_slot,
+            )
         task = GenerationTask(id=task_id)
         self.track(task, idempotency_slot)
         logger.info(
@@ -243,6 +236,15 @@ class WanGenerationGateway(GenerationGateway):
             },
         )
         return task
+
+    def _body(self, values: CloneValues) -> Fields:
+        try:
+            return self.spec.request(
+                values.model_dump(),
+                uploader(self.provider, self.spec),
+            )
+        except ProviderUnavailableError as exc:
+            raise ProviderUnavailableError(str(exc), maybe_made=False) from exc
 
     def _new_task(self, payload: Callable[[], Payload], idempotency_slot: int) -> str:
         try:
