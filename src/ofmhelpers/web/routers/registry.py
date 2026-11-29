@@ -11,6 +11,7 @@ from ofmhelpers.features.clone_links.constants import (
     CloneLinksTask,
     clone_links_constants,
 )
+from ofmhelpers.features.clone_long.constants import CloneLongTask, clone_long_constants
 from ofmhelpers.features.jobs.models import TaskCard
 from ofmhelpers.features.threads.tasks import TASK as THREADS_TASK
 from ofmhelpers.web.routers.downloads import clean_image, images, media, videos, viral
@@ -68,8 +69,8 @@ TOOLS = frozendict(
             label=clone_links_constants().label,
             router=clone_links.router,
         ),
-        clone_long.TASK: Tool(
-            label=clone_long.LABEL,
+        CloneLongTask.RUN: Tool(
+            label=clone_long_constants().label,
             router=clone_long.router,
         ),
         "character_sheet": Tool(label="Character sheet", router=character_sheet.router),

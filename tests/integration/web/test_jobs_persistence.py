@@ -9,14 +9,17 @@ from ofmhelpers.db.jobs.schema import JobPage
 from ofmhelpers.db.jobs.store import (
     create_job,
     fail_job,
+    finish_job,
     get_job,
     list_jobs,
     list_jobs_page,
     log_event,
     merge_params,
+    record_failure,
     redone_links,
     reopen_job,
 )
+from ofmhelpers.db.video_jobs import store as video_jobs
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.integrations.ai_providers import tasks
 
@@ -227,6 +230,42 @@ def test_the_history_cap_drops_the_oldest_finished_jobs_never_a_running_one(
 
     assert get_job(queued).status == "running"
     assert [job_id for job_id in finished if get_job(job_id)] == finished[-2:]
+
+
+def _long_clone(actor: str, state: str) -> str:
+    job_id = create_job("clone_long", {}, actor=actor)
+    video_jobs.create(job_id, state, job_id)
+    finish_job(job_id, [])
+    return job_id
+
+
+def test_the_history_cap_never_drops_a_long_clone_that_can_still_go_on(monkeypatch):
+    monkeypatch.setenv("OFM_JOBS_MAX_ENTRIES", "1")
+    someone = _someone()
+    open_ids: list[str] = []
+    for state in ("awaiting_continue", "failed", "refused", "retry_wait"):
+        job_id = _long_clone(someone, state)
+        open_ids.append(job_id)
+    oldest_done = _long_clone(someone, "succeeded")
+    newest_done = _long_clone(someone, "cancelled")
+    _long_clone(someone, "succeeded")
+
+    for job_id in open_ids:
+        assert get_job(job_id) is not None
+        assert video_jobs.get(job_id) is not None
+    assert get_job(oldest_done) is None
+    assert video_jobs.get(oldest_done) is None
+    assert get_job(newest_done) is not None
+
+
+def test_a_finished_job_keeps_no_error_from_an_earlier_failure():
+    job_id = create_job("clone_long", {})
+    record_failure(job_id, "'fake_red_first'")
+
+    finish_job(job_id, [])
+
+    job = get_job(job_id)
+    assert (job.status, job.error) == ("done", None)
 
 
 def test_a_job_whose_row_is_gone_is_never_run():

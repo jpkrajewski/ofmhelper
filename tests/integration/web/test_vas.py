@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from signin import make_user, sign_in
 from sqlalchemy import update
 
+from ofmhelpers.db.jobs import store as job_store
 from ofmhelpers.db.jobs.schema import GenerationRecord, JobCost, JobMeta
 from ofmhelpers.db.jobs.store import create_job, get_job, keep_cost, log_event
 from ofmhelpers.db.models import JobRow
@@ -254,6 +255,92 @@ def test_a_finished_job_keeps_its_estimate_in_its_row(monkeypatch):
     job = get_job(job_id)
     assert (job.cost_usd, job.cost_estimated) == (Decimal("1.1760"), True)
     assert [g.cost_usd for g in job.meta.generations] == [None]
+
+
+def _settled(job_id: str, part: int, task_id: str, cost_usd: float | None) -> None:
+    tasks.remember(
+        tasks.ProviderTask(
+            job_id=job_id,
+            part=part,
+            provider="apiyi",
+            model="wan3.0-video",
+            task_id=task_id,
+            api_key="k",
+        ),
+    )
+    tasks.settle(job_id, part, "done", cost_usd)
+
+
+def test_a_second_run_of_a_job_keeps_the_first_runs_generations_once_each():
+    va = make_user()
+    params = {
+        "provider": "apiyi",
+        "model": APIYI_CLONE,
+        "resolution": "720P",
+        "duration": 30,
+        "pieces": 3,
+    }
+    job_id = create_job("clone_long", params, actor=str(va.id))
+    _settled(job_id, 0, "t1", 0.4)
+    run_job(job_id, list, {})
+    _settled(job_id, 0, "t1", 0.4)
+    _settled(job_id, 1, "t2", 0.25)
+
+    run_job(job_id, list, {})
+
+    job = get_job(job_id)
+    kept: list[tuple[str, float | None]] = []
+    for generation in job.meta.generations:
+        pair = (generation.task_id, generation.cost_usd)
+        kept.append(pair)
+    assert kept == [("t1", 0.4), ("t2", 0.25)]
+    assert (job.cost_usd, job.cost_estimated) == (Decimal("0.65"), False)
+
+
+def test_a_cost_that_could_not_be_kept_leaves_its_requests_remembered(monkeypatch):
+    va = make_user()
+    params = {
+        "provider": "apiyi",
+        "model": APIYI_CLONE,
+        "resolution": "720P",
+        "duration": 30,
+        "pieces": 3,
+    }
+    job_id = create_job("clone_long", params, actor=str(va.id))
+    _settled(job_id, 0, "t1", 0.4)
+
+    def store_down(_job_id, _meta, _cost):
+        msg = "database is down"
+        raise OSError(msg)
+
+    monkeypatch.setattr(job_store, "keep_cost", store_down)
+
+    run_job(job_id, list, {})
+
+    remembered: list[str] = []
+    for task in tasks.of_job(job_id):
+        task_id = task.task_id
+        remembered.append(task_id)
+    assert get_job(job_id).status == "done"
+    assert remembered == ["t1"]
+    assert get_job(job_id).meta.generations == []
+
+
+def test_a_long_clones_estimate_is_shared_by_its_planned_pieces(monkeypatch):
+    monkeypatch.setenv("OFM_CLONE_APIYI_USD_PER_VIDEO_S", '{"720P": 0.1176}')
+    params = {
+        "provider": "apiyi",
+        "model": APIYI_CLONE,
+        "resolution": "720P",
+        "duration": 30,
+        "pieces": 3,
+    }
+
+    assert cost_of(params, [_generation()]) == JobCost(
+        usd=Decimal("1.1760"),
+        estimated=True,
+    )
+    assert cost_of(params, [_generation(), _generation()]).usd == Decimal("2.3520")
 
 
 def _rows(html: str) -> list[str]:

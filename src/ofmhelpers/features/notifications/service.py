@@ -17,10 +17,14 @@ from ofmhelpers.db.chats.schema import ChatPlatform, DeliveryKind, StoredNotific
 from ofmhelpers.db.drive_folders import store as drive_folders
 from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import list_jobs_page
+from ofmhelpers.db.video_jobs import store as video_jobs
+from ofmhelpers.features.clone_long.constants import CloneLongTask, clone_long_constants
+from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
 from ofmhelpers.features.notifications.schema import Notification, Notifications, Reader
 lazy from ofmhelpers.db.chats.schema import OpenWait
 lazy from ofmhelpers.db.drive_folders.models import DriveTarget
 lazy from ofmhelpers.db.jobs.schema import Job
+lazy from ofmhelpers.db.video_jobs.schema import StoredVideoJob
 lazy from ofmhelpers.features.trials.constants import TrialsPhase, trials_constants
 lazy from ofmhelpers.features.trials.schema import Made
 
@@ -153,9 +157,64 @@ def _job(job: Job, accounts: list[DriveTarget]) -> Notification | None:
     )
 
 
+def _first_unfinished(workflow: StoredVideoJob) -> int:
+    for piece in workflow.pieces:
+        if piece.state != PieceState.SUCCEEDED:
+            return piece.index
+    return len(workflow.pieces)
+
+
+def _long_clone_text(job: Job, workflow: StoredVideoJob) -> str | None:
+    texts = clone_long_constants()
+    count = len(workflow.pieces)
+    if job.status is JobStatus.failed and count:
+        how = (
+            texts.refused_word
+            if workflow.state == JobState.REFUSED
+            else texts.failed_word
+        )
+        number = _first_unfinished(workflow) + 1
+        return texts.notice_stopped.format(number=number, count=count, how=how)
+    if workflow.state == JobState.AWAITING_CONTINUE:
+        return texts.notice_ready.format(number=workflow.assembled_pieces, count=count)
+    if workflow.state == JobState.SUCCEEDED:
+        return texts.notice_done
+    return None
+
+
+def _long_clone(job: Job, workflow: StoredVideoJob) -> Notification | None:
+    text = _long_clone_text(job, workflow)
+    if text is None:
+        return None
+    item_id = f"job:{job.id}:{workflow.state}:{workflow.assembled_pieces}"
+    return Notification(
+        id=item_id,
+        event_ids=[item_id],
+        kind="warn" if job.status is JobStatus.failed else "info",
+        title=clone_long_constants().label,
+        text=text,
+        url=clone_long_constants().prefix,
+        at=_moment(job.finished_at or job.created_at),
+    )
+
+
+def _long_clones(jobs: list[Job]) -> list[Notification]:
+    ended: dict[str, Job] = {}
+    for job in jobs:
+        if job.task == CloneLongTask.RUN:
+            ended[job.id] = job
+    found: list[Notification] = []
+    for workflow in video_jobs.for_jobs(list(ended)):
+        notice = _long_clone(ended[workflow.job_id], workflow)
+        if notice is not None:
+            found.append(notice)
+    return found
+
+
 def _jobs(user_id: int, now: float) -> list[Notification]:
     since = now - settings.chatting.notification_shown_s
-    page = list_jobs_page({_THREADS, _TRIALS}, 0, _JOBS_READ, str(user_id))
+    tasks = {_THREADS, _TRIALS, CloneLongTask.RUN}
+    page = list_jobs_page(tasks, 0, _JOBS_READ, str(user_id))
     ended = [
         job
         for job in page.jobs
@@ -164,7 +223,12 @@ def _jobs(user_id: int, now: float) -> list[Notification]:
     if not ended:
         return []
     accounts = drive_folders.targets(user_id)
-    return [n for job in ended if (n := _job(job, accounts)) is not None]
+    found = _long_clones(ended)
+    for job in ended:
+        notice = _job(job, accounts) if job.task != CloneLongTask.RUN else None
+        if notice is not None:
+            found.append(notice)
+    return found
 
 
 def read(reader: Reader) -> Notifications:

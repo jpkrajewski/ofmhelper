@@ -28,7 +28,7 @@
     {% if job.status in ("done", "failed") %}
     <div class="result-actions">
         {% block actions %}
-        {% if job.status == "done" and job.assets %}
+        {% if job.assets %}
         {{ ui.button("Download", href=job.assets[0].download_url, icon="download", hook="download-btn", attrs={"download": job.assets[0].download_name, "data-local-fallback-url": job.assets[0].local_fallback_url or ""}) }}
         {% call ui.menu("More actions") %}
             {{ ui.menu_item("Recreate", "restore", "recreate-btn") }}

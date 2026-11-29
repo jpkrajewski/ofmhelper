@@ -17,8 +17,13 @@ PAGE = "/account"
 
 
 def money_provider(exc: BaseException) -> str | None:
-    if isinstance(exc, (ProviderNoCreditsError, ApifyCreditError)):
-        return exc.provider
+    seen: set[BaseException] = set()
+    current: BaseException | None = exc
+    while current is not None and current not in seen:
+        if isinstance(current, (ProviderNoCreditsError, ApifyCreditError)):
+            return current.provider
+        seen.add(current)
+        current = current.__cause__
     return None
 
 

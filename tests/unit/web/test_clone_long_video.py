@@ -6,11 +6,54 @@ lazy from pathlib import Path
 
 import pytest
 
-from ofmhelpers.features.clone_long import Piece, Plan, Shape, VideoTools
+from ofmhelpers.features.clone_long.domain.models import (
+    PiecePlan,
+    ProviderCapabilities,
+    Shape,
+    VideoRequest,
+)
+from ofmhelpers.features.clone_long.domain.planner import VideoPlanner
+from ofmhelpers.features.clone_long.infrastructure.ffmpeg import VideoTools
+from ofmhelpers.features.clone_long.pricing import Rate
 
 pytestmark = pytest.mark.slow
 
 TOOLS = VideoTools(timeout_s=60)
+
+
+def _piece(start: float, duration: float) -> PiecePlan:
+    return PiecePlan(
+        index=0,
+        start=start,
+        duration=duration,
+        provider_duration=round(duration),
+    )
+
+
+def _plan_pieces(seconds: float) -> tuple[PiecePlan, ...]:
+    capabilities = ProviderCapabilities(
+        max_reference_duration=15,
+        min_duration=1,
+        max_duration=15,
+        supported_resolutions=("720P",),
+        supported_aspect_ratios=("16:9",),
+        supports_audio=True,
+        supports_chaining=True,
+        supports_idempotency=False,
+    )
+    request = VideoRequest(
+        provider="kie",
+        model="kie:wan/3-0-video",
+        prompt="p",
+        source_image="/x/face.png",
+        source_video="/x/src.mp4",
+        width=64,
+        height=36,
+        duration=seconds,
+        resolution="720P",
+    )
+    rate = Rate(credits_per_s={"720P": 32.78}, usd_per_credit=0.005)
+    return VideoPlanner(capabilities, rate).plan(request).pieces
 
 
 def _clip(
@@ -56,12 +99,13 @@ def _probe(path: Path) -> dict:
         capture_output=True,
         text=True,
     ).stdout
-    streams = json.loads(out)["streams"]
-    video = next(s for s in streams if s["codec_type"] == "video")
-    return {
-        "size": (video["width"], video["height"]),
-        "audio": any(s["codec_type"] == "audio" for s in streams),
-    }
+    size: tuple[int, int] | None = None
+    audio = False
+    for stream in json.loads(out)["streams"]:
+        if stream["codec_type"] == "video":
+            size = (stream["width"], stream["height"])
+        audio = audio or stream["codec_type"] == "audio"
+    return {"size": size, "audio": audio}
 
 
 def _rgb(path: Path, at: float = 0) -> tuple[int, int, int]:
@@ -91,7 +135,7 @@ def _rgb(path: Path, at: float = 0) -> tuple[int, int, int]:
 def test_cut_gives_exactly_that_piece(tmp_path):
     src = _clip(tmp_path / "src.mp4", 20, audio=True)
 
-    piece = TOOLS.cut(src, Piece(start=7, length=6.5), tmp_path / "p.mp4")
+    piece = TOOLS.cut(src, _piece(7, 6.5), tmp_path / "p.mp4")
 
     assert TOOLS.length(piece) == pytest.approx(6.5, abs=0.15)
     assert _probe(piece)["audio"] is True
@@ -100,69 +144,83 @@ def test_cut_gives_exactly_that_piece(tmp_path):
 
 def test_a_plans_pieces_add_up_to_the_source(tmp_path):
     src = _clip(tmp_path / "src.mp4", 32)
-    plan = Plan.split(32, 15)
 
-    cuts = [
-        TOOLS.cut(src, p, tmp_path / f"p{i}.mp4") for i, p in enumerate(plan.pieces)
-    ]
+    total = 0.0
+    for piece in _plan_pieces(32):
+        cut = TOOLS.cut(src, piece, tmp_path / f"p{piece.index}.mp4")
+        total += TOOLS.length(cut)
 
-    assert sum(TOOLS.length(c) for c in cuts) == pytest.approx(32, abs=0.3)
+    assert total == pytest.approx(32, abs=0.3)
 
 
 @pytest.mark.parametrize("size", ["1280x720", "720x1280", "640x640"])
 def test_cut_and_join_keep_the_pictures_shape(tmp_path, size):
     src = _clip(tmp_path / "src.mp4", 4, size=size)
     parts = [
-        TOOLS.cut(src, Piece(start=0, length=2), tmp_path / "a.mp4"),
-        TOOLS.cut(src, Piece(start=2, length=2), tmp_path / "b.mp4"),
+        TOOLS.cut(src, _piece(0, 2), tmp_path / "a.mp4"),
+        TOOLS.cut(src, _piece(2, 2), tmp_path / "b.mp4"),
     ]
 
-    width, height = (int(x) for x in size.split("x"))
-    out = TOOLS.join(
-        parts,
-        tmp_path / "out.mp4",
-        Shape(width=width, height=height),
-        work=tmp_path / "work",
-    )
+    width_text, height_text = size.split("x")
+    shape = Shape(width=int(width_text), height=int(height_text))
+    out = TOOLS.join(parts, tmp_path / "out.mp4", shape, tmp_path / "work")
 
-    assert _probe(out)["size"] == (width, height)
-    assert TOOLS.shape(out) == Shape(width=width, height=height)
+    assert _probe(out)["size"] == (shape.width, shape.height)
+    assert TOOLS.shape(out) == shape
+
+
+def _coloured(
+    tmp_path: Path,
+    colours: list[str],
+    seconds: float,
+    *,
+    audio: bool = False,
+) -> list[Path]:
+    parts: list[Path] = []
+    for index, colour in enumerate(colours):
+        dest = tmp_path / f"g{index}.mp4"
+        parts.append(_clip(dest, seconds, audio=audio, colour=colour))
+    return parts
+
+
+def _names(folder: Path) -> list[str]:
+    names: list[str] = []
+    for path in folder.iterdir():
+        name = path.name
+        names.append(name)
+    return names
 
 
 @pytest.mark.parametrize("audio", [False, True])
 def test_join_plays_the_parts_one_after_another_silent(tmp_path, audio):
-    parts = [
-        _clip(tmp_path / f"g{i}.mp4", 2, audio=audio, colour=c)
-        for i, c in enumerate(["red", "green", "blue"])
-    ]
+    parts = _coloured(tmp_path, ["red", "green", "blue"], 2, audio=audio)
 
     out = TOOLS.join(
         parts,
         tmp_path / "out" / "joined.mp4",
         Shape(width=16, height=9),
-        work=tmp_path / "work",
+        tmp_path / "work",
     )
 
     assert TOOLS.length(out) == pytest.approx(6, abs=0.2)
     assert _probe(out)["audio"] is False
-    assert [p.name for p in out.parent.iterdir()] == ["joined.mp4"]
+    assert _names(out.parent) == ["joined.mp4"]
 
 
 @pytest.mark.parametrize("colour_match", [False, True])
 def test_join_keeps_the_pieces_sound_when_asked(tmp_path, colour_match):
-    parts = [_clip(tmp_path / f"g{i}.mp4", 2, audio=True) for i in range(2)]
+    parts = _coloured(tmp_path, ["red", "red"], 2, audio=True)
+    tools = VideoTools(60, colour_match=colour_match, audio=True)
 
-    out = TOOLS.join(
+    out = tools.join(
         parts,
         tmp_path / "out" / "joined.mp4",
         Shape(width=16, height=9),
-        work=tmp_path / "work",
-        colour_match=colour_match,
-        audio=True,
+        tmp_path / "work",
     )
 
     assert _probe(out)["audio"] is True
-    assert TOOLS.length(out) == pytest.approx(4, abs=0.2)
+    assert tools.length(out) == pytest.approx(4, abs=0.2)
 
 
 def test_colour_match_pulls_every_piece_to_the_first_pieces_colour(tmp_path):
@@ -171,18 +229,18 @@ def test_colour_match_pulls_every_piece_to_the_first_pieces_colour(tmp_path):
         _clip(tmp_path / "second.mp4", 2, colour="0x8c7464"),
     ]
 
-    out = TOOLS.join(
+    out = VideoTools(60, colour_match=True).join(
         parts,
         tmp_path / "out" / "joined.mp4",
         Shape(width=16, height=9),
-        work=tmp_path / "work",
-        colour_match=True,
+        tmp_path / "work",
     )
 
     first, second = _rgb(out, 0.5), _rgb(out, 3)
-    assert all(abs(a - b) <= 6 for a, b in zip(first, second, strict=True))
-    assert [p.name for p in out.parent.iterdir()] == ["joined.mp4"]
-    assert list((tmp_path / "work").iterdir()) == []
+    for first_channel, second_channel in zip(first, second, strict=True):
+        assert abs(first_channel - second_channel) <= 6
+    assert _names(out.parent) == ["joined.mp4"]
+    assert _names(tmp_path / "work") == []
 
 
 def test_colour_match_never_pushes_a_dark_piece_to_white(tmp_path):
@@ -191,12 +249,11 @@ def test_colour_match_never_pushes_a_dark_piece_to_white(tmp_path):
         _clip(tmp_path / "dark.mp4", 2, colour="0x0a0a0a"),
     ]
 
-    out = TOOLS.join(
+    out = VideoTools(60, colour_match=True).join(
         parts,
         tmp_path / "joined.mp4",
         Shape(width=16, height=9),
-        work=tmp_path / "work",
-        colour_match=True,
+        tmp_path / "work",
     )
 
     assert max(_rgb(out, 3)) < 30
@@ -206,7 +263,7 @@ def test_colour_match_writes_its_copies_only_in_the_runs_work_folder(
     tmp_path,
     monkeypatch,
 ):
-    written = []
+    written: list[Path] = []
     real_write = VideoTools._write
 
     def write(self, args, dest):
@@ -214,21 +271,22 @@ def test_colour_match_writes_its_copies_only_in_the_runs_work_folder(
         return real_write(self, args, dest)
 
     monkeypatch.setattr(VideoTools, "_write", write)
-    parts = [
-        _clip(tmp_path / f"p{i}.mp4", 1, colour=c)
-        for i, c in enumerate(["red", "green", "blue"])
-    ]
+    parts = _coloured(tmp_path, ["red", "green", "blue"], 1)
     out_dir = tmp_path / "shared-out"
 
-    out = TOOLS.join(
+    out = VideoTools(60, colour_match=True).join(
         parts,
         out_dir / "joined.mp4",
         Shape(width=16, height=9),
         work=tmp_path / "job1",
-        colour_match=True,
     )
 
-    assert [d for d in written if d.parent != tmp_path / "job1"] == [out]
+    outside: list[Path] = []
+    for dest in written:
+        inside = dest.parent == tmp_path / "job1"
+        if not inside:
+            outside.append(dest)
+    assert outside == [out]
     assert len(written) == 3
 
 
@@ -238,16 +296,15 @@ def test_a_colour_match_failing_part_way_leaves_nothing_behind(tmp_path):
     broken.write_bytes(b"not a video")
 
     with pytest.raises(RuntimeError, match="ffmpeg failed") as caught:
-        TOOLS.join(
+        VideoTools(60, colour_match=True).join(
             [good, good, broken],
             tmp_path / "o" / "out.mp4",
             Shape(width=16, height=9),
             work=tmp_path / "work",
-            colour_match=True,
         )
 
     assert "rawvideo" not in str(caught.value)
-    assert list((tmp_path / "work").iterdir()) == []
+    assert _names(tmp_path / "work") == []
     assert not (tmp_path / "o").exists()
 
 
@@ -298,7 +355,10 @@ def test_last_frame_is_the_videos_very_last_frame(tmp_path):
 
 
 def test_join_takes_names_with_quotes_and_spaces(tmp_path):
-    parts = [_clip(tmp_path / f"it's part {i}.mp4", 1) for i in range(2)]
+    parts: list[Path] = []
+    for index in range(2):
+        part = _clip(tmp_path / f"it's part {index}.mp4", 1)
+        parts.append(part)
     out = TOOLS.join(
         parts,
         tmp_path / "o.mp4",
@@ -318,12 +378,15 @@ def test_a_failed_join_leaves_nothing_behind(tmp_path):
             Shape(width=64, height=36),
             work=tmp_path / "work",
         )
-    assert list((tmp_path / "o").iterdir()) == []
-    assert list((tmp_path / "work").iterdir()) == []
+    assert _names(tmp_path / "o") == []
+    assert _names(tmp_path / "work") == []
 
 
 def test_join_fits_pieces_of_a_near_ratio_into_the_sources_exact_shape(tmp_path):
-    parts = [_clip(tmp_path / f"p{i}.mp4", 1, size="768x1024") for i in range(2)]
+    parts: list[Path] = []
+    for index in range(2):
+        part = _clip(tmp_path / f"p{index}.mp4", 1, size="768x1024")
+        parts.append(part)
 
     out = TOOLS.join(
         parts,
@@ -363,7 +426,7 @@ def test_cut_scales_a_piece_to_the_size_given(tmp_path):
 
     piece = TOOLS.cut(
         src,
-        Piece(start=1, length=2),
+        _piece(1, 2),
         tmp_path / "p.mp4",
         Shape(width=64, height=36),
     )
@@ -373,12 +436,10 @@ def test_cut_scales_a_piece_to_the_size_given(tmp_path):
 
 
 def test_join_reads_many_pieces_of_any_size_into_one_shape(tmp_path):
-    parts = [
-        _clip(tmp_path / f"p{i}.mp4", 1, size=size, colour=colour)
-        for i, (size, colour) in enumerate(
-            [("64x36", "red"), ("128x72", "green"), ("48x64", "blue")] * 4,
-        )
-    ]
+    looks = [("64x36", "red"), ("128x72", "green"), ("48x64", "blue")] * 4
+    parts: list[Path] = []
+    for index, (size, colour) in enumerate(looks):
+        parts.append(_clip(tmp_path / f"p{index}.mp4", 1, size=size, colour=colour))
 
     out = TOOLS.join(
         parts,
@@ -389,8 +450,8 @@ def test_join_reads_many_pieces_of_any_size_into_one_shape(tmp_path):
 
     assert _probe(out)["size"] == (64, 36)
     assert TOOLS.length(out) == pytest.approx(12, abs=0.3)
-    assert [p.name for p in out.parent.iterdir()] == ["out.mp4"]
-    assert list((tmp_path / "work").iterdir()) == []
+    assert _names(out.parent) == ["out.mp4"]
+    assert _names(tmp_path / "work") == []
 
 
 def test_a_broken_piece_fails_the_join_instead_of_ending_it_early(tmp_path):
@@ -405,4 +466,4 @@ def test_a_broken_piece_fails_the_join_instead_of_ending_it_early(tmp_path):
             Shape(width=16, height=9),
             work=tmp_path / "work",
         )
-    assert list((tmp_path / "o").iterdir()) == []
+    assert _names(tmp_path / "o") == []

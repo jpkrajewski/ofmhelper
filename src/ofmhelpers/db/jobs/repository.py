@@ -42,7 +42,7 @@ from ofmhelpers.db.jobs.schema import (
     SpendPeriod,
     UserDay,
 )
-from ofmhelpers.db.models import DownloadRow, DriveUploadRow, JobRow
+from ofmhelpers.db.models import DownloadRow, DriveUploadRow, JobRow, VideoJobRow
 from ofmhelpers.db.session import session_scope
 
 _UNSET = sentinel("_UNSET")
@@ -191,6 +191,15 @@ class JobRepository(CachedRepository):
         owner = (
             JobRow.user_id.is_(None) if user_id is None else JobRow.user_id == user_id
         )
+        still_open = (
+            select(VideoJobRow.job_id)
+            .where(
+                VideoJobRow.job_id == JobRow.id,
+                VideoJobRow.state.not_in(("succeeded", "cancelled")),
+            )
+            .correlate(JobRow)
+            .exists()
+        )
         stale_ids = (
             session.execute(
                 select(JobRow.id)
@@ -198,6 +207,7 @@ class JobRepository(CachedRepository):
                     JobRow.task == task,
                     owner,
                     JobRow.status.in_(("done", "failed")),
+                    ~still_open,
                 )
                 .order_by(JobRow.created_at.desc())
                 .offset(cap),

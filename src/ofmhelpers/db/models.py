@@ -994,6 +994,73 @@ class CloneFromLinkRow(Base):
     )
 
 
+class VideoJobRow(Timestamps, Base):
+    __tablename__ = "video_jobs"
+    __table_args__ = (
+        Index("ix_video_jobs_state_next_retry_at", "state", "next_retry_at"),
+        Index("ix_video_jobs_state_lease_until", "state", "lease_until"),
+    )
+
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("jobs.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    plan: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    output_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    assembled_pieces: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default="0",
+    )
+    next_retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    lease_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    lease_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    correlation_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+class VideoPieceRow(Timestamps, Base):
+    __tablename__ = "video_pieces"
+    __table_args__ = (
+        UniqueConstraint("job_id", "index", name="uq_video_pieces_job_index"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("video_jobs.job_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    index: Mapped[int] = mapped_column(Integer, nullable=False)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    provider_task_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    input_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    output_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    next_retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
 class PicturePresetRow(Timestamps, Authored, Base):
     __tablename__ = "picture_presets"
 

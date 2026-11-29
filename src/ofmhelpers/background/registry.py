@@ -11,9 +11,7 @@ from ofmhelpers.features.clone import service as clone
 from ofmhelpers.features.clone.run import run_clone
 from ofmhelpers.features.clone_links.constants import CloneLinksTask
 from ofmhelpers.features.clone_links.job import run_clone_link
-from ofmhelpers.features.clone_long import page as clone_long_page
-from ofmhelpers.features.clone_long import run_long_clone
-from ofmhelpers.features.clone_long import time_limit as clone_long_time_limit
+from ofmhelpers.features.clone_long.constants import CloneLongTask
 from ofmhelpers.features.cookies import service as cookies
 from ofmhelpers.features.distribution import publish as pinterest
 from ofmhelpers.features.downloads import clean as clean_images
@@ -41,12 +39,8 @@ RESUMABLE: frozendict[str, Callable[..., Any]] = frozendict(
         generate.TASK: generate.run_ai,
         clone.TASK: run_clone,
         CloneLinksTask.RUN: run_clone_link,
-        clone_long_page.TASK: run_long_clone,
         pictures.TASK: pictures.run_picture,
     },
-)
-JOB_TIMEOUTS: frozendict[str, Callable[[dict[str, Any]], int]] = frozendict(
-    {clone_long_page.TASK: clone_long_time_limit},
 )
 QUEUES: frozendict[str, QueueName] = frozendict(
     {CloneLinksTask.RUN: QueueName.CLONE_LINKS},
@@ -184,4 +178,7 @@ DRAINED = frozenset(
         clean_images.TASK,
     },
 )
-RECOVERED_BY_THEIR_SWEEP = frozenset({pinterest.TASK, CloneLinksTask.REVIEW})
+RECOVERED_BY_THEIR_SWEEP = frozenset(
+    {pinterest.TASK, CloneLinksTask.REVIEW, CloneLongTask.RUN},
+)
+KEPT_RUNNING = frozenset({CloneLongTask.RUN})

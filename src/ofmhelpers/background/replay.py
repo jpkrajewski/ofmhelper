@@ -11,6 +11,7 @@ from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.store import get_job, reopen_settled
 from ofmhelpers.features.assets.store import assets_root_for_actor
 from ofmhelpers.features.clone_links.constants import CloneLinksTask
+from ofmhelpers.features.clone_long.constants import CloneLongTask
 from ofmhelpers.features.fakes import install_fakes
 from ofmhelpers.features.generate.legacy import legacy_tools
 from ofmhelpers.features.jobs.runner import run_job
@@ -41,6 +42,10 @@ NOT_REPLAYABLE: frozendict[str, str] = frozendict(
         "report_ask": "keeps no chat to answer, on purpose",
         "drive_upload": "its rows are the uploads: Upload again on the page",
         CloneLinksTask.REVIEW: "/clone-links is retired",
+        CloneLongTask.RUN: (
+            "its steps are resumed by the clone long sweep; "
+            "Retry or Continue on its card"
+        ),
         "login": "a sign-in, not work",
         "logout": "a sign-out, not work",
         "idle_logout": "an idle sign-out, not work",

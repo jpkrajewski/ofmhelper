@@ -480,12 +480,14 @@ class Watch:
         ]
 
 
-type Verdict = Literal["answer", "running", "abort", "pass"]
+type Verdict = Literal["answer", "running", "card", "abort", "pass"]
 
 
 def verdict(method: str, url: str, post: str) -> Verdict:
     if fnmatch.fnmatchcase(url, STATUS_GLOB):
         return "running"
+    if fnmatch.fnmatchcase(url, f"**/clone-long/cards/{FAKE_JOB}"):
+        return "card"
     if method == "POST" and fnmatch.fnmatchcase(url, post):
         return "answer"
     return "abort" if method in WRITES else "pass"
@@ -512,6 +514,8 @@ class Mock:
                 self.reply(route)
             case "running":
                 route.fulfill(json={"status": "running"})
+            case "card":
+                route.fulfill(content_type="text/html", body=CLONE_CARD)
             case "abort":
                 self.blocked.append(f"{request.method} {request.url}")
                 route.abort("blockedbyclient")

@@ -9,8 +9,9 @@ from fastapi import HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel
 
-from ofmhelpers.db.jobs.schema import Job
+from ofmhelpers.db.jobs.schema import Job, JobStatus
 from ofmhelpers.features.assets.names import download_name
+from ofmhelpers.features.clone_long.constants import CloneLongTask
 from ofmhelpers.features.downloads import again as downloads
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.previews import render as previews
@@ -37,8 +38,12 @@ def media_response(path: Path, filename: str | None = None) -> FileResponse:
 REMOVED = "Removed to save space: download it again"
 
 
+def _servable(job: Job) -> bool:
+    return job.task == CloneLongTask.RUN or job.status == JobStatus.done
+
+
 def _result_path(job: Job | None, index: int) -> Path:
-    if job is None or job.status != "done":
+    if job is None or not _servable(job):
         raise HTTPException(status_code=404, detail="Job not found or not finished")
 
     paths = job.local_paths()
@@ -62,7 +67,7 @@ def job_file_path(job: Job | None, index: int) -> Path:
 
 
 def _kept_thumbnail(job: Job | None, index: int, kind: FileKind) -> FileResponse | None:
-    if job is None or job.status != "done":
+    if job is None or not _servable(job):
         return None
     paths = job.local_paths()
     raw_path = paths[index] if 0 <= index < len(paths) else None

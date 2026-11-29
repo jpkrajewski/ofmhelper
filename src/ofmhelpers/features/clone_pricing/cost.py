@@ -22,17 +22,21 @@ class _PricedRun(BaseModel):
         gt=0,
         validation_alias=AliasChoices("seconds", "source_seconds", "duration"),
     )
+    pieces: int = Field(default=0, ge=0)
 
 
 def _usd(amount: float) -> Decimal:
     return Decimal(str(amount)).quantize(_CENT_PARTS)
 
 
-def _clone_estimate(params: dict[str, Any]) -> float | None:
+def _priced_run(params: dict[str, Any]) -> _PricedRun | None:
     try:
-        run = _PricedRun.model_validate(params)
+        return _PricedRun.model_validate(params)
     except ValidationError:  # silent: not a priced clone run
         return None
+
+
+def _clone_estimate(run: _PricedRun) -> float | None:
     target = clone_targets().get(run.provider)
     if target is None or target.model != run.model:
         return None
@@ -50,7 +54,9 @@ def cost_of(params: dict[str, Any], generations: list[GenerationRecord]) -> JobC
     if reported:
         return JobCost(usd=_usd(sum(reported)))
     made = sum(1 for g in generations if g.state == "done")
-    estimate = _clone_estimate(params) if made else None
-    if estimate is None:
+    run = _priced_run(params) if made else None
+    estimate = _clone_estimate(run) if run is not None else None
+    if run is None or estimate is None:
         return JobCost()
-    return JobCost(usd=_usd(estimate * made / len(generations)), estimated=True)
+    shares = run.pieces or len(generations)
+    return JobCost(usd=_usd(estimate * made / shares), estimated=True)

@@ -43,6 +43,7 @@ class Provider(ABC):
     needs_key: ClassVar[bool] = True
     rank: ClassVar[int] = 100
     idempotent_submit: ClassVar[bool] = False
+    testing: ClassVar[bool] = False
 
     def __init__(self, api_key: str) -> None:
         self.api_key = api_key

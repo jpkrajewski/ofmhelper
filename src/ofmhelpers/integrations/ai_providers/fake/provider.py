@@ -1,5 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
+import hashlib
+import secrets
 import subprocess
 import time
 import uuid
@@ -16,7 +18,9 @@ from ofmhelpers.integrations.ai_providers.base import (
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderGenerationError,
     ProviderInputError,
+    ProviderUnavailableError,
 )
+from ofmhelpers.integrations.ai_providers.fake.constants import ChaosFailure
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 
 _SCHEME = "fake://"
@@ -42,10 +46,37 @@ def _frame(prompt: str) -> Image.Image:
 
 
 def _video(frame: Path, out: Path) -> None:
-    command = [
+    _ffmpeg([
         "ffmpeg", "-y", "-loop", "1", "-i", str(frame), "-t", "1",
         "-vf", "scale=640:480", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(out),
-    ]  # fmt: skip
+    ])  # fmt: skip
+
+
+def _tinted(source: Path, seconds: float, mix: str, out: Path) -> None:
+    _ffmpeg([
+        "ffmpeg", "-y", "-i", str(source), "-t", f"{seconds:.3f}",
+        "-map", "0:v:0", "-map", "0:a?", "-vf", f"colorchannelmixer={mix}",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(out),
+    ])  # fmt: skip
+
+
+def _reference_video(payload: Payload) -> Path | None:
+    for url in payload.get("reference_video_urls") or []:  # type: ignore[union-attr]
+        found = Path(str(url).removeprefix(_SCHEME))
+        if str(url).startswith(_SCHEME) and found.is_file():
+            return found
+    return None
+
+
+def _tries(kind: str, name: str) -> int:
+    digest = hashlib.sha256(name.encode()).hexdigest()[:16]
+    counter = _workdir() / f"{kind}_{digest}.tries"
+    tries = int(counter.read_text()) + 1 if counter.is_file() else 1
+    counter.write_text(str(tries))
+    return tries
+
+
+def _ffmpeg(command: list[str]) -> None:
     try:
         subprocess.run(command, capture_output=True, check=True)  # noqa: S603
     except FileNotFoundError as exc:
@@ -63,6 +94,7 @@ class FakeProvider(Provider):
     label = "Fake AI (testing)"
     rank = 1000
     needs_key = True
+    testing = True
 
     @classmethod
     def default_key(cls) -> str | None:
@@ -84,18 +116,87 @@ class FakeProvider(Provider):
         frame.save(out)
         if spec.kind == "video":
             video = out.with_suffix(".mp4")
+            reference = _reference_video(payload)
             try:
-                _video(out, video)
+                if reference is None:
+                    _video(out, video)
+                else:
+                    seconds = float(payload.get("duration") or 1)  # type: ignore[arg-type]
+                    _tinted(reference, seconds, self.tint(reference), video)
             finally:
                 out.unlink(missing_ok=True)
         return task_id
 
+    def tint(self, reference: Path) -> str:
+        del reference
+        return "gg=1.5"
+
     def status(self, task_id: str) -> TaskState:
-        found = sorted(_workdir().glob(f"{task_id}.*"))
-        if not found:
-            return TaskState(state="failed", error="Fake AI: result went missing")
-        return TaskState(state="done", urls=[f"{_SCHEME}{found[0].name}"])
+        for suffix in (".mp4", ".png"):
+            made = _workdir() / f"{task_id}{suffix}"
+            if made.is_file():
+                return TaskState(state="done", urls=[f"{_SCHEME}{made.name}"])
+        return TaskState(state="failed", error="Fake AI: result went missing")
 
     def download(self, url: str, dest: Path) -> Path:
         (_workdir() / url.removeprefix(_SCHEME)).move(dest)
         return dest
+
+
+@register_provider
+class FakeRedFirstProvider(FakeProvider):
+    name = "fake_red_first"
+    label = "Fake AI: red first, then green"
+    rank = 1001
+
+    @classmethod
+    def default_key(cls) -> str | None:
+        return "fake-red-first"
+
+    def tint(self, reference: Path) -> str:
+        if _tries("red", str(reference)) == 1:
+            return "rr=1.5:gg=0.6:bb=0.6"
+        return "gg=1.5"
+
+
+@register_provider
+class FakeChaosProvider(FakeProvider):
+    name = "fake_chaos"
+    label = "Fake AI: every piece fails once"
+    rank = 1002
+
+    @classmethod
+    def default_key(cls) -> str | None:
+        return "fake-chaos"
+
+    def tint(self, reference: Path) -> str:
+        del reference
+        return "rr=1:gg=1:bb=1"
+
+    def submit(self, spec: ModelSpec, payload: Payload, idempotency_key: str) -> str:
+        reference = _reference_video(payload)
+        if reference is None or _tries("chaos", str(reference)) > 1:
+            return super().submit(spec, payload, idempotency_key)
+        failure = secrets.choice(list(ChaosFailure))
+        if failure == ChaosFailure.TIMEOUT:
+            msg = "Fake AI: the request timed out"
+            raise ProviderUnavailableError(msg, maybe_made=False)
+        task_id = super().submit(spec, payload, idempotency_key)
+        (_workdir() / f"{task_id}.{failure.value}").touch()
+        return task_id
+
+    def status(self, task_id: str) -> TaskState:
+        if (_workdir() / f"{task_id}.{ChaosFailure.MODERATION.value}").is_file():
+            return TaskState(
+                state="failed",
+                error="Fake AI: blocked by content moderation (DataInspectionFailed)",
+            )
+        return super().status(task_id)
+
+    def download(self, url: str, dest: Path) -> Path:
+        task_id = Path(url.removeprefix(_SCHEME)).stem
+        flaky = (_workdir() / f"{task_id}.{ChaosFailure.DOWNLOAD.value}").is_file()
+        if flaky and _tries(ChaosFailure.DOWNLOAD.value, task_id) == 1:
+            msg = "Fake AI: the download broke off"
+            raise ProviderUnavailableError(msg)
+        return super().download(url, dest)

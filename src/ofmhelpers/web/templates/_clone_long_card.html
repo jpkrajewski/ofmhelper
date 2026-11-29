@@ -1,0 +1,13 @@
+{% extends "_gallery_card.html" %}
+{% block lead %}{% if job.status == "failed" and job.assets %}{{ am.asset_media(job.assets[0]) }}{% endif %}{% endblock %}
+{% block pending_label %}{% if job.progress %}{{ job.progress }}{% else %}{{ super() }}{% endif %}{% endblock %}
+{% block notes %}{% if job.status not in ("done", "failed") and job.assets %}{{ am.asset_media(job.assets[0]) }}{% endif %}{% endblock %}
+{% block below %}
+    {% if job.status in ("done", "failed") and job.progress %}<p class="source" data-progress>{{ job.progress }}</p>{% endif %}
+    {% if job.actions %}
+    {{ ui.notice("", kind="warn", hook="piece-refusal", attrs={"hidden": true}) }}
+    {% for action in job.actions %}
+    {{ ui.button(action.label, "primary" if loop.first and action.regenerate is none else "secondary", block=true, hook="piece-btn", attrs={"data-job-id": job.job_id, "data-index": action.index, "data-regenerate": action.regenerate, "data-url": job.poll_prefix ~ "/jobs/" ~ job.job_id ~ "/pieces"}) }}
+    {% endfor %}
+    {% endif %}
+{% endblock %}

@@ -2,54 +2,62 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Form, Query, Request
+from fastapi import APIRouter, Form, Path, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from ofmhelpers.features.clone_long import page as clone_long
-from ofmhelpers.features.clone_long.page import (
-    DEFAULT_RESOLUTION,
-    FILES_PREFIX,
-    LABEL,
-    PREFIX,
-    TASK,
-    card,
-)
+from ofmhelpers.features.clone_long.constants import CloneLongTask, clone_long_constants
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import (
     Access,
     Actor,
     ApiKeys,
     AssetsRoot,
-    OwnerId,
+    LongClones,
     Viewing,
 )
-from ofmhelpers.web.forms import ImageFiles, PaidForm, Stripped, Upper, VideoFiles
+from ofmhelpers.web.forms import (
+    FormModel,
+    ImageFiles,
+    PaidForm,
+    Stripped,
+    Upper,
+    VideoFiles,
+)
 from ofmhelpers.web.gallery import Gallery, GalleryParams
 from ofmhelpers.web.idempotency import Idempotent, IdempotentRoute
 from ofmhelpers.web.responses import NO_STORE
 from ofmhelpers.web.routers.task_helpers import add_job_routes
 from ofmhelpers.web.templates_config import render
 
-__all__ = ["FILES_PREFIX", "LABEL", "TASK", "card", "router"]
+__all__ = ["router"]
 
 router = APIRouter(
-    prefix=PREFIX,
+    prefix=clone_long_constants().prefix,
     tags=["clone-long"],
     dependencies=[Access(Area.CLONE_LONG)],
     route_class=IdempotentRoute,
 )
 
-gallery = Gallery({TASK})
+gallery = Gallery({CloneLongTask.RUN})
+
+JobId = Annotated[str, Path(pattern=r"^[0-9a-f]{8,32}$")]
 
 
 class LongCloneForm(PaidForm):
     prompt: Stripped = Field("", max_length=2000)
-    resolution: Upper = DEFAULT_RESOLUTION
+    resolution: Upper = clone_long_constants().default_resolution
     image: ImageFiles
     image_manifest: str = "[]"
     video: VideoFiles
     video_manifest: str = "[]"
+
+
+class PieceForm(FormModel):
+    index: int = Field(ge=0)
+    regenerate: int | None = Field(default=None, ge=1)
+    api_key: Stripped = ""
 
 
 class LongCloneQueued(BaseModel):
@@ -91,25 +99,36 @@ def gallery_page(request: Request, viewer: Viewing, query: GalleryParams) -> Res
     )
 
 
+@router.get("/cards/{job_id}")
+def one_card(request: Request, job_id: JobId, viewer: Viewing) -> Response:
+    return render(
+        request,
+        "_clone_long_card.html",
+        {"job": clone_long.card_of(job_id, viewer.actors)},
+    )
+
+
 @router.post("/run", status_code=202, dependencies=[Idempotent])
-def run(
-    form: Annotated[LongCloneForm, Form()],
-    actor: Actor,
-    owner_id: OwnerId,
-    assets_root: AssetsRoot,
+def run(form: Annotated[LongCloneForm, Form()], service: LongClones) -> LongCloneQueued:
+    return LongCloneQueued(job_id=service.start(form))
+
+
+@router.post("/jobs/{job_id}/pieces", status_code=202, dependencies=[Idempotent])
+def next_piece(
+    job_id: JobId,
+    form: Annotated[PieceForm, Form()],
+    service: LongClones,
 ) -> LongCloneQueued:
-    return LongCloneQueued(job_id=clone_long.start(form, actor, owner_id, assets_root))
+    return LongCloneQueued(
+        job_id=service.proceed(job_id, form.index, form.regenerate, form.api_key),
+    )
 
 
 add_job_routes(
     router,
-    LABEL,
-    lambda job: (
-        "Generating video… this can take a few minutes."
-        if job.params.get("pieces", 1) == 1
-        else f"Generating {job.params['pieces']} pieces… this takes a while."
-    ),
-    back_url="/clone-long",
+    clone_long_constants().label,
+    lambda _job: clone_long_constants().generating_next,
+    back_url=clone_long_constants().prefix,
     back_label="clone another",
     show_inputs=True,
 )

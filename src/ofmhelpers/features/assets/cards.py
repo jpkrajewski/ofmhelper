@@ -96,25 +96,32 @@ def _removed_positions(job: Job) -> list[int]:
     return [file.position for file in downloads.removed_in([job.id])]
 
 
+def result_assets(job: Job, files_prefix: str) -> list[AssetCard]:
+    prefix = f"{files_prefix}/{job.id}"
+    assets: list[AssetCard] = []
+    for index, result in enumerate(job.result_files()):
+        assets.append(
+            asset_card(
+                result.name,
+                index,
+                prefix,
+                remote_url=result.remote_url,
+                local=result.path is not None,
+                job_id=job.id,
+            ),
+        )
+    return assets
+
+
 def job_assets(job: Job, files_prefix: str) -> JobAssets:
     if job.status != "done":
         return JobAssets()
-    prefix = f"{files_prefix}/{job.id}"
     if not job.is_grouped:
-        assets = [
-            asset_card(
-                f.name,
-                idx,
-                prefix,
-                remote_url=f.remote_url,
-                local=f.path is not None,
-                job_id=job.id,
-            )
-            for idx, f in enumerate(job.result_files())
-        ]
-        return JobAssets(assets=assets)
+        return JobAssets(assets=result_assets(job, files_prefix))
 
-    assets, failed_sources = [], []
+    prefix = f"{files_prefix}/{job.id}"
+    assets: list[AssetCard] = []
+    failed_sources: list[FailedSource] = []
     removed = _removed_positions(job)
     for r in job.download_results():
         if not r.success:

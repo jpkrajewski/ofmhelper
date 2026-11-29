@@ -5,7 +5,7 @@ import time
 from types import MappingProxyType
 lazy from collections.abc import Callable
 
-from ofmhelpers.background.registry import JOB_TIMEOUTS, QUEUES, RESUMABLE
+from ofmhelpers.background.registry import KEPT_RUNNING, QUEUES, RESUMABLE
 from ofmhelpers.background.registry import RESTARTS as LOCAL_RESTARTS
 from ofmhelpers.cache import QueueName, enqueue_to
 from ofmhelpers.cache.queue import active_job_ids
@@ -53,6 +53,8 @@ def settle_job(parts: list[tasks.ProviderTask], active: set[str] | None) -> str:
     if job is None or job.status == JobStatus.done:
         tasks.forget(job_id)
         return "forgotten"
+    if job.task in KEPT_RUNNING:
+        return "swept"
     if active is not None and job.id in active:
         return "running"
     if job.status != JobStatus.failed and not _cut_off(job, active):
@@ -82,7 +84,6 @@ def settle_job(parts: list[tasks.ProviderTask], active: set[str] | None) -> str:
         tasks.forget(job_id)
         return "not resumable"
     reopen_job(job.id)
-    timeout = JOB_TIMEOUTS.get(job.task)
     enqueue_to(
         QUEUES.get(job.task, QueueName.DEFAULT),
         run_job,
@@ -96,7 +97,6 @@ def settle_job(parts: list[tasks.ProviderTask], active: set[str] | None) -> str:
                 "assets_root": str(assets_root_for_actor(job.actor)),
             },
         ),
-        job_timeout=timeout(job.params) if timeout else None,
     )
     logger.info("recovery re-running job %s (%d request(s))", job.id, len(parts))
     return "rerun"
@@ -120,7 +120,11 @@ def fail_cut_off(
     outcomes: dict[str, str] = {}
     restarting = settings.web.restarting(settings.infra.production)
     for job in running_jobs():
-        if job.id in remembered or not _cut_off(job, active):
+        if (
+            job.id in remembered
+            or job.task in KEPT_RUNNING
+            or not _cut_off(job, active)
+        ):
             continue
         if job.task in RESTARTS and not restarting:
             logger.info("recovery: job %s left as copied (restarts off)", job.id)

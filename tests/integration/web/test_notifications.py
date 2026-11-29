@@ -13,6 +13,10 @@ from ofmhelpers.background.recovery import fail_cut_off
 from ofmhelpers.cache.redis import get_redis
 from ofmhelpers.db.jobs.store import create_job, finish_job, record_failure
 from ofmhelpers.db.users import store as users
+from ofmhelpers.db.video_jobs import store as video_jobs
+from ofmhelpers.db.video_jobs.schema import StoredVideoJob, StoredVideoPiece
+from ofmhelpers.features.clone_long.constants import CloneLongTask
+from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.notifications import service as notifications
 from ofmhelpers.features.notifications.schema import Notifications, Reader
@@ -192,6 +196,72 @@ def test_open_sockets_share_one_redis_subscription_and_a_burst_is_one_read(
     assert read_count == 10
     assert burst_left_over is False
     assert after_close == 0
+
+
+def _long_clone(owner: int, pieces: list[PieceState]) -> str:
+    job_id = create_job(CloneLongTask.RUN, {}, actor=str(owner))
+    video_jobs.create(job_id, JobState.GENERATING, None)
+    for index, state in enumerate(pieces):
+        video_jobs.save_piece(
+            StoredVideoPiece(job_id=job_id, index=index, state=state),
+            None,
+        )
+    return job_id
+
+
+def _step_ended(job_id: str, state: JobState, assembled: int, version: int) -> None:
+    video_jobs.save(
+        StoredVideoJob(job_id=job_id, state=state, assembled_pieces=assembled),
+        version,
+        None,
+    )
+
+
+def test_a_long_clone_waiting_for_continue_says_which_piece_is_ready():
+    client, owner = _signed_in()
+    job_id = _long_clone(owner, [PieceState.SUCCEEDED, PieceState.PENDING])
+    _step_ended(job_id, JobState.AWAITING_CONTINUE, 1, 0)
+    finish_job(job_id, [])
+
+    assert _lines(client) == [
+        ("Clone long", "Clone long: piece 1 of 2 ready", "/clone-long", "info"),
+    ]
+
+
+def test_each_long_clone_step_is_a_new_notification_and_the_last_says_ready():
+    client, owner = _signed_in()
+    job_id = _long_clone(owner, [PieceState.SUCCEEDED, PieceState.SUCCEEDED])
+    _step_ended(job_id, JobState.AWAITING_CONTINUE, 1, 0)
+    finish_job(job_id, [])
+    (first,) = first_sent(client)
+
+    _step_ended(job_id, JobState.SUCCEEDED, 2, 1)
+    finish_job(job_id, [])
+    (last,) = first_sent(client)
+
+    assert first["id"] != last["id"]
+    assert (last["text"], last["kind"]) == ("Clone long ready", "info")
+
+
+def test_a_refused_long_clone_piece_is_a_warning_naming_the_piece():
+    client, owner = _signed_in()
+    job_id = _long_clone(owner, [PieceState.SUCCEEDED, PieceState.REFUSED])
+    _step_ended(job_id, JobState.REFUSED, 1, 0)
+    record_failure(job_id, "Flagged content")
+
+    assert _lines(client) == [
+        ("Clone long", "Clone long: piece 2 of 2 refused", "/clone-long", "warn"),
+    ]
+
+
+def test_a_long_clone_cut_off_mid_piece_is_a_failed_warning():
+    client, owner = _signed_in()
+    job_id = _long_clone(owner, [PieceState.GENERATING, PieceState.PENDING])
+    record_failure(job_id, "Interrupted by a restart: run it again.")
+
+    assert _lines(client) == [
+        ("Clone long", "Clone long: piece 1 of 2 failed", "/clone-long", "warn"),
+    ]
 
 
 def test_a_job_recovery_fails_after_a_restart_is_sent_to_its_person(monkeypatch):

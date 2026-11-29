@@ -152,6 +152,15 @@ def failed_path(job_id: str, index: int) -> Path:
     return previews_dir() / f"{job_id}_{index}.failed"
 
 
+def drop_previews(job_id: str, index: int, kind: FileKind) -> None:
+    for stale in (
+        preview_path(job_id, index, kind),
+        poster_path(job_id, index),
+        failed_path(job_id, index),
+    ):
+        stale.unlink(missing_ok=True)
+
+
 def _stamp(source: Path) -> str:
     st = source.stat()
     return f"{st.st_size}:{st.st_mtime_ns}"
