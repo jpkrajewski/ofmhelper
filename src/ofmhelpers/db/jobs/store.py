@@ -110,7 +110,7 @@ def finish_job(
     job_id: str,
     result: JsonValue | BaseModel | list[BaseModel],
 ) -> None:
-    _repository().update_status(job_id, "done", result=_stored(result))
+    _repository().update_status(job_id, "done", result=_stored(result), error=None)
 
 
 def record_failure(job_id: str, error: str) -> None:

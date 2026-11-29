@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from ofmhelpers.db.users.schema import SessionUser, Viewer
 from ofmhelpers.features.assets.store import assets_root_for_user
+from ofmhelpers.features.clone_long.service import LongCloneService
 from ofmhelpers.features.downloads.service import DownloadService
 from ofmhelpers.features.notifications.schema import Reader
 from ofmhelpers.features.storage.client import access, storage_owner
@@ -124,6 +125,17 @@ def _downloads(
 
 
 Downloads = Annotated[DownloadService, Depends(_downloads)]
+
+
+def _long_clones(
+    actor: Actor,
+    owner_id: OwnerId,
+    assets_root: AssetsRoot,
+) -> LongCloneService:
+    return LongCloneService(actor=actor, owner_id=owner_id, assets_root=assets_root)
+
+
+LongClones = Annotated[LongCloneService, Depends(_long_clones)]
 
 
 def _chosen_zone(ofm_timezone: Annotated[str | None, Cookie()] = None) -> TimeZone:

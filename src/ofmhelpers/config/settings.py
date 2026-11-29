@@ -1405,10 +1405,56 @@ class CloneLongSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     max_video_s: int = Field(default=600, ge=1, validation_alias="OFM_CLONE_LONG_MAX_S")
-    parallel_pieces: int = Field(
-        default=5,
+    piece_retry_attempts: int = Field(
+        default=4,
         ge=1,
-        validation_alias="OFM_CLONE_LONG_PARALLEL",
+        validation_alias="OFM_CLONE_LONG_PIECE_RETRY_ATTEMPTS",
+    )
+    piece_retry_initial_s: float = Field(
+        default=30,
+        ge=0,
+        validation_alias="OFM_CLONE_LONG_PIECE_RETRY_INITIAL_S",
+    )
+    piece_retry_max_s: float = Field(
+        default=600,
+        ge=0,
+        validation_alias="OFM_CLONE_LONG_PIECE_RETRY_MAX_S",
+    )
+    assembly_retry_attempts: int = Field(
+        default=2,
+        ge=1,
+        validation_alias="OFM_CLONE_LONG_ASSEMBLY_RETRY_ATTEMPTS",
+    )
+    assembly_retry_initial_s: float = Field(
+        default=10,
+        ge=0,
+        validation_alias="OFM_CLONE_LONG_ASSEMBLY_RETRY_INITIAL_S",
+    )
+    assembly_retry_max_s: float = Field(
+        default=120,
+        ge=0,
+        validation_alias="OFM_CLONE_LONG_ASSEMBLY_RETRY_MAX_S",
+    )
+    retry_multiplier: float = Field(
+        default=2,
+        ge=1,
+        validation_alias="OFM_CLONE_LONG_RETRY_MULTIPLIER",
+    )
+    retry_jitter: float = Field(
+        default=0.25,
+        ge=0,
+        validation_alias="OFM_CLONE_LONG_RETRY_JITTER",
+    )
+    idle_s: int = Field(default=300, ge=1, validation_alias="OFM_CLONE_LONG_IDLE_S")
+    check_interval_s: int = Field(
+        default=60,
+        ge=1,
+        validation_alias="OFM_CLONE_LONG_CHECK_INTERVAL_S",
+    )
+    keep_s: int = Field(
+        default=14 * 24 * 3600,
+        ge=1,
+        validation_alias="OFM_CLONE_LONG_KEEP_S",
     )
     ffmpeg_timeout_s: int = Field(
         default=900,

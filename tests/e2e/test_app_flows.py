@@ -424,6 +424,113 @@ def test_clone_long_start_queues_a_card_that_fails_cleanly_on_a_wrong_key(
     assert va.js_errors == []
 
 
+def _pieces_url(url: str) -> bool:
+    return url.endswith("/pieces")
+
+
+def test_clone_long_shows_each_piece_and_continues_to_the_final_video(
+    va: Session,
+    subject_images: list[Path],
+    tmp_path: Path,
+):
+    video = tmp_path / "two-pieces.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=25",
+            "-t",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            str(video),
+        ],
+        check=True,
+        timeout=60,
+    )
+    va.goto("/clone-long")
+    va.page.select_option("#provider-select", "kie")
+    va.page.fill("#api-key", "fake-kie-key")
+    va.page.locator('.file-picker[data-field="image"] .file-add-input').set_input_files(
+        str(subject_images[0]),
+    )
+    va.page.locator('.file-picker[data-field="video"] .file-add-input').set_input_files(
+        str(video),
+    )
+    with va.page.expect_response(lambda r: r.url.endswith("/clone-long/run")) as run:
+        va.page.click('#clone-long-form button[type="submit"]')
+    job_id = run.value.json()["job_id"]
+    card = va.page.locator(f'#clone-long-gallery > [data-job-id="{job_id}"]')
+
+    proceed = card.locator(".piece-btn", has_text="Continue")
+    expect(proceed).to_have_text(
+        re.compile(r"^Continue · \$\d+\.\d\d$"),
+        timeout=RESULT_TIMEOUT_MS * 2,
+    )
+    expect(card.locator(".piece-btn")).to_have_text(
+        [
+            re.compile(r"^Continue · \$\d+\.\d\d$"),
+            re.compile(r"^Regenerate · \$\d+\.\d\d$"),
+        ],
+    )
+    expect(card.locator("video.result-video")).to_have_count(1)
+    expect(card.locator("[data-progress]")).to_have_text(re.compile(r"^1 of 2 pieces"))
+
+    refusal = card.locator(".piece-refusal")
+    va.page.route(
+        _pieces_url,
+        lambda route: route.fulfill(
+            status=500,
+            content_type="application/json",
+            body='{"detail": "Could not start it: reload the page"}',
+        ),
+    )
+    proceed.click()
+    expect(refusal).to_have_text("Could not start it: reload the page")
+    expect(proceed).to_be_enabled()
+    va.page.unroute(_pieces_url)
+    va.page.route(
+        _pieces_url,
+        lambda route: route.fulfill(
+            status=200,
+            content_type="text/html",
+            body="<p>proxy</p>",
+        ),
+    )
+    proceed.click()
+    expect(refusal).to_have_text("Something went wrong. Try again.")
+    expect(proceed).to_be_enabled()
+    va.page.unroute(_pieces_url)
+    va.page.route(_pieces_url, lambda route: route.abort())
+    proceed.click()
+    expect(refusal).to_have_text("Could not reach the server. Try again.")
+    expect(proceed).to_be_enabled()
+    va.page.unroute(_pieces_url)
+
+    with va.page.expect_response(lambda r: _pieces_url(r.url)) as step:
+        proceed.click()
+    assert step.value.status == 202
+    expect(card).to_have_attribute("data-pending", "")
+
+    expect(card.locator(".download-btn")).to_be_visible(timeout=RESULT_TIMEOUT_MS * 2)
+    expect(card.locator("video.result-video")).to_have_count(1)
+    expect(card.locator(".piece-btn")).to_have_text(
+        [re.compile(r"^Regenerate · \$\d+\.\d\d$")],
+    )
+    expect(card.locator("[data-progress]")).to_have_count(0)
+    unexpected: list[str] = []
+    for error in va.js_errors:
+        if "Failed to load resource" in error or "did not reach the server" in error:
+            continue
+        unexpected.append(error)
+    assert unexpected == []
+
+
 def test_clone_prices_the_picked_videos_live(va: Session, source_videos: list[Path]):
     va.goto("/clone")
     va.page.select_option("#provider-select", "kie")

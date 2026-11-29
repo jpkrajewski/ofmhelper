@@ -631,6 +631,11 @@ def test_a_pr_without_open_review_comments_merges_on_the_ship_word(
         "bash -c 'gh pr merge 103 --merge'",
         "gh api -X PUT repos/o/r/pulls/7/merge",
         "gh api --method PUT /repos/o/r/pulls/7/merge/",
+        'PR=7; gh api -X PUT "repos/o/r/pulls/$PR/merge"',
+        'gh api -X PUT "repos/o/r/pulls/${PR}/merge"',
+        'gh api -X PUT "repos/o/r/pulls/$(printf 7)/merge"',
+        'gh api -X PUT "repos/o/r/pulls/$(printf %s $((14/2)))/merge"',
+        "gh api -X PUT repos/o/r/pulls/`expr 14 / 2`/merge",
         (
             "GH.exe api graphql -f query='mutation { mergePullRequest(input: "
             '{pullRequestId: "x"}) { clientMutationId } }\''
@@ -675,6 +680,7 @@ def test_only_the_canonical_merge_spelling_is_let_through(
         "gh pr view 7 --json mergeable,mergedAt",
         "gh pr list --state merged --search 'merge queue'",
         "gh run list --workflow merge",
+        "gh api 'repos/o/r/code-scanning/alerts?ref=refs/pull/7/merge'",
     ],
 )
 def test_only_the_pr_merge_subcommand_pair_counts_as_a_merge(

@@ -102,19 +102,13 @@ def _keep(
                     ),
                 )
                 if job is not None and result.url in fetched:
-                    _drop_previews(job.id, position, path)
+                    previews.drop_previews(
+                        job.id,
+                        position,
+                        FileKind.from_ext(path.name),
+                    )
             position += 1
     if job is None or job.user_id is None:
         return
     store.record(job.user_id, job.id, files, datetime.now(UTC))
     store.drop_from(job.id, position)
-
-
-def _drop_previews(job_id: str, position: int, path: Path) -> None:
-    kind = FileKind.from_ext(path.name)
-    for stale in (
-        previews.preview_path(job_id, position, kind),
-        previews.poster_path(job_id, position),
-        previews.failed_path(job_id, position),
-    ):
-        stale.unlink(missing_ok=True)

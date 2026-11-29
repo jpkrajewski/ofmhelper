@@ -44,6 +44,8 @@ def test_providers_in_select_order():
         "elyum",
         "apiyi",
         "fake",
+        "fake_red_first",
+        "fake_chaos",
     ]
 
 

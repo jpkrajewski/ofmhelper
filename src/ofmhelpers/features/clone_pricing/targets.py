@@ -86,6 +86,7 @@ class CloneValues(BaseModel):
     audio: bool
     images: list[str]
     video: str
+    aspect_ratio: str = "adaptive"
 
     @model_serializer
     def _in_the_models_names(self) -> dict[str, Any]:
@@ -99,7 +100,7 @@ class CloneValues(BaseModel):
             target.video: [self.video],
         }
         if target.aspect:
-            values[target.aspect] = "adaptive"
+            values[target.aspect] = self.aspect_ratio
         return values
 
 

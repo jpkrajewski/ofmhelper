@@ -81,9 +81,14 @@ def test_fake_ai_runs_a_clone_with_the_typed_api_key(
     assert response.ok
     result = tmp_path / "fake-clone.mp4"
     result.write_bytes(response.body())
-    assert duration_s(result, 10) == pytest.approx(1)
+    source = video_size(source_videos[0], 10)
+    assert duration_s(result, 10) == pytest.approx(
+        duration_s(source_videos[0], 10),
+        abs=0.6,
+    )
     size = video_size(result, 10)
-    assert (size.width, size.height) == (640, 480)
+    assert (size.width, size.height) == (source.width, source.height)
+    assert result.read_bytes() != source_videos[0].read_bytes()
     job = get_job(job_id)
     assert job.meta.generations[0].key_tail == "1234"
     assert job.cost_usd is None

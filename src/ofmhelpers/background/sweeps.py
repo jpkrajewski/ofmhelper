@@ -22,6 +22,7 @@ from ofmhelpers.features.chatting import sources as chat_sources
 from ofmhelpers.features.chatting import sync as chat_history
 from ofmhelpers.features.chatting import wait_events as chat_wait_events
 from ofmhelpers.features.chatting import webhooks as chat_webhooks
+from ofmhelpers.features.clone_long.jobs import handlers as clone_long_steps
 from ofmhelpers.features.distribution import sweep as distribution_sweep
 from ofmhelpers.features.downloads import cleanup as downloads_cleanup
 from ofmhelpers.features.edit import cleanup as edit_cleanup
@@ -73,6 +74,11 @@ def sweeps() -> list[Sweep]:
             name="recovery",
             run=recovery.run_recovery_once,
             interval_s=lambda: settings.web.recovery_sweep_interval_s,
+        ),
+        Sweep(
+            name="clone long reconcile",
+            run=clone_long_steps.reconcile_long_clones,
+            interval_s=lambda: settings.clone_long.check_interval_s,
         ),
         Sweep(
             name="reel watch",

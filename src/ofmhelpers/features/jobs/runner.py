@@ -55,6 +55,10 @@ DEACTIVATED = "Not run: the account was deactivated"
 class Requeued(BaseModel): ...
 
 
+class Deferred(BaseModel):
+    claimed: bool = True
+
+
 def resumable(exc: BaseException) -> bool:
     return isinstance(exc, (ProviderError, JobTimeoutException)) or (
         isinstance(exc, ResumableError) and exc.keep_request
@@ -118,11 +122,15 @@ def run_job(job_id: str, fn: Callable[..., Any], kwargs: dict[str, Any]) -> None
                 span.set_attributes({"requeued": True})
                 _requeue(job_id, fn, kwargs)
                 return
+            if isinstance(result, Deferred):
+                span.set_attributes({"deferred": True})
+                if result.claimed:
+                    _keep_cost(job_id)
+                return
             store.finish_job(job_id, result)
             _record_outcome(span, job_id, result)
-            _keep_cost(job_id)
             _keep_key(job_id, header.actor)
-            tasks.forget(job_id)
+            _settle_requests(job_id)
             va_notices.after_job(job_id)
             _notifications_changed(header.actor)
         except Exception as exc:
@@ -131,8 +139,7 @@ def run_job(job_id: str, fn: Callable[..., Any], kwargs: dict[str, Any]) -> None
             if (provider := notices.money_provider(exc)) is not None:
                 notices.out_of_money(job_id, provider, error)
             if not resumable(exc):
-                _keep_cost(job_id)
-                tasks.forget(job_id)
+                _settle_requests(job_id)
                 va_notices.after_job(job_id)
                 _notifications_changed(header.actor)
             span.record_exception(exc)
@@ -229,26 +236,55 @@ def _queue_previews(job_id: str) -> None:
         logger.warning("could not queue previews of job %s", job_id, exc_info=True)
 
 
-def _keep_cost(job_id: str) -> None:
+def _settle_requests(job_id: str) -> None:
+    if _keep_cost(job_id):
+        tasks.forget(job_id)
+
+
+def _keep_cost(job_id: str) -> bool:
     try:
-        made = [
-            GenerationRecord.model_validate(
-                {
-                    **task.model_dump(exclude={"api_key"}),
-                    "key_tail": key_tail(task.api_key),
-                },
+        made: list[GenerationRecord] = []
+        for task in tasks.of_job(job_id):
+            record = GenerationRecord(
+                part=task.part,
+                provider=task.provider,
+                model=task.model,
+                task_id=task.task_id,
+                state=task.state,
+                cost_usd=task.cost_usd,
+                seconds=task.seconds,
+                key_tail=key_tail(task.api_key),
             )
-            for task in tasks.of_job(job_id)
-        ]
+            made.append(record)
         job = store.get_job(job_id)
         if made and job is not None:
+            kept = _merged(job.meta.generations, made)
             store.keep_cost(
                 job_id,
-                JobMeta(generations=made),
-                cost_of(job.params, made),
+                JobMeta(generations=kept),
+                cost_of(job.params, kept),
             )
     except Exception:
-        logger.warning("could not keep the cost of job %s", job_id, exc_info=True)
+        logger.warning(
+            "could not keep the cost of job %s: its requests stay remembered",
+            job_id,
+            exc_info=True,
+        )
+        return False
+    return True
+
+
+def _merged(
+    kept: list[GenerationRecord],
+    made: list[GenerationRecord],
+) -> list[GenerationRecord]:
+    merged: list[GenerationRecord] = list(kept)
+    for record in made:
+        for older in kept:
+            if older.task_id == record.task_id:
+                merged.remove(older)
+        merged.append(record)
+    return merged
 
 
 def _keep_key(job_id: str, actor: str | None) -> None:

@@ -1,379 +1,401 @@
 # Copyright (C) 2026 jpkrajewski
 
-import contextvars
 import logging
-import math
-import shutil
-import threading
+import subprocess
 import time
-from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
-from typing import Any
+from typing import Protocol
 
-from pydantic import BaseModel, model_serializer
-from rq.timeouts import JobTimeoutException
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import JobPreview, ResultFile
-from ofmhelpers.db.jobs.store import set_job_preview
-from ofmhelpers.features.assets.store import register_generated_asset
-from ofmhelpers.features.clone_long.models import (
-    LongCloneParams,
-    Plan,
-    Quote,
-    Rate,
+from ofmhelpers.db.jobs.store import (
+    create_job,
+    finish_job,
+    get_job,
+    record_failure,
+    reopen_settled,
+)
+from ofmhelpers.features.account.keys import Keys
+from ofmhelpers.features.assets.manifests import build_ordered_paths
+from ofmhelpers.features.clone_long.application.workflow import resume_state
+from ofmhelpers.features.clone_long.constants import CloneLongTask, clone_long_constants
+from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
+from ofmhelpers.features.clone_long.domain.exceptions import (
+    LeaseLostError,
+    PlanningError,
+    TransitionError,
+)
+from ofmhelpers.features.clone_long.domain.models import (
+    JobRecord,
+    PieceRecord,
     Shape,
+    VideoRequest,
 )
-from ofmhelpers.features.clone_long.video import VideoTools
-from ofmhelpers.features.clone_pricing.pricing import clone_price
-from ofmhelpers.features.clone_pricing.targets import (
-    CloneTarget,
-    clone_targets,
-    offered_resolutions,
+from ofmhelpers.features.clone_long.infrastructure.ffmpeg import VideoTools
+from ofmhelpers.features.clone_long.infrastructure.provider_gateway import (
+    long_clone_resolutions,
+    long_clone_targets,
 )
-from ofmhelpers.features.jobs.runner import resumable
-from ofmhelpers.features.refusals import input_refused
-from ofmhelpers.integrations.ai_providers import runner, tasks
-from ofmhelpers.integrations.ai_providers.base import get_provider, uploader
-from ofmhelpers.integrations.ai_providers.errors import ProviderGenerationError
+from ofmhelpers.features.clone_long.infrastructure.repository import (
+    SqlWorkflowRepository,
+)
+from ofmhelpers.features.clone_long.jobs.handlers import key_for, queue_step
+from ofmhelpers.features.clone_long.page import (
+    CardAction,
+    card_actions,
+    planner_for,
+    stuck,
+    waits_for_you,
+    workspace_of,
+)
+from ofmhelpers.features.clone_pricing.pricing import UnpricedError
+from ofmhelpers.features.kinds import FileKind
+from ofmhelpers.features.refusals import (
+    ConflictError,
+    NotFoundError,
+    RefusedError,
+    TryAgainError,
+)
+from ofmhelpers.integrations.ai_providers import tasks
+lazy from ofmhelpers.db.jobs.schema import Job, JobStatus
+lazy from ofmhelpers.features.assets.models import ImageUpload, VideoUpload
 
 logger = logging.getLogger(__name__)
 
 
-class Target(CloneTarget):
-    @property
-    def image_field(self) -> str:
-        return self.images
-
-    @property
-    def video_field(self) -> str:
-        return self.video
-
-    @property
-    def audio_field(self) -> str:
-        return self.audio
-
-    def duration(self, seconds: float) -> int:
-        field = self.spec.properties["duration"]
-        low = int(field.minimum) if field.minimum is not None else 1
-        high = int(field.maximum) if field.maximum is not None else self.max_reference_s
-        return min(max(round(seconds), low), high)
-
-    def aspect_ratio(self, shape: Shape) -> str:
-        allowed = self.spec.properties["aspect_ratio"].enum or []
-        return shape.nearest([str(r) for r in allowed if ":" in str(r)])
-
-    def values(
-        self,
-        params: LongCloneParams,
-        seconds: float,
-        video: str,
-        chain_image: str | None = None,
-    ) -> PieceValues:
-        images = [params.image]
-        prompt = params.prompt
-        if chain_image is not None:
-            images.append(chain_image)
-            prompt = f"{prompt} Start video from @Image2"
-        return PieceValues(
-            target=self,
-            prompt=prompt,
-            resolution=self.resolution_value(params.resolution),
-            aspect_ratio=self.aspect_ratio(params.shape),
-            duration=self.duration(seconds),
-            audio=params.audio,
-            images=images,
-            video=video,
-        )
-
-
-class PieceValues(BaseModel):
-    target: Target
+class Submitted(Protocol):
+    provider: str
+    api_key: str
     prompt: str
     resolution: str
-    aspect_ratio: str
-    duration: int
-    audio: bool
-    images: list[str]
-    video: str
-
-    @model_serializer
-    def _in_the_models_names(self) -> dict[str, Any]:
-        return {
-            "prompt": self.prompt,
-            "resolution": self.resolution,
-            "aspect_ratio": self.aspect_ratio,
-            "duration": self.duration,
-            self.target.audio: self.audio,
-            self.target.images: self.images,
-            self.target.video: [self.video],
-        }
+    image: list[ImageUpload]
+    image_manifest: str
+    video: list[VideoUpload]
+    video_manifest: str
 
 
-TARGETS = {
-    name: Target(**row.model_dump())
-    for name, row in clone_targets().items()
-    if row.long_clone
-}
-
-RESOLUTIONS = offered_resolutions(TARGETS.values())
+class Measured(BaseModel):
+    seconds: float
+    shape: Shape
 
 
-def rate(provider: str) -> Rate:
-    price = clone_price(provider)
-    return Rate(
-        credits_per_s=price.credits_per_video_s,
-        usd_per_credit=price.usd_per_credit,
-    )
+def _one(paths: list[str], kind: FileKind, label: str) -> str:
+    if len(paths) != 1 or FileKind.from_ext(paths[0]) != kind:
+        msg = f"Pick one {label}"
+        raise RefusedError(msg)
+    return paths[0]
 
 
-def work_dir() -> Path:
-    return Path(settings.infra.uploads_root) / ".clone-long"
+def _measure(path: str) -> Measured:
+    tools = VideoTools(settings.web.ffmpeg_timeout_s)
+    try:
+        found = Measured(
+            seconds=tools.length(Path(path)),
+            shape=tools.shape(Path(path)),
+        )
+    except (
+        OSError,
+        RuntimeError,
+        ValueError,
+        KeyError,
+        subprocess.SubprocessError,
+    ) as exc:
+        msg = "Could not read the video's length"
+        raise RefusedError(msg) from exc
+    longest = settings.clone_long.max_video_s
+    if found.seconds > longest:
+        msg = f"The video is {found.seconds:.0f} s; the longest is {longest} s"
+        raise RefusedError(msg)
+    return found
 
 
-def prune_work(keep: str) -> None:
-    root = work_dir()
-    if not root.is_dir():
-        return
-    oldest = time.time() - settings.aigen.resume_max_age_s
-    for folder in root.iterdir():
-        if folder.name != keep and folder.is_dir() and folder.stat().st_mtime < oldest:
-            shutil.rmtree(folder, ignore_errors=True)
-            logger.info("clone-long: dropped the stale work folder %s", folder.name)
+class LongCloneService(BaseModel):
+    model_config = ConfigDict(frozen=True)
 
+    actor: str
+    owner_id: int
+    assets_root: Path
 
-class _NotStartedError(Exception): ...
-
-
-def _hosted(urls: list[str]) -> list[str]:
-    return [u for u in urls if u.startswith(("https://", "http://"))]
-
-
-class LongClone:
-    def __init__(self, params: LongCloneParams) -> None:
-        self.params = params
-        self.target = TARGETS[params.provider]
-        self.plan = Plan.split(params.seconds, self.target.max_reference_s)
-        self.tools = VideoTools(settings.clone_long.ffmpeg_timeout_s)
-
-    @classmethod
-    def prepare(  # noqa: PLR0913
-        cls,
-        *,
-        provider: str,
-        prompt: str,
-        resolution: str,
-        image: str,
-        video: str,
-        seconds: float,
-        shape: Shape,
-    ) -> LongClone:
-        target = TARGETS[provider]
-        plan = Plan.split(seconds, target.max_reference_s)
-        quote = rate(provider).quote(seconds, resolution, plan.count)
-        switches = settings.clone_long
-        clone = cls(
-            LongCloneParams(
-                provider=provider,
-                model=target.model,
-                prompt=prompt,
-                resolution=resolution,
-                image=image,
-                video=video,
-                width=shape.width,
-                height=shape.height,
-                seconds=seconds,
-                pieces=plan.count,
-                credits=quote.credits,
-                usd=quote.usd,
-                chain=switches.chain,
-                colour_match=switches.colour_match,
-                audio=switches.audio,
+    def start(self, form: Submitted) -> str:
+        targets = long_clone_targets()
+        if form.provider not in targets:
+            msg = "That provider cannot clone"
+            raise RefusedError(msg)
+        target = targets[form.provider]
+        api_key = Keys.of(self.owner_id).for_run(
+            form.provider,
+            target.model,
+            form.api_key,
+        )
+        if not api_key:
+            msg = "API key is required"
+            raise RefusedError(msg)
+        if form.resolution not in long_clone_resolutions():
+            msg = "Unknown resolution"
+            raise RefusedError(msg)
+        image = _one(
+            build_ordered_paths(
+                form.image_manifest,
+                form.image,
+                self.assets_root,
+                user_id=self.owner_id,
             ),
+            FileKind.IMAGE,
+            "subject image",
         )
-        with input_refused():
-            for piece in plan.pieces:
-                target.spec.check(
-                    target.values(clone.params, piece.length, video).model_dump(),
-                )
-        return clone
-
-    @property
-    def quote(self) -> Quote:
-        p = self.params
-        return Quote(seconds=p.seconds, pieces=p.pieces, credits=p.credits, usd=p.usd)
-
-    def time_limit(self) -> int:
-        cfg = settings.clone_long
-        rounds = (
-            self.plan.count
-            if self.params.chain
-            else math.ceil(self.plan.count / cfg.parallel_pieces)
+        video = _one(
+            build_ordered_paths(
+                form.video_manifest,
+                form.video,
+                self.assets_root,
+                user_id=self.owner_id,
+            ),
+            FileKind.VIDEO,
+            "video",
         )
-        return (
-            settings.infra.rq_job_timeout_s
-            + (rounds - 1) * settings.aigen.video_poll_timeout_s
-            + (rounds + 1) * cfg.ffmpeg_timeout_s
+        measured = _measure(video)
+        switches = settings.clone_long
+        request = VideoRequest(
+            provider=form.provider,
+            model=target.model,
+            prompt=form.prompt or settings.web.clone_default_prompt,
+            source_image=image,
+            source_video=video,
+            width=measured.shape.width,
+            height=measured.shape.height,
+            duration=measured.seconds,
+            resolution=form.resolution,
+            audio=switches.audio,
+            chain=switches.chain,
+            colour_match=switches.colour_match,
         )
-
-    def run(self, job_id: str, api_key: str, assets_root: str) -> list[ResultFile]:
-        prune_work(keep=job_id)
-        work = work_dir() / job_id
-        out = Path(settings.aigen.out_dir) / f"clone_long_{job_id}.mp4"
         try:
-            self.tools.join(
-                self._generate(job_id, api_key, work),
-                out,
-                self.params.shape,
-                work=work,
-                colour_match=self.params.colour_match,
-                audio=self.params.audio,
-            )
-        except Exception as exc:
-            refused = isinstance(exc, ProviderGenerationError)
-            if refused:
-                tasks.forget(job_id)
-            keep = isinstance(exc, JobTimeoutException) or (
-                not refused and resumable(exc) and self._remembered(job_id)
-            )
-            if not keep:
-                shutil.rmtree(work, ignore_errors=True)
+            plan = planner_for(form.provider, api_key).plan(request)
+        except (PlanningError, UnpricedError) as exc:
+            raise RefusedError(str(exc)) from exc
+        params = request.model_dump()
+        params["pieces"] = plan.count
+        params["credits"] = plan.estimated_credits
+        params["usd"] = plan.estimated_usd
+        job_id = create_job(CloneLongTask.RUN, params, actor=self.actor)
+        repository = SqlWorkflowRepository()
+        try:
+            repository.create(job_id, job_id)
+        except Exception:
+            record_failure(job_id, clone_long_constants().not_started)
             raise
-        register_generated_asset(out, Path(assets_root))
-        shutil.rmtree(work, ignore_errors=True)
-        logger.info("clone-long %s: %d pieces joined", job_id, self.plan.count)
-        return [ResultFile(name=out.name, path=str(out))]
-
-    def _remembered(self, job_id: str) -> bool:
-        return any(tasks.recall(job_id, part) for part in range(self.plan.count))
-
-    def _generate(self, job_id: str, api_key: str, work: Path) -> list[Path]:
-        if self.params.chain:
-            return self._generate_chained(job_id, api_key, work)
-        stop = threading.Event()
-
-        def piece(part: int) -> Path:
-            if stop.is_set():
-                raise _NotStartedError
-            try:
-                return self._piece(job_id, api_key, work, part)
-            except BaseException:
-                stop.set()
-                raise
-
-        workers = min(settings.clone_long.parallel_pieces, self.plan.count)
-        pool = ThreadPoolExecutor(workers)
         try:
-            futures = [
-                pool.submit(contextvars.copy_context().run, piece, part)
-                for part in range(self.plan.count)
-            ]
-            wait(futures)
-        finally:
-            stop.set()
-            pool.shutdown(wait=False, cancel_futures=True)
-        errors = [
-            e
-            for f in futures
-            if (e := f.exception()) is not None and not isinstance(e, _NotStartedError)
-        ]
-        refused = [e for e in errors if isinstance(e, ProviderGenerationError)]
-        if errors:
-            raise (refused or errors)[0]
-        return [f.result() for f in futures]
+            queue_step(job_id, api_key, str(self.assets_root))
+        except Exception as error:
+            _not_started(repository, job_id, error)
+            raise
+        return job_id
 
-    def _generate_chained(self, job_id: str, api_key: str, work: Path) -> list[Path]:
-        results: list[Path] = []
-        chain_image: Path | None = None
-        for part in range(self.plan.count):
-            results.append(self._piece(job_id, api_key, work, part, chain_image))
-            chain_image = self.tools.last_frame(results[-1], work / f"chain_{part}.png")
-        return results
-
-    def _piece(
+    def proceed(
         self,
         job_id: str,
-        api_key: str,
-        work: Path,
-        part: int,
-        chain_image: Path | None = None,
-    ) -> Path:
-        saved = work / f"result_{part}.mp4"
-        if saved.is_file():
-            return saved
-        p = self.params
-        piece = self.plan.pieces[part]
-        cut = work / f"piece_{part}.mp4"
-        if not cut.is_file():
-            limit = settings.clone_long.piece_max_side
-            self.tools.cut(Path(p.video), piece, cut, p.shape.within(limit))
-        spec = self.target.spec
-        client = get_provider(p.provider, api_key)
-        chain = str(chain_image) if chain_image is not None else None
-        payload = spec.request(
-            self.target.values(p, piece.length, str(cut), chain).model_dump(),
-            uploader(client, spec),
-        ).model_dump()
+        index: int,
+        regenerate: int | None,
+        typed_key: str,
+    ) -> str:
+        row = get_job(job_id, self.actor)
+        repository = SqlWorkflowRepository()
+        workflow = repository.get(job_id) if row is not None else None
+        if row is None or workflow is None or row.task != CloneLongTask.RUN:
+            raise NotFoundError(clone_long_constants().missing)
+        _check_waiting(workflow, row, index, regenerate)
+        if workflow.lease_token is not None:
+            repository.release(workflow)
+        after = _next_state(row, workflow)
+        api_key = key_for(workflow, self.owner_id, typed_key)
+        if not api_key and after.needs_provider_key:
+            msg = "API key is required"
+            raise RefusedError(msg)
+        rerun = _Rerun(repository, workflow, row)
+        rerun.reopen(after, regenerate)
+        rerun.queue(api_key or "", self.assets_root)
+        return job_id
 
-        def preview(urls: list[str]) -> None:
-            if hosted := _hosted(urls):
-                set_job_preview(job_id, JobPreview(remote_url=hosted[0], kind="video"))
 
-        first, *extra = runner.generate(
-            client,
-            spec,
-            payload,
-            job_id,
-            preview if part == 0 else None,
-            part=part,
+class _Rerun:
+    def __init__(
+        self,
+        repository: SqlWorkflowRepository,
+        workflow: JobRecord,
+        row: Job,
+    ) -> None:
+        self.repository = repository
+        self.workflow = workflow
+        self.row = row
+        self.kept = workflow.model_copy(deep=True)
+        self.settled = row.status != JobStatus.running
+        self.redone: PieceRecord | None = None
+
+    def reopen(self, state: JobState, regenerate: int | None) -> None:
+        not_waiting = clone_long_constants().not_waiting
+        self.workflow.attempts = 0
+        try:
+            self.redone = self._redo(regenerate)
+            _move(self.repository, self.workflow, state)
+        except (TransitionError, LeaseLostError) as exc:
+            self.put_back()
+            raise ConflictError(not_waiting) from exc
+        try:
+            reopened = not self.settled or reopen_settled(self.workflow.id)
+        except Exception as error:
+            self.undo(error)
+            raise
+        if not reopened:
+            self.put_back()
+            raise ConflictError(not_waiting)
+
+    def queue(self, api_key: str, assets_root: Path) -> None:
+        try:
+            if self.redone is not None:
+                frame = workspace_of(self.workflow).chain(self.redone.index)
+                frame.unlink(missing_ok=True)
+            queue_step(self.workflow.id, api_key, str(assets_root))
+        except Exception as error:
+            self.undo(error)
+            raise
+
+    def _redo(self, regenerate: int | None) -> PieceRecord | None:
+        if regenerate is None:
+            _retry_stopped_piece(self.repository, self.workflow)
+            return None
+        return _regenerate_last_piece(self.repository, self.workflow)
+
+    def undo(self, error: Exception) -> None:
+        logger.warning(
+            "clone-long %s: not started again, put back to %s",
+            self.kept.id,
+            self.kept.state,
+            exc_info=error,
         )
-        for path in extra:
-            path.unlink(missing_ok=True)
-        moving = saved.with_suffix(".part.mp4")
-        first.move(moving)
-        moving.replace(saved)
-        return saved
+        self.put_back()
+        if self.settled:
+            _settle_again(self.row)
+
+    def put_back(self) -> None:
+        kept = self.kept
+        kept.version = self.workflow.version
+        try:
+            self.repository.save(kept)
+        except TransitionError as exc:
+            logger.warning(
+                "clone-long %s: changed by a worker or another tab meanwhile, "
+                "its pieces are left as that writer saved them",
+                kept.id,
+                exc_info=True,
+            )
+            raise ConflictError(clone_long_constants().not_waiting) from exc
+        for before, piece in zip(kept.pieces, self.workflow.pieces, strict=True):
+            if before != piece:
+                self.repository.save_piece(kept, before)
 
 
-def run_long_clone(  # noqa: PLR0913, PLR0917
+def _not_started(
+    repository: SqlWorkflowRepository,
     job_id: str,
-    api_key: str,
-    assets_root: str,
-    provider: str,
-    model: str,
-    prompt: str,
-    resolution: str,
-    image: str,
-    video: str,
-    width: int,
-    height: int,
-    seconds: float,
-    pieces: int,
-    credits: float,  # noqa: A002
-    usd: float,
-    chain: bool = False,  # noqa: FBT001, FBT002
-    colour_match: bool = False,  # noqa: FBT001, FBT002
-    audio: bool = False,  # noqa: FBT001, FBT002
-) -> list[ResultFile]:
-    params = LongCloneParams(
-        provider=provider,
-        model=model,
-        prompt=prompt,
-        resolution=resolution,
-        image=image,
-        video=video,
-        width=width,
-        height=height,
-        seconds=seconds,
-        pieces=pieces,
-        credits=credits,
-        usd=usd,
-        chain=chain,
-        colour_match=colour_match,
-        audio=audio,
-    )
-    return LongClone(params).run(job_id, api_key, assets_root)
+    error: Exception,
+) -> None:
+    reason = clone_long_constants().not_started
+    logger.warning("clone-long %s: %s", job_id, reason, exc_info=error)
+    record_failure(job_id, reason)
+    workflow = repository.get(job_id)
+    if workflow is None:
+        return
+    workflow.error_code = JobState.FAILED.value
+    workflow.error_message = reason
+    repository.transition(workflow, JobState.FAILED)
 
 
-def time_limit(params: dict[str, Any]) -> int:
-    return LongClone(LongCloneParams.model_validate(params)).time_limit()
+def _move(
+    repository: SqlWorkflowRepository,
+    workflow: JobRecord,
+    state: JobState,
+) -> None:
+    if workflow.state == state:
+        repository.save(workflow)
+        return
+    repository.transition(workflow, state)
+
+
+def _next_state(row: Job, workflow: JobRecord) -> JobState:
+    if stuck(row, workflow):
+        return workflow.state
+    if workflow.plan is None:
+        return JobState.PENDING
+    if workflow.state in (JobState.AWAITING_CONTINUE, JobState.SUCCEEDED):
+        return JobState.GENERATING
+    return resume_state(workflow)
+
+
+def _check_waiting(
+    workflow: JobRecord,
+    row: Job,
+    index: int,
+    regenerate: int | None,
+) -> None:
+    texts = clone_long_constants()
+    on_pieces = waits_for_you(row, workflow) or workflow.state == JobState.SUCCEEDED
+    planned = workflow.plan is not None
+    if on_pieces and planned and not workspace_of(workflow).exists():
+        raise RefusedError(texts.pieces_cleared)
+    if _offered(row, workflow, index, regenerate) is None:
+        stale = texts.not_next_piece if regenerate is None else texts.made_again
+        raise ConflictError(stale)
+    finishing = row.status == JobStatus.running or bool(tasks.of_job(workflow.id))
+    if workflow.state != JobState.RETRY_WAIT and finishing:
+        raise TryAgainError(texts.still_finishing)
+    if workflow.lease_until is not None and workflow.lease_until > time.time():
+        raise TryAgainError(texts.still_finishing)
+
+
+def _offered(
+    row: Job,
+    workflow: JobRecord,
+    index: int,
+    regenerate: int | None,
+) -> CardAction | None:
+    for action in card_actions(row, workflow):
+        if action.index == index and action.regenerate == regenerate:
+            return action
+    return None
+
+
+def _regenerate_last_piece(
+    repository: SqlWorkflowRepository,
+    workflow: JobRecord,
+) -> PieceRecord:
+    last = workflow.succeeded_pieces[-1]
+    last.attempts += 1
+    last.provider_task_id = None
+    last.output_path = None
+    last.last_error = None
+    repository.move_piece(workflow, last, PieceState.PENDING)
+    workflow.assembled_pieces = last.index
+    return last
+
+
+def _retry_stopped_piece(
+    repository: SqlWorkflowRepository,
+    workflow: JobRecord,
+) -> None:
+    following = workflow.next_piece
+    if (
+        following is None
+        or following.provider_task_id is not None
+        or following.state not in (PieceState.FAILED, PieceState.REFUSED)
+    ):
+        return
+    following.attempts += 1
+    repository.move_piece(workflow, following, PieceState.PENDING)
+
+
+def _settle_again(row: Job) -> None:
+    if row.status == JobStatus.done:
+        finish_job(row.id, row.result)
+        return
+    record_failure(row.id, row.error or "")

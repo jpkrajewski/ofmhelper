@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -16,7 +17,12 @@ case "$*" in
     echo tests/unit/x/test_a.py
     echo "tests/unit/with space/test_b.py"
     ;;
-  *test_summary.py*) echo "RESULT $FAKE_RESULT" ;;
+  *test_summary.py*)
+    printf '%s\n' "$@" > "$FAKE_SUMMARY_ARGS"
+    echo "RESULT $FAKE_RESULT"
+    exit "$FAKE_SUMMARY_EXIT"
+    ;;
+  *pytest*"-m e2e and "*) echo "ran browser pytest $*"; exit "$FAKE_BROWSER_EXIT" ;;
   *pytest*) echo "ran pytest $*"; exit "$FAKE_PYTEST_EXIT" ;;
   *) ;;
 esac
@@ -37,8 +43,11 @@ class Project:
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "FAKE_SELECTOR_FAILS": str(self.selector_fails),
             "FAKE_SELECTOR_ARGS": str(root.parent / "selector-args"),
+            "FAKE_SUMMARY_ARGS": str(root.parent / "summary-args"),
             "FAKE_RESULT": "GREEN",
+            "FAKE_SUMMARY_EXIT": "0",
             "FAKE_PYTEST_EXIT": "0",
+            "FAKE_BROWSER_EXIT": "0",
             "GIT_AUTHOR_NAME": "t",
             "GIT_AUTHOR_EMAIL": "t@example.com",
             "GIT_COMMITTER_NAME": "t",
@@ -75,6 +84,12 @@ class Project:
     @property
     def gate_green(self) -> Path:
         return self.root / "reports/hooks/gate.green"
+
+    @property
+    def summarized(self) -> list[str]:
+        summary_args = Path(self.env["FAKE_SUMMARY_ARGS"])
+        lines = summary_args.read_text(encoding="utf-8").splitlines()
+        return lines[lines.index("scripts/test_summary.py") + 1 :]
 
 
 @pytest.fixture
@@ -146,6 +161,14 @@ def test_affected_runs_what_the_selector_names_paths_with_spaces_included(projec
     assert "tests/unit/with space/test_b.py" in result.stdout
 
 
+def test_affected_runs_the_heavy_tests_of_the_files_it_picks(project):
+    (project.root / "app.py").write_text("v2", encoding="utf-8")
+    result = project.run("affected")
+    assert result.returncode == 0, result.stderr
+    assert "-m not e2e and not live and not snapshot and not paid" in result.stdout
+    assert "not heavy" not in result.stdout
+
+
 def test_affected_fails_when_the_selector_crashes(project):
     project.selector_fails.touch()
     result = project.run("affected")
@@ -154,3 +177,114 @@ def test_affected_fails_when_the_selector_crashes(project):
     assert "Traceback: selector" in result.stderr
     assert "no test belongs" not in result.stdout
     assert "ran pytest" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("preset", "selected"),
+    [
+        ("deploy", "not snapshot and not paid"),
+        ("all", "not live and not snapshot and not heavy and not paid"),
+    ],
+)
+def test_the_browser_tests_of_a_full_preset_run_in_a_pytest_run_of_their_own(
+    project,
+    preset,
+    selected,
+):
+    result = project.run(preset)
+    assert result.returncode == 0, result.stderr
+    ordinary, browser = result.stdout.split("ran browser pytest", 1)
+    assert f"-m not e2e and {selected} -n auto" in ordinary
+    assert f"-m e2e and {selected}" in browser
+    assert "-n auto" not in browser
+    assert result.stdout.count("test.sh: pytest exit") == 1
+    assert project.summarized == [
+        "--every-run-collects",
+        "reports/latest/report.json",
+        "reports/latest/report-e2e.json",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("preset", "selected"),
+    [
+        ("deploy", "not snapshot and not paid"),
+        ("all", "not live and not snapshot and not heavy and not paid"),
+    ],
+)
+def test_a_callers_marker_narrows_each_half_of_a_full_preset(project, preset, selected):
+    result = project.run(preset, "-m", "not e2e")
+    assert result.returncode == 0, result.stderr
+    ordinary, browser = re.findall(r"^ran .*$", result.stdout, re.MULTILINE)
+    assert f"-m not e2e and {selected} and (not e2e) -n auto" in ordinary
+    assert f"-m e2e and {selected} and (not e2e)" in browser
+    assert ordinary.count("-m ") == 1
+    assert browser.count("-m ") == 1
+
+
+def test_a_red_browser_run_makes_the_deploy_red_and_writes_no_gate(project):
+    project.env["FAKE_BROWSER_EXIT"] = "1"
+    result = project.run("deploy")
+    assert result.returncode == 1
+    assert "test.sh: pytest exit 1 in" in result.stdout
+    assert not project.gate_green.exists()
+
+
+@pytest.mark.parametrize(
+    ("ordinary", "browser", "verdict", "final"),
+    [
+        ("5", "0", 0, 0),
+        ("0", "5", 0, 0),
+        ("5", "1", 1, 1),
+        ("1", "0", 1, 1),
+        ("5", "5", 5, 1),
+    ],
+)
+def test_a_half_that_collected_nothing_leaves_the_verdict_to_the_other(
+    project,
+    ordinary,
+    browser,
+    verdict,
+    final,
+):
+    project.env["FAKE_PYTEST_EXIT"] = ordinary
+    project.env["FAKE_BROWSER_EXIT"] = browser
+    project.env["FAKE_SUMMARY_EXIT"] = str(final)
+    result = project.run("deploy", "tests/unit/x.py")
+    assert result.returncode == final
+    assert f"test.sh: pytest exit {verdict} in" in result.stdout
+
+
+@pytest.mark.parametrize("preset", ["deploy", "all"])
+@pytest.mark.parametrize(("ordinary", "browser"), [("5", "0"), ("0", "5")])
+def test_a_bare_full_run_whose_half_collected_nothing_is_red_and_writes_no_gate(
+    project,
+    preset,
+    ordinary,
+    browser,
+):
+    project.env["FAKE_PYTEST_EXIT"] = ordinary
+    project.env["FAKE_BROWSER_EXIT"] = browser
+    project.env["FAKE_RESULT"] = "NOT GREEN"
+    project.env["FAKE_SUMMARY_EXIT"] = "1"
+    result = project.run(preset)
+    assert result.returncode == 1
+    assert "test.sh: pytest exit 5 in" in result.stdout
+    assert project.summarized[0] == "--every-run-collects"
+    assert not project.gate_green.exists()
+
+
+def test_a_narrowed_full_run_lets_an_empty_half_pass(project):
+    project.env["FAKE_BROWSER_EXIT"] = "5"
+    result = project.run("deploy", "tests/unit/x.py")
+    assert result.returncode == 0, result.stderr
+    assert "--every-run-collects" not in project.summarized
+
+
+@pytest.mark.parametrize("arguments", [["push"], ["e2e"], ["tests/x.py"]])
+def test_every_other_run_stays_one_pytest_run(project, arguments):
+    result = project.run(*arguments)
+    assert result.returncode == 0, result.stderr
+    assert "ran pytest" in result.stdout
+    assert "ran browser pytest" not in result.stdout
+    assert project.summarized == ["reports/latest/report.json"]

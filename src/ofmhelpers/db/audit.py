@@ -29,6 +29,8 @@ EXCLUDED: frozendict[str, str] = frozendict(
     {
         "audit_log": "the log itself",
         "phone_revisions": "its own record of the phone tables, written by a trigger",
+        "video_jobs": "a long clone's workflow state, written by its worker",
+        "video_pieces": "a long clone's piece states, written by its worker",
         "password_links": "one-time tokens; the link's use is the user's sign-in",
         "chat_threads": "copied from Fanvue / Stacked by the chat sync",
         "chat_fan_messages": "copied from Fanvue / Stacked by the chat sync",
