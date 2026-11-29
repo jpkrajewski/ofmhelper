@@ -1,0 +1,10 @@
+{
+ "success": true,
+ "id": "sample-link",
+ "message": "Link updated successfully",
+ "updatedFields": [
+  "destination",
+  "adultContentCheckpoint",
+  "forceAdultWarning"
+ ]
+}

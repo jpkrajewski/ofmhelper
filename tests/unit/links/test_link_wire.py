@@ -10,9 +10,11 @@ from pydantic import ValidationError
 from ofmhelpers.integrations.short_links.providers.base import ProviderError, listed
 from ofmhelpers.integrations.short_links.providers.bouncy_wire import (
     BouncyAnalytics,
+    BouncyCreated,
     BouncyLimits,
     BouncyLink,
     BouncyLinks,
+    BouncyUpdated,
     Bucket,
 )
 from ofmhelpers.integrations.short_links.providers.oopsie_wire import (
@@ -57,6 +59,35 @@ def test_a_recorded_bouncy_listing_becomes_its_links():
     assert remote.created_at == 1795541632.0
     assert link.created_at.nanoseconds == 353000000
     assert answer.pagination.has_more is False
+
+
+def test_a_recorded_bouncy_create_answer_is_its_link():
+    made = BouncyCreated.model_validate_json(_answer("bouncy/created.json")).data
+    remote = made.remote(adult=True)
+
+    assert (remote.remote_id, remote.url) == (
+        "sample-link",
+        "https://bouncy.ai/sample-link",
+    )
+    assert (
+        remote.created_at
+        == datetime(
+            2026,
+            11,
+            29,
+            7,
+            57,
+            23,
+            188000,
+            tzinfo=UTC,
+        ).timestamp()
+    )
+
+
+def test_a_recorded_bouncy_update_lists_the_target_and_the_gate():
+    updated = BouncyUpdated.model_validate_json(_answer("bouncy/updated.json"))
+
+    assert {"destination", "forceAdultWarning"} <= set(updated.updated_fields)
 
 
 def test_a_bouncy_link_made_says_its_gate():

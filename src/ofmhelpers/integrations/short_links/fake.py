@@ -21,6 +21,7 @@ from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
 from ofmhelpers.integrations.short_links.providers.bouncy_wire import (
     BouncyCreate,
     BouncyLink,
+    BouncyMadeLink,
     BouncyTimestamp,
 )
 from ofmhelpers.integrations.short_links.providers.oopsie_wire import (
@@ -421,8 +422,17 @@ class FakeBouncy(_Fake):
                 403,
             )
         link = self._new(state, slug, body.url, domain)
+        made = BouncyMadeLink(
+            id=link.id,
+            slug=link.slug,
+            domain=link.domain,
+            destination=link.destination,
+            url=link.url,
+            isActive=link.is_active,
+            createdAt=datetime.fromtimestamp(link.created_at.seconds, UTC),
+        )
         return FakeReply.json_body(
-            {"success": True, "data": link.model_dump(by_alias=True)},
+            {"success": True, "data": made.model_dump(by_alias=True, mode="json")},
             201,
         )
 

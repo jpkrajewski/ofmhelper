@@ -1,8 +1,9 @@
 # Copyright (C) 2026 jpkrajewski
 
+from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 
-from pydantic import BaseModel, Field, JsonValue, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, JsonValue, field_validator
 
 from ofmhelpers.db.short_links.catalog.schema import RemoteLink, Usage
 from ofmhelpers.integrations.short_links.providers.base import (
@@ -47,15 +48,16 @@ class BouncyTimestamp(WireModel):
     nanoseconds: int = Field(alias="_nanoseconds")
 
 
-class BouncyLink(WireModel):
+class BouncyLinkFields(WireModel, ABC):
     id: str
     slug: str
     domain: str
     destination: str
     url: str
     is_active: bool = Field(alias="isActive")
-    created_at: BouncyTimestamp = Field(alias="createdAt")
-    updated_at: BouncyTimestamp = Field(alias="updatedAt")
+
+    @abstractmethod
+    def made_at(self) -> float: ...
 
     def remote(self, *, adult: bool | None = None) -> RemoteLink:
         return RemoteLink(
@@ -66,16 +68,31 @@ class BouncyLink(WireModel):
             destination=self.destination,
             active=self.is_active,
             adult=adult,
-            created_at=float(self.created_at.seconds),
+            created_at=self.made_at(),
         )
+
+
+class BouncyLink(BouncyLinkFields):
+    created_at: BouncyTimestamp = Field(alias="createdAt")
+    updated_at: BouncyTimestamp = Field(alias="updatedAt")
+
+    def made_at(self) -> float:
+        return float(self.created_at.seconds)
 
     @classmethod
     def listed_remote(cls, row: JsonValue) -> RemoteLink:
         return cls.model_validate(row).remote()
 
 
+class BouncyMadeLink(BouncyLinkFields):
+    created_at: AwareDatetime = Field(alias="createdAt")
+
+    def made_at(self) -> float:
+        return self.created_at.timestamp()
+
+
 class BouncyCreated(WireModel):
-    data: BouncyLink
+    data: BouncyMadeLink
 
 
 class BouncyPagination(WireModel):

@@ -1,0 +1,17 @@
+{
+ "success": true,
+ "data": {
+  "id": "sample-link",
+  "slug": "sample-link",
+  "destination": "https://onlyfans.com/sample",
+  "domain": "bouncy.ai",
+  "title": null,
+  "description": null,
+  "tags": [],
+  "isActive": true,
+  "createdAt": "2026-11-29T07:57:23.188Z",
+  "type": "deeplink",
+  "groupId": null,
+  "url": "https://bouncy.ai/sample-link"
+ }
+}

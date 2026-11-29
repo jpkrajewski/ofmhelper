@@ -218,18 +218,22 @@ def test_the_timeline_is_the_result_delete_undo_add_and_cut(
     _mark(va, 1.0, 2.0)
     va.page.click(".edit-delete")
 
-    assert _labels(va) == ["clip.mp4 · 3.0 s"]
+    [first] = _labels(va)
+    assert re.fullmatch(r"VID_\d{4}\.mp4 · 3\.0 s", first)
+    name = first.split(" · ")[0]
     expect(length).to_have_text("3.0 s")
     assert va.page.locator(".edit-seg").count() == 2
     va.page.click(".edit-undo")
-    assert _labels(va) == ["clip.mp4 · 4.0 s"]
+    assert _labels(va) == [f"{name} · 4.0 s"]
 
     va.page.click(".edit-add-video")
     second = _make_clip(tmp_path / "second.mp4", 2)
     va.page.locator("#edit-add .file-add-input").set_input_files(str(second))
     expect(va.page.locator(".edit-label")).to_have_count(2, timeout=JOB_TIMEOUT_MS)
     assert va.page.url == page_url
-    assert _labels(va) == ["clip.mp4 · 4.0 s", "second.mp4 · 2.0 s"]
+    [kept, added] = _labels(va)
+    assert kept == f"{name} · 4.0 s"
+    assert re.fullmatch(r"VID_\d{4}\.mp4 · 2\.0 s", added)
     expect(length).to_have_text("6.0 s")
 
     va.page.click("#edit-cut")
