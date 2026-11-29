@@ -67,7 +67,9 @@ RESTART_FIRST = (
     "traceback. Right before restarting, re-check that "
     "no job runs (docker exec ofmhelpers-redis redis-cli "
     "zcard rq:wip:<queue> is 0): the answer above "
-    "is from the moment the code changed."
+    "is from the moment the code changed. The restart call "
+    "must exit 0 to count: a trailing grep -c that finds "
+    "nothing exits 1 (end it with || true)."
 )
 NOT_NOW = (
     " Do NOT restart {services}: a job is running "
