@@ -43,6 +43,7 @@
         div.className = "result-item";
         attachJobData(div, job);
         div.dataset.fileIndex = item.index;
+        if (item.source) div.dataset.source = item.source;
 
         if (item.removed && document.getElementById("card-actions-removed")) {
             div.append(buildRemovedMedia(item));

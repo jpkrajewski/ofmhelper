@@ -2,7 +2,7 @@
 {% import "_asset_media.html" as am %}
 {% import "_card_hide.html" as hide %}
 {% set may_hide = request is not defined or can(request, "hide") %}
-<div class="result-item" data-job-id="{{ job.job_id }}" data-task="{{ job.task }}"{% if job.assets %} data-file-index="{{ job.assets[0].index }}"{% endif %}
+<div class="result-item" data-job-id="{{ job.job_id }}" data-task="{{ job.task }}"{% if job.assets %} data-file-index="{{ job.assets[0].index }}"{% if job.assets[0].source %} data-source="{{ job.assets[0].source }}"{% endif %}{% endif %}
      data-params='{{ job.params_json }}'{% if job.hidden and may_hide %} data-hidden{% endif %}
      {% if job.status not in ("done", "failed") %}data-pending data-poll-prefix="{{ job.poll_prefix }}" data-poll-kind="{{ job.result_kind }}"{% endif %}>
     {% block lead %}{% endblock %}

@@ -49,6 +49,41 @@ def test_each_file_is_a_card_and_clones_itself(va: Session, tmp_path: Path):
     assert "third.mp4" not in va.page.url
 
 
+def test_recreate_on_a_card_fills_only_that_cards_link(va: Session, tmp_path: Path):
+    links = ["https://x/first", "https://x/second"]
+    result: list[DownloadResult] = []
+    for link, name in zip(links, ["first.mp4", "second.mp4"], strict=True):
+        (tmp_path / name).write_bytes(name.encode())
+        result.append(
+            DownloadResult(url=link, success=True, output_paths=[tmp_path / name]),
+        )
+    result.append(DownloadResult(url="https://x/gone", success=False, error="404"))
+    job = create_job(
+        "download_media",
+        {"urls": [*links, "https://x/gone"]},
+        actor=str(VA_ID),
+    )
+    run_job(job, lambda r=result: r, {})
+
+    va.goto("/download-assets")
+
+    cards = _cards(va, job)
+    for index, expected in [
+        (1, "https://x/second"),
+        (0, "https://x/first"),
+    ]:
+        card = cards.nth(index)
+        card.locator(".menu summary").click()
+        card.locator(".recreate-btn").click()
+        expect(va.page.locator("#dl-urls")).to_have_value(expected)
+    unexpected: list[str] = []
+    for error in va.js_errors:
+        if "Failed to load resource" in error:
+            continue
+        unexpected.append(error)
+    assert unexpected == []
+
+
 @pytest.mark.parametrize("hook", ["send-to-long", "send-to-edit"])
 def test_a_failed_send_to_another_tool_shows_a_message_and_recovers(
     va: Session,
@@ -386,6 +421,25 @@ def test_the_download_tool_runs_with_the_clean_picker_left_empty(va: Session):
         timeout=RESULT_TIMEOUT_MS,
     )
     assert va.js_errors == []
+
+
+def test_recreate_on_a_card_finished_on_the_page_fills_only_its_link(va: Session):
+    links = [
+        "https://www.example.com/watch/live-one",
+        "https://www.example.com/watch/live-two",
+    ]
+    va.goto("/download-assets")
+    page = va.page
+
+    page.locator("#dl-urls").fill("\n".join(links))
+    page.locator('#download-assets-form [type="submit"]').click()
+
+    cards = page.locator("#results-panel .results > .result-item[data-source]")
+    expect(cards).to_have_count(2, timeout=RESULT_TIMEOUT_MS)
+    card = page.locator(f'#results-panel .results > [data-source="{links[1]}"]')
+    card.locator(".menu summary").click()
+    card.locator(".recreate-btn").click()
+    expect(page.locator("#dl-urls")).to_have_value(links[1])
 
 
 def test_a_download_finishing_on_the_page_clones_its_video(va: Session):
