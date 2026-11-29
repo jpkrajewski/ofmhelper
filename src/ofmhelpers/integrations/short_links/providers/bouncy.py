@@ -37,6 +37,7 @@ from ofmhelpers.integrations.short_links.providers.bouncy_wire import (
     BouncyLimits,
     BouncyLink,
     BouncyLinks,
+    BouncyMade,
     BouncyUpdated,
     Bucket,
 )
@@ -114,25 +115,37 @@ class BouncyProvider(LinkProvider):
         if not response.ok:
             raise self._refused(response, link)
         what = f"make {link.domain}/{link.slug}"
-        made = self._answer(response, BouncyCreated, what).data
+        made_id = self._answer(response, BouncyMade, what).data.id
         try:
-            self.enable_adult(made.id)
+            self.enable_adult(made_id)
         except LinkError:
             logger.warning(
                 "bouncy %s: no 18+ gate, deleting it",
-                made.id,
+                made_id,
                 exc_info=True,
             )
             try:
-                self.delete(made.id)
+                self.delete(made_id)
             except LinkError as exc:
-                msg = (
-                    f"Bouncy: {made.id} is live without the 18+ gate and could"
-                    " not be deleted: delete it"
-                )
-                raise UngatedError(msg, made.remote(adult=False)) from exc
+                raise self._ungated(response, what, made_id) from exc
             raise
-        return made.remote(adult=True)
+        return self._answer(response, BouncyCreated, what).data.remote(adult=True)
+
+    def _ungated(
+        self,
+        response: requests.Response,
+        what: str,
+        made_id: str,
+    ) -> LinkError:
+        msg = (
+            f"Bouncy: {made_id} is live without the 18+ gate and could"
+            " not be deleted: delete it"
+        )
+        try:
+            made = self._answer(response, BouncyCreated, what).data
+        except LinkError:  # silent: _unreadable logged the answer with its trace
+            return LinkError(msg)
+        return UngatedError(msg, made.remote(adult=False))
 
     def list_links(self) -> RemoteListing:
         found = RemoteListing()

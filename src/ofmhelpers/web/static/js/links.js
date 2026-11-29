@@ -310,12 +310,24 @@
             editDialog.showModal();
             editForm.destination.focus();
         });
-        $("links-edit-cancel").addEventListener("click", () => editDialog.close());
+        const editCancel = $("links-edit-cancel");
+        const save = editForm.querySelector("[type=submit]");
+        let saving = false;
+        const setSaving = (pending) => {
+            saving = pending;
+            save.disabled = pending;
+            editCancel.disabled = pending;
+        };
+        editCancel.addEventListener("click", () => {
+            if (!saving) editDialog.close();
+        });
+        editDialog.addEventListener("cancel", (event) => {
+            if (saving) event.preventDefault();
+        });
         editForm.addEventListener("submit", async (event) => {
             event.preventDefault();
-            if (!editing) return;
-            const save = editForm.querySelector("[type=submit]");
-            save.disabled = true;
+            if (!editing || saving) return;
+            setSaving(true);
             setStatus(editStatus, "Saving…");
             try {
                 await postJson("/links/destination", {
@@ -326,7 +338,7 @@
                 window.location.reload();
             } catch (error) {
                 setStatus(editStatus, error.message, true);
-                save.disabled = false;
+                setSaving(false);
             }
         });
         $("links-bulk-delete").addEventListener("click", () => {

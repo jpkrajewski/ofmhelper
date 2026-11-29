@@ -227,10 +227,9 @@
 <dialog class="accounts-dialog" id="links-edit">
     <form id="links-edit-form" method="dialog">
         <h2 id="links-edit-title">Edit link</h2>
-        <div class="field">
-            <label for="links-edit-destination">Target link</label>
+        {% call ui.field("Target link", "links-edit-destination") %}
             <input type="url" id="links-edit-destination" name="destination" required autocomplete="off">
-        </div>
+        {% endcall %}
         <div class="generation-status" id="links-edit-status" role="status" aria-live="polite"></div>
         <div class="accounts-dialog-actions">
             {{ ui.button("Cancel", "ghost", attrs={"id": "links-edit-cancel"}) }}

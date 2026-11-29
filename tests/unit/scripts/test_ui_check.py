@@ -263,3 +263,22 @@ def test_a_crash_exits_1_and_still_ends_on_fail(
         "ui_check: FAIL the check crashed: RuntimeError: boom"
     )
     assert "Traceback" in captured.err
+
+
+def test_the_links_save_starts_no_work_so_one_request_without_a_key_passes():
+    links = ui_check.PAGES["/links"]
+
+    assert links.starts_work is False
+    assert links.click_problems([""]) == []
+    assert links.click_problems(["", ""]) == ["2 requests, want 1"]
+    assert links.click_problems([]) == ["50 clicks sent no request"]
+
+
+def test_a_page_that_starts_work_still_needs_one_idempotency_key():
+    clone = ui_check.PAGES["/clone"]
+
+    assert clone.click_problems(["k1", "k1"]) == []
+    assert clone.click_problems([""]) == ["a request went without an Idempotency-Key"]
+    assert clone.click_problems(["k1", "k2"]) == [
+        "2 different Idempotency-Key values, want 1",
+    ]

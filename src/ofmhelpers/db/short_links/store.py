@@ -175,8 +175,13 @@ def set_slug(link_id: int, slug: str) -> None:
     _repository().set_slug(link_id, slug)
 
 
-def set_destination(link_id: int, destination: str) -> None:
-    _repository().set_destination(link_id, destination, detect_target(destination))
+def set_destination(link_id: int, owner: int, destination: str) -> None:
+    _repository().set_destination(
+        link_id,
+        owner,
+        destination,
+        detect_target(destination),
+    )
 
 
 def gated(link_ids: list[int]) -> None:

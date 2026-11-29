@@ -33,7 +33,7 @@ class LinkDestinations:
             )
             raise RefusedError(str(exc)) from exc
         try:
-            store.set_destination(link.id, destination)
+            store.set_destination(link.id, owner, destination)
         except Exception:
             logger.exception(
                 "%s points at %s on its provider but the row was not saved",

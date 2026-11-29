@@ -279,13 +279,14 @@ class ShortLinkRepository(CachedRepository):
     def set_destination(
         self,
         link_id: int,
+        owner: int,
         destination: str,
         target: str | None,
     ) -> None:
         with session_scope() as s:
             s.execute(
                 update(ShortLinkRow)
-                .where(ShortLinkRow.id == link_id)
+                .where(ShortLinkRow.id == link_id, ShortLinkRow.user_id == owner)
                 .values(destination=destination, target=target, error=None),
             )
 
@@ -399,10 +400,11 @@ class ShortLinkRepository(CachedRepository):
             seen.update(row.id for row, _ in kept)
             self._replace_days(s, {row.id: link_days for row, link_days in kept})
             for row in rows:
-                if row.id in seen or not drop_unlisted:
+                if row.id in seen:
                     continue
                 if row.status in (*LIVE, "deleting"):
-                    s.delete(row)
+                    if drop_unlisted:
+                        s.delete(row)
                 elif row.status == "creating" and row.created_at < cutoff:
                     row.status = "failed"
                     row.error = (

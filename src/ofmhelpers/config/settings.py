@@ -1247,6 +1247,11 @@ class LinksSettings(BaseSettings):
         gt=0,
         validation_alias="OFM_LINKS_REQUEST_TIMEOUT_S",
     )
+    write_lock_s: int = Field(
+        default=120,
+        ge=60,
+        validation_alias="OFM_LINKS_WRITE_LOCK_S",
+    )
     sync_interval_s: int = Field(
         default=3 * 60 * 60,
         ge=60,

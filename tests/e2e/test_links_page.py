@@ -118,3 +118,39 @@ def test_one_picked_link_gets_a_new_target_from_the_edit_dialog(va: Session):
             "(Unprocessable Content)"
         ),
     ]
+
+
+def test_a_pending_edit_save_keeps_its_dialog_open_until_it_answers(va: Session):
+    self_links.add_domain(HOST, None)
+    first = _link("dane")
+    page = va.page
+    held: list = []
+
+    def hold(route) -> None:
+        held.append(route)
+
+    page.route("**/links/destination", hold)
+    assert va.goto("/links") == 200
+    page.locator(f"#link-{first} .links-pick").check()
+    page.locator("#links-bulk-edit").click()
+    dialog = page.locator("#links-edit")
+    cancel = page.locator("#links-edit-cancel")
+    page.locator("#links-edit-destination").fill(STACKED)
+
+    with page.expect_request("**/links/destination"):
+        page.locator('#links-edit-form button[type="submit"]').click()
+    page.keyboard.press("Escape")
+
+    expect(dialog).to_be_visible()
+    expect(cancel).to_be_disabled()
+    held[0].fulfill(status=400, json={"detail": "Bridge busy: try again"})
+    expect(page.locator("#links-edit-status")).to_contain_text("Bridge busy")
+    expect(cancel).to_be_enabled()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    assert va.js_errors == [
+        (
+            "Failed to load resource: the server responded with a status of 400 "
+            "(Bad Request)"
+        ),
+    ]

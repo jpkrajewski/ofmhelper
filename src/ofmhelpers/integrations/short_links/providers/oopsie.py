@@ -1,12 +1,17 @@
 # Copyright (C) 2026 jpkrajewski
 import logging
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from http import HTTPStatus
 from urllib.parse import quote
+lazy from collections.abc import Iterator
 
 from pydantic import BaseModel, ValidationError
+from redis import RedisError
 lazy import requests
 
+from ofmhelpers.cache import get_redis
+from ofmhelpers.config import settings
 from ofmhelpers.db.short_links.catalog.schema import (
     DayStat,
     HourStat,
@@ -129,23 +134,63 @@ class OopsieProvider(LinkProvider):
         )
         return self._data(response, what, OopsieThemed).theme
 
+    @contextmanager
+    def _page_lock(self, slug: str) -> Iterator[None]:
+        wait_s = settings.links.write_lock_s
+        lock = None
+        try:
+            lock = get_redis().lock(
+                f"links:write:{self.key}:{slug}",
+                timeout=wait_s,
+                blocking_timeout=wait_s,
+            )
+            held = bool(lock.acquire())
+        except RedisError:
+            logger.warning(
+                "oopsie %s: page lock unavailable, writing without it",
+                slug,
+                exc_info=True,
+            )
+            held = False
+            lock = None
+        if lock is not None and not held:
+            msg = f"Oopsie: {slug} is being changed right now: try again"
+            raise LinkError(msg)
+        try:
+            yield
+        finally:
+            if held and lock is not None:
+                try:
+                    lock.release()
+                except RedisError:
+                    logger.warning(
+                        "oopsie page lock for %s not released",
+                        slug,
+                        exc_info=True,
+                    )
+
     def enable_adult(self, remote_id: str) -> None:
-        theme = self._theme(remote_id)
-        theme.age_gate = True
         what = f"turn 18+ on for {remote_id}"
-        if not self._patched(remote_id, theme, what).age_gate:
+        with self._page_lock(remote_id):
+            theme = self._theme(remote_id)
+            theme.age_gate = True
+            kept = self._patched(remote_id, theme, what)
+        if not kept.age_gate:
             msg = f"Oopsie did not keep the 18+ gate on {remote_id}"
             raise LinkError(msg)
 
     def set_destination(self, remote_id: str, destination: str) -> None:
-        theme = self._theme(remote_id)
-        if theme.page_type != OopsiePageType.DIRECT:
-            msg = f"Oopsie: {remote_id} is a link page, not a direct link"
-            raise LinkError(msg)
-        theme.destination_url = destination
         what = f"change the target of {remote_id}"
-        if not self._patched(remote_id, theme, what).points_to(destination):
-            msg = f"Oopsie did not keep the new target of {remote_id}"
+        with self._page_lock(remote_id):
+            theme = self._theme(remote_id)
+            if theme.page_type != OopsiePageType.DIRECT:
+                msg = f"Oopsie: {remote_id} is a link page, not a direct link"
+                raise LinkError(msg)
+            theme.destination_url = destination
+            theme.age_gate = True
+            kept = self._patched(remote_id, theme, what)
+        if not kept.points_to(destination) or not kept.age_gate:
+            msg = f"Oopsie did not keep the new target of {remote_id} with its 18+ gate"
             raise LinkError(msg)
 
     def delete(self, remote_id: str) -> None:

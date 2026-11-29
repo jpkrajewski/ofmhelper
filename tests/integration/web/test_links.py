@@ -22,6 +22,7 @@ from ofmhelpers.db.users.schema import Role, UserForm
 from ofmhelpers.features.links import keys as link_keys
 from ofmhelpers.features.links import sync as link_sync
 from ofmhelpers.integrations.outbound import FakeReply
+from ofmhelpers.integrations.short_links import NewLink
 from ofmhelpers.integrations.short_links.errors import LinkError
 from ofmhelpers.integrations.short_links.fake import (
     BOUNCY_FAKE_KEY,
@@ -31,6 +32,7 @@ from ofmhelpers.integrations.short_links.fake import (
     fake_bouncy,
     fake_oopsie,
 )
+from ofmhelpers.integrations.short_links.providers import oopsie as oopsie_provider
 from ofmhelpers.integrations.short_links.providers.bouncy import BouncyProvider
 from ofmhelpers.integrations.short_links.providers.oopsie import OopsieProvider
 from ofmhelpers.web.main import app
@@ -895,7 +897,7 @@ def test_an_oopsie_sync_keeps_a_link_whose_listed_row_is_unreadable(
     _keeps_the_unreadable_link(admin, monkeypatch, FakeOopsie, "is_active")
 
 
-def test_an_incomplete_listing_never_fails_a_link_still_being_made(
+def test_an_incomplete_listing_still_fails_a_stale_link_and_a_later_one_heals_it(
     client,
     admin,
     monkeypatch,
@@ -920,7 +922,111 @@ def test_an_incomplete_listing_never_fails_a_link_still_being_made(
 
     link_sync.sync_now(admin.id)
 
-    assert _links(admin.id)["lost-one"].status == "creating"
+    assert _links(admin.id)["lost-one"].status == "failed"
+    fake_bouncy().remove("broken")
+    fake_bouncy().add_link("lost-one", FANVUE)
+
+    link_sync.sync_now(admin.id)
+
+    assert _links(admin.id)["lost-one"].status == "active"
+
+
+def test_a_row_target_is_saved_only_for_its_owner(client, admin):
+    _generate(client, _accounts(admin.id, "Dane", "dane.walker"))
+    [link] = short_links.list_links(admin.id)
+
+    short_links.set_destination(link.id, admin.id + 1000, STACKED)
+    assert short_links.list_links(admin.id)[0].destination == FANVUE
+
+    short_links.set_destination(link.id, admin.id, STACKED)
+    assert short_links.list_links(admin.id)[0].destination == STACKED
+
+
+def test_a_bouncy_link_whose_create_answer_is_unreadable_is_still_gated(monkeypatch):
+    answer = FakeBouncy.handle
+
+    def no_created_at(self, request):
+        reply = answer(self, request)
+        if request.method != "POST":
+            return reply
+        body = json.loads(reply.body)
+        del body["data"]["createdAt"]
+        return FakeReply.json_body(body, reply.status)
+
+    monkeypatch.setattr(FakeBouncy, "handle", no_created_at)
+
+    with pytest.raises(LinkError, match="sent an answer we could not read"):
+        BouncyProvider(BOUNCY_FAKE_KEY).create(
+            NewLink(slug="half-read", domain="bouncy.ai", destination=FANVUE),
+        )
+
+    assert fake_bouncy().adult == {"half-read"}
+
+
+class _RecordedLock:
+    def __init__(self, held: list[list[str]]) -> None:
+        self.held = held
+        self.before = 0
+
+    def acquire(self) -> bool:
+        self.before = len(fake_oopsie().calls)
+        return True
+
+    def release(self) -> None:
+        self.held.append(fake_oopsie().calls[self.before :])
+
+
+class _RecordingRedis:
+    def __init__(self) -> None:
+        self.keys: list[str] = []
+        self.held: list[list[str]] = []
+
+    def lock(self, key: str, timeout: int, blocking_timeout: int) -> _RecordedLock:
+        self.keys.append(f"{key} {timeout}/{blocking_timeout}")
+        return _RecordedLock(self.held)
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda provider: provider.enable_adult("ungated"),
+        lambda provider: provider.set_destination("ungated", STACKED),
+    ],
+)
+def test_an_oopsie_write_holds_the_page_lock_from_read_to_patch(monkeypatch, write):
+    fake_oopsie().add_page("ungated", "https://onlyfans.com/x", age_gate=False)
+    redis = _RecordingRedis()
+    monkeypatch.setattr(oopsie_provider, "get_redis", lambda: redis)
+
+    write(OopsieProvider(OOPSIE_FAKE_KEY))
+
+    assert redis.keys == ["links:write:oopsie:ungated 120/120"]
+    assert redis.held == [["GET /api/pages/ungated", "PATCH /api/pages/ungated"]]
+    assert fake_oopsie().pages["ungated"].theme.age_gate is True
+
+
+class _BusyLock(_RecordedLock):
+    def acquire(self) -> bool:
+        return False
+
+
+class _BusyRedis(_RecordingRedis):
+    def lock(self, key: str, timeout: int, blocking_timeout: int) -> _BusyLock:
+        self.keys.append(f"{key} {timeout}/{blocking_timeout}")
+        return _BusyLock(self.held)
+
+
+def test_an_oopsie_write_waits_out_a_busy_page_and_never_writes_unlocked(monkeypatch):
+    fake_oopsie().add_page("busy", "https://onlyfans.com/x")
+    redis = _BusyRedis()
+    monkeypatch.setattr(oopsie_provider, "get_redis", lambda: redis)
+
+    with pytest.raises(LinkError, match="being changed right now"):
+        OopsieProvider(OOPSIE_FAKE_KEY).set_destination("busy", STACKED)
+
+    assert redis.keys == ["links:write:oopsie:busy 120/120"]
+    assert "PATCH /api/pages/busy" not in fake_oopsie().calls
+    assert fake_oopsie().pages["busy"].theme.destination_url == "https://onlyfans.com/x"
 
 
 def test_an_html_error_page_shows_a_plain_sentence_not_its_markup(monkeypatch):

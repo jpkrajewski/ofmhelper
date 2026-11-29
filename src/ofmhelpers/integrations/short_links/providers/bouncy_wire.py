@@ -95,6 +95,14 @@ class BouncyCreated(WireModel):
     data: BouncyMadeLink
 
 
+class BouncyMadeId(WireModel):
+    id: str
+
+
+class BouncyMade(WireModel):
+    data: BouncyMadeId
+
+
 class BouncyPagination(WireModel):
     has_more: bool = Field(alias="hasMore")
 
