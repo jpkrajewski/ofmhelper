@@ -145,6 +145,10 @@ class JobRecord(BaseModel):
         return found
 
     @property
+    def unjoined(self) -> bool:
+        return self.assembled_pieces < len(self.succeeded_pieces)
+
+    @property
     def next_piece(self) -> PieceRecord | None:
         for piece in self.pieces:
             if piece.state != PieceState.SUCCEEDED:

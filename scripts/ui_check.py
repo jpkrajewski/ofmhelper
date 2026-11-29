@@ -486,7 +486,7 @@ type Verdict = Literal["answer", "running", "card", "abort", "pass"]
 def verdict(method: str, url: str, post: str) -> Verdict:
     if fnmatch.fnmatchcase(url, STATUS_GLOB):
         return "running"
-    if fnmatch.fnmatchcase(url, f"**/clone-long/cards/{FAKE_JOB}"):
+    if method == "GET" and fnmatch.fnmatchcase(url, f"**/clone-long/cards/{FAKE_JOB}"):
         return "card"
     if method == "POST" and fnmatch.fnmatchcase(url, post):
         return "answer"

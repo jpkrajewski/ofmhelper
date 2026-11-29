@@ -164,6 +164,13 @@ def _first_unfinished(workflow: StoredVideoJob) -> int:
     return len(workflow.pieces)
 
 
+def _tries(workflow: StoredVideoJob) -> int:
+    total = 0
+    for piece in workflow.pieces:
+        total += piece.attempts
+    return total
+
+
 def _long_clone_text(job: Job, workflow: StoredVideoJob) -> str | None:
     texts = clone_long_constants()
     count = len(workflow.pieces)
@@ -173,8 +180,10 @@ def _long_clone_text(job: Job, workflow: StoredVideoJob) -> str | None:
             if workflow.state == JobState.REFUSED
             else texts.failed_word
         )
-        number = _first_unfinished(workflow) + 1
-        return texts.notice_stopped.format(number=number, count=count, how=how)
+        unfinished = _first_unfinished(workflow)
+        if unfinished == count:
+            return texts.notice_not_joined.format(count=count, how=how)
+        return texts.notice_stopped.format(number=unfinished + 1, count=count, how=how)
     if workflow.state == JobState.AWAITING_CONTINUE:
         return texts.notice_ready.format(number=workflow.assembled_pieces, count=count)
     if workflow.state == JobState.SUCCEEDED:
@@ -186,7 +195,9 @@ def _long_clone(job: Job, workflow: StoredVideoJob) -> Notification | None:
     text = _long_clone_text(job, workflow)
     if text is None:
         return None
-    item_id = f"job:{job.id}:{workflow.state}:{workflow.assembled_pieces}"
+    item_id = (
+        f"job:{job.id}:{workflow.state}:{workflow.assembled_pieces}:{_tries(workflow)}"
+    )
     return Notification(
         id=item_id,
         event_ids=[item_id],

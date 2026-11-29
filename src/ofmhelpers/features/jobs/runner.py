@@ -55,7 +55,8 @@ DEACTIVATED = "Not run: the account was deactivated"
 class Requeued(BaseModel): ...
 
 
-class Deferred(BaseModel): ...
+class Deferred(BaseModel):
+    claimed: bool = True
 
 
 def resumable(exc: BaseException) -> bool:
@@ -123,7 +124,8 @@ def run_job(job_id: str, fn: Callable[..., Any], kwargs: dict[str, Any]) -> None
                 return
             if isinstance(result, Deferred):
                 span.set_attributes({"deferred": True})
-                _keep_cost(job_id)
+                if result.claimed:
+                    _keep_cost(job_id)
                 return
             store.finish_job(job_id, result)
             _record_outcome(span, job_id, result)

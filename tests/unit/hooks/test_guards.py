@@ -631,6 +631,8 @@ def test_a_pr_without_open_review_comments_merges_on_the_ship_word(
         "bash -c 'gh pr merge 103 --merge'",
         "gh api -X PUT repos/o/r/pulls/7/merge",
         "gh api --method PUT /repos/o/r/pulls/7/merge/",
+        'PR=7; gh api -X PUT "repos/o/r/pulls/$PR/merge"',
+        'gh api -X PUT "repos/o/r/pulls/${PR}/merge"',
         (
             "GH.exe api graphql -f query='mutation { mergePullRequest(input: "
             '{pullRequestId: "x"}) { clientMutationId } }\''

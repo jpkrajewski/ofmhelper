@@ -153,6 +153,11 @@ def test_the_fake_jobs_card_is_answered_as_a_running_card_on_clone_long_only():
     assert ui_check.verdict("GET", other, POST) == "pass"
 
 
+def test_a_write_to_the_fake_jobs_card_is_blocked_like_every_write():
+    card = f"{APP}/clone-long/cards/{ui_check.FAKE_JOB}"
+    assert ui_check.verdict("PATCH", card, POST) == "abort"
+
+
 def test_a_passing_run_exits_0_and_ends_on_pass_with_the_report(
     signed: Path,
     monkeypatch: pytest.MonkeyPatch,

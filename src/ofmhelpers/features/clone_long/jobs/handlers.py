@@ -108,7 +108,7 @@ class LongVideoJob:
         reason = clone_long_constants().provider_gone
         if not job.state.runnable or not self.repository.claim(job, step_time_limit()):
             logger.info("clone-long %s: %s (left %s)", job.id, reason, job.state)
-            return Deferred()
+            return Deferred(claimed=False)
         job.error_code = JobState.FAILED.value
         job.error_message = reason
         self.repository.transition(job, JobState.FAILED)

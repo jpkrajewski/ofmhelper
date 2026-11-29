@@ -22,6 +22,7 @@ from ofmhelpers.features.clone_long.application.workflow import resume_state
 from ofmhelpers.features.clone_long.constants import CloneLongTask, clone_long_constants
 from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
 from ofmhelpers.features.clone_long.domain.exceptions import (
+    LeaseLostError,
     PlanningError,
     TransitionError,
 )
@@ -212,8 +213,8 @@ class LongCloneService(BaseModel):
             msg = "API key is required"
             raise RefusedError(msg)
         rerun = _Rerun(repository, workflow, row)
-        rerun.reopen(after)
-        rerun.queue(regenerate, api_key or "", self.assets_root)
+        rerun.reopen(after, regenerate)
+        rerun.queue(api_key or "", self.assets_root)
         return job_id
 
 
@@ -229,13 +230,16 @@ class _Rerun:
         self.row = row
         self.kept = workflow.model_copy(deep=True)
         self.settled = row.status != JobStatus.running
+        self.redone: PieceRecord | None = None
 
-    def reopen(self, state: JobState) -> None:
+    def reopen(self, state: JobState, regenerate: int | None) -> None:
         not_waiting = clone_long_constants().not_waiting
         self.workflow.attempts = 0
         try:
+            self.redone = self._redo(regenerate)
             _move(self.repository, self.workflow, state)
-        except TransitionError as exc:
+        except (TransitionError, LeaseLostError) as exc:
+            self.put_back()
             raise ConflictError(not_waiting) from exc
         try:
             reopened = not self.settled or reopen_settled(self.workflow.id)
@@ -246,15 +250,15 @@ class _Rerun:
             self.put_back()
             raise ConflictError(not_waiting)
 
-    def queue(self, regenerate: int | None, api_key: str, assets_root: Path) -> None:
+    def queue(self, api_key: str, assets_root: Path) -> None:
         try:
-            redone = self._redo(regenerate)
+            if self.redone is not None:
+                frame = workspace_of(self.workflow).chain(self.redone.index)
+                frame.unlink(missing_ok=True)
             queue_step(self.workflow.id, api_key, str(assets_root))
         except Exception as error:
             self.undo(error)
             raise
-        if redone is not None:
-            workspace_of(self.workflow).chain(redone.index).unlink(missing_ok=True)
 
     def _redo(self, regenerate: int | None) -> PieceRecord | None:
         if regenerate is None:
@@ -275,11 +279,20 @@ class _Rerun:
 
     def put_back(self) -> None:
         kept = self.kept
+        kept.version = self.workflow.version
+        try:
+            self.repository.save(kept)
+        except TransitionError as exc:
+            logger.warning(
+                "clone-long %s: changed by a worker or another tab meanwhile, "
+                "its pieces are left as that writer saved them",
+                kept.id,
+                exc_info=True,
+            )
+            raise ConflictError(clone_long_constants().not_waiting) from exc
         for before, piece in zip(kept.pieces, self.workflow.pieces, strict=True):
             if before != piece:
-                self.repository.save_piece(self.workflow, before)
-        kept.version = self.workflow.version
-        self.repository.save(kept)
+                self.repository.save_piece(kept, before)
 
 
 def _not_started(
@@ -362,6 +375,7 @@ def _regenerate_last_piece(
     last.output_path = None
     last.last_error = None
     repository.move_piece(workflow, last, PieceState.PENDING)
+    workflow.assembled_pieces = last.index
     return last
 
 

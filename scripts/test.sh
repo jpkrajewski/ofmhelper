@@ -53,22 +53,38 @@ fi
 browser_args=()
 no_tests_collected=5
 
+split_marker() {
+    caller_marker=""
+    rest=()
+    while [[ $# -gt 0 ]]; do
+        if [[ "$1" == -m && $# -gt 1 ]]; then
+            caller_marker+=" and ($2)"
+            shift 2
+        else
+            rest+=("$1")
+            shift
+        fi
+    done
+}
+
 case "${1:-}" in
     "") args=("${parallel[@]}") ;;
     e2e) shift; args=(-m e2e "$@") ;;
     all)
         shift
-        selected="not live and not snapshot and not heavy and not paid"
-        args=(-m "not e2e and $selected" "${parallel[@]}" "$@")
-        browser_args=(-m "e2e and $selected" "$@")
+        split_marker "$@"
+        selected="not live and not snapshot and not heavy and not paid$caller_marker"
+        args=(-m "not e2e and $selected" "${parallel[@]}" "${rest[@]}")
+        browser_args=(-m "e2e and $selected" "${rest[@]}")
         ;;
     push) shift; args=(-m "not e2e and not live and not snapshot and not paid" "${parallel[@]}" "$@") ;;
     live) shift; args=(-m "live and not paid" "$@") ;;
     deploy)
         shift
-        selected="not snapshot and not paid"
-        args=(-m "not e2e and $selected" "${parallel[@]}" "$@")
-        browser_args=(-m "e2e and $selected" "$@")
+        split_marker "$@"
+        selected="not snapshot and not paid$caller_marker"
+        args=(-m "not e2e and $selected" "${parallel[@]}" "${rest[@]}")
+        browser_args=(-m "e2e and $selected" "${rest[@]}")
         ;;
     paid) shift; args=(-m paid "$@") ;;
     snapshot) shift; args=(-m snapshot "$@") ;;

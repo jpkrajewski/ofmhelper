@@ -79,22 +79,27 @@ class VideoTools:
 
     def last_frame(self, src: Path, dest: Path) -> Path:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        run(
-            [
-                binary("ffmpeg"),
-                "-y",
-                "-loglevel",
-                "error",
-                "-sseof",
-                clone_long_constants().last_frame_from_end_s,
-                "-i",
-                str(src),
-                "-update",
-                "1",
-                str(dest),
-            ],
-            self.timeout_s,
-        )
+        part = dest.with_suffix(".part.png")
+        try:
+            run(
+                [
+                    binary("ffmpeg"),
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-sseof",
+                    clone_long_constants().last_frame_from_end_s,
+                    "-i",
+                    str(src),
+                    "-update",
+                    "1",
+                    str(part),
+                ],
+                self.timeout_s,
+            )
+            part.replace(dest)
+        finally:
+            part.unlink(missing_ok=True)
         return dest
 
     def join(self, parts: list[Path], dest: Path, shape: Shape, work: Path) -> Path:

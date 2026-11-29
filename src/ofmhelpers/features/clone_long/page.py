@@ -301,8 +301,10 @@ def card(job: Job, workflow: JobRecord | None = None) -> LongCloneCard:
 def _joined_at(workflow: JobRecord) -> int:
     if workflow.output_path is None:
         return 0
-    output = Path(workflow.output_path)
-    return output.stat().st_mtime_ns if output.is_file() else 0
+    try:
+        return Path(workflow.output_path).stat().st_mtime_ns
+    except FileNotFoundError:  # silent: no joined video: shown unversioned
+        return 0
 
 
 def _versioned(url: str, stamp: int) -> str:

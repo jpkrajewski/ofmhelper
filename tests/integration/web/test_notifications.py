@@ -254,6 +254,45 @@ def test_a_refused_long_clone_piece_is_a_warning_naming_the_piece():
     ]
 
 
+def test_a_long_clone_that_failed_after_its_last_piece_names_no_piece():
+    client, owner = _signed_in()
+    job_id = _long_clone(owner, [PieceState.SUCCEEDED, PieceState.SUCCEEDED])
+    _step_ended(job_id, JobState.FAILED, 1, 0)
+    record_failure(job_id, "The finished video could not be saved")
+
+    assert _lines(client) == [
+        (
+            "Clone long",
+            "Clone long: 2 pieces made, the video failed",
+            "/clone-long",
+            "warn",
+        ),
+    ]
+
+
+def test_a_regenerated_last_piece_ready_again_is_a_new_notification():
+    client, owner = _signed_in()
+    job_id = _long_clone(owner, [PieceState.SUCCEEDED, PieceState.PENDING])
+    _step_ended(job_id, JobState.AWAITING_CONTINUE, 1, 0)
+    finish_job(job_id, [])
+    (first,) = first_sent(client)
+
+    video_jobs.save_piece(
+        StoredVideoPiece(
+            job_id=job_id,
+            index=0,
+            state=PieceState.SUCCEEDED,
+            attempts=2,
+        ),
+        None,
+    )
+    finish_job(job_id, [])
+    (again,) = first_sent(client)
+
+    assert again["text"] == first["text"] == "Clone long: piece 1 of 2 ready"
+    assert again["id"] != first["id"]
+
+
 def test_a_long_clone_cut_off_mid_piece_is_a_failed_warning():
     client, owner = _signed_in()
     job_id = _long_clone(owner, [PieceState.GENERATING, PieceState.PENDING])

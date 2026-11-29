@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -200,6 +201,23 @@ def test_the_browser_tests_of_a_full_preset_run_in_a_pytest_run_of_their_own(
         "reports/latest/report.json",
         "reports/latest/report-e2e.json",
     ]
+
+
+@pytest.mark.parametrize(
+    ("preset", "selected"),
+    [
+        ("deploy", "not snapshot and not paid"),
+        ("all", "not live and not snapshot and not heavy and not paid"),
+    ],
+)
+def test_a_callers_marker_narrows_each_half_of_a_full_preset(project, preset, selected):
+    result = project.run(preset, "-m", "not e2e")
+    assert result.returncode == 0, result.stderr
+    ordinary, browser = re.findall(r"^ran .*$", result.stdout, re.MULTILINE)
+    assert f"-m not e2e and {selected} and (not e2e) -n auto" in ordinary
+    assert f"-m e2e and {selected} and (not e2e)" in browser
+    assert ordinary.count("-m ") == 1
+    assert browser.count("-m ") == 1
 
 
 def test_a_red_browser_run_makes_the_deploy_red_and_writes_no_gate(project):

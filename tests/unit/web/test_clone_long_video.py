@@ -6,13 +6,16 @@ lazy from pathlib import Path
 
 import pytest
 
+from ofmhelpers.features.clone_long import page
 from ofmhelpers.features.clone_long.domain.models import (
+    JobRecord,
     PiecePlan,
     ProviderCapabilities,
     Shape,
     VideoRequest,
 )
 from ofmhelpers.features.clone_long.domain.planner import VideoPlanner
+from ofmhelpers.features.clone_long.infrastructure import ffmpeg
 from ofmhelpers.features.clone_long.infrastructure.ffmpeg import VideoTools
 from ofmhelpers.features.clone_long.pricing import Rate
 
@@ -105,6 +108,7 @@ def _probe(path: Path) -> dict:
         if stream["codec_type"] == "video":
             size = (stream["width"], stream["height"])
         audio = audio or stream["codec_type"] == "audio"
+    assert size is not None, f"{path.name} has no picture"
     return {"size": size, "audio": audio}
 
 
@@ -352,6 +356,46 @@ def test_last_frame_is_the_videos_very_last_frame(tmp_path):
     red, _, blue = _rgb(frame)
     assert blue > 200
     assert red < 50
+
+
+def test_a_last_frame_cut_off_mid_write_leaves_no_frame_to_reuse(tmp_path, monkeypatch):
+    def dies_mid_write(args: list[str], timeout_s: int) -> str:
+        del timeout_s
+        Path(args[-1]).write_bytes(b"half a png")
+        msg = "ffmpeg was killed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(ffmpeg, "run", dies_mid_write)
+    chain = tmp_path / "chain"
+
+    with pytest.raises(RuntimeError, match="killed"):
+        TOOLS.last_frame(tmp_path / "video.mp4", chain / "chain_0.png")
+
+    assert list(chain.iterdir()) == []
+
+
+def test_a_joined_video_removed_while_its_card_renders_shows_unversioned(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(Path, "is_file", lambda self: True)
+    workflow = JobRecord(
+        id="gone",
+        request=VideoRequest(
+            provider="kie",
+            model="kie:wan/3-0-video",
+            prompt="p",
+            source_image="/x/face.png",
+            source_video="/x/src.mp4",
+            width=64,
+            height=36,
+            duration=4,
+            resolution="720P",
+        ),
+        output_path=str(tmp_path / "removed.mp4"),
+    )
+
+    assert page._joined_at(workflow) == 0
 
 
 def test_join_takes_names_with_quotes_and_spaces(tmp_path):

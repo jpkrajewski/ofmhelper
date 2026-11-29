@@ -7,6 +7,7 @@
     const WATCH_FIRST_MS = 3000;
     const WATCH_MAX_MS = 15000;
     const MAX_CARD_FETCHES = 3;
+    const CARD_FETCH_TIMEOUT_MS = 20000;
     const cardFetches = { running: 0, waiting: [] };
     const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
     const credits = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
@@ -147,7 +148,9 @@
         try {
             if (!card.isConnected || !wanted()) return null;
             const jobId = card.dataset.jobId;
-            const r = await fetch(`${PREFIX}/cards/${encodeURIComponent(jobId)}`);
+            const r = await fetch(`${PREFIX}/cards/${encodeURIComponent(jobId)}`, {
+                signal: AbortSignal.timeout(CARD_FETCH_TIMEOUT_MS),
+            });
             if (!r.ok) throw new Error(`card refresh refused (${r.status})`);
             const holder = document.createElement("template");
             holder.innerHTML = await r.text();

@@ -12,9 +12,7 @@ class AssetRegistry:
         self.assets_root = assets_root
 
     def register(self, output: Path) -> ResultFile:
-        try:
-            register_generated_asset(output, self.assets_root)
-        except OSError as exc:
-            msg = f"The finished video could not be saved: {exc}"
-            raise RegistrationError(msg) from exc
+        if register_generated_asset(output, self.assets_root) is None:
+            msg = f"The finished video could not be saved: {output.name}"
+            raise RegistrationError(msg)
         return ResultFile(name=output.name, path=str(output))

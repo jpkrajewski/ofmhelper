@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 
 def resume_state(job: JobRecord) -> JobState:
-    if job.assembled_pieces < len(job.succeeded_pieces):
+    if job.unjoined:
         return JobState.ASSEMBLING
     if job.next_piece is not None:
         return JobState.GENERATING
@@ -75,15 +75,15 @@ class LongVideoWorkflow:
             return result_of(job)
         if not job.state.runnable:
             logger.info("clone-long %s: nothing to run in %s", job.id, job.state)
-            return Deferred()
+            return Deferred(claimed=False)
         if not self.repository.claim(job, lease_s):
             logger.info("clone-long %s: another worker holds it", job.id)
-            return Deferred()
+            return Deferred(claimed=False)
         try:
             return self._advance(job)
         except LeaseLostError:
             logger.warning("clone-long %s: lease lost mid-step", job.id, exc_info=True)
-            return Deferred()
+            return Deferred(claimed=False)
         except GenerationRefusedError as error:
             self._stop(job, JobState.REFUSED, PieceState.REFUSED, error)
             raise
@@ -106,7 +106,7 @@ class LongVideoWorkflow:
             self._plan(job)
         if job.state == JobState.GENERATING:
             piece = job.next_piece
-            if piece is not None:
+            if piece is not None and not job.unjoined:
                 self.generator.generate(job, piece)
                 job.attempts = 0
             self.repository.transition(job, JobState.ASSEMBLING)
@@ -125,11 +125,15 @@ class LongVideoWorkflow:
         plan = self.planner.plan(job.request)
         job.plan = plan
         job.started_at = job.started_at or time.time()
-        if not job.pieces:
-            for piece_plan in plan.pieces:
-                piece = PieceRecord(index=piece_plan.index)
-                self.repository.save_piece(job, piece)
-                job.pieces.append(piece)
+        stored: set[int] = set()
+        for piece in job.pieces:
+            stored.add(piece.index)
+        for piece_plan in plan.pieces:
+            if piece_plan.index in stored:
+                continue
+            missing = PieceRecord(index=piece_plan.index)
+            self.repository.save_piece(job, missing)
+            job.pieces.append(missing)
         logger.info(
             "clone-long %s: planned %d pieces, $%.2f",
             job.id,

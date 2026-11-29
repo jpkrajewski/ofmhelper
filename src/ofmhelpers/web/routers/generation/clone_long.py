@@ -101,11 +101,13 @@ def gallery_page(request: Request, viewer: Viewing, query: GalleryParams) -> Res
 
 @router.get("/cards/{job_id}")
 def one_card(request: Request, job_id: JobId, viewer: Viewing) -> Response:
-    return render(
+    response = render(
         request,
         "_clone_long_card.html",
         {"job": clone_long.card_of(job_id, viewer.actors)},
     )
+    response.headers.update(NO_STORE)
+    return response
 
 
 @router.post("/run", status_code=202, dependencies=[Idempotent])

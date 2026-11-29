@@ -88,6 +88,7 @@ def test_fake_ai_runs_a_clone_with_the_typed_api_key(
     )
     size = video_size(result, 10)
     assert (size.width, size.height) == (source.width, source.height)
+    assert result.read_bytes() != source_videos[0].read_bytes()
     job = get_job(job_id)
     assert job.meta.generations[0].key_tail == "1234"
     assert job.cost_usd is None

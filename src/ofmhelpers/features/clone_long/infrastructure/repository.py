@@ -148,6 +148,11 @@ class SqlWorkflowRepository(WorkflowRepository):
         except TransitionError, LeaseLostError:
             logger.info("clone-long %s: another worker took it", job.id, exc_info=True)
             return False
+        stored = store.get(job.id)
+        if stored is None:
+            msg = f"clone-long {job.id} was removed while it was taken"
+            raise TransitionError(msg)
+        job.pieces = _pieces(stored)
         return True
 
     def release(self, job: JobRecord) -> None:
@@ -172,7 +177,7 @@ class SqlWorkflowRepository(WorkflowRepository):
         return store.due(now, JobState.RETRY_WAIT, active, idle_before)
 
 
-def _record(stored: StoredVideoJob, request: VideoRequest) -> JobRecord:
+def _pieces(stored: StoredVideoJob) -> list[PieceRecord]:
     pieces: list[PieceRecord] = []
     for piece in stored.pieces:
         record = PieceRecord(
@@ -186,13 +191,17 @@ def _record(stored: StoredVideoJob, request: VideoRequest) -> JobRecord:
             next_retry_at=piece.next_retry_at,
         )
         pieces.append(record)
+    return pieces
+
+
+def _record(stored: StoredVideoJob, request: VideoRequest) -> JobRecord:
     plan = VideoPlan.model_validate(stored.plan) if stored.plan is not None else None
     return JobRecord(
         id=stored.job_id,
         state=JobState(stored.state),
         request=request,
         plan=plan,
-        pieces=pieces,
+        pieces=_pieces(stored),
         attempts=stored.attempts,
         error_code=stored.error_code,
         error_message=stored.error_message,

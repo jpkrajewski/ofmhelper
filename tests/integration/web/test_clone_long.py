@@ -61,7 +61,7 @@ from ofmhelpers.features.clone_long.jobs.handlers import (
 )
 from ofmhelpers.features.clone_long.page import CardAction, cards
 from ofmhelpers.features.clone_pricing.targets import CloneTarget
-from ofmhelpers.features.jobs.runner import Deferred
+from ofmhelpers.features.jobs.runner import Deferred, run_job
 from ofmhelpers.integrations.ai_providers import tasks
 from ofmhelpers.integrations.ai_providers.apiyi.provider import ApiyiProvider
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
@@ -734,19 +734,25 @@ def test_a_failed_registration_is_retried_alone_unpaid(client, tmp_path, monkeyp
     wire = _wire(monkeypatch, tmp_path)
     real_register = asset_registry.register_generated_asset
     registered: list[Path] = []
+    real_join = VideoTools.join
+    joined: list[Path] = []
 
     def register_fails_once(output, assets_root):
         registered.append(output)
         if len(registered) == 1:
-            msg = "disk full"
-            raise OSError(msg)
+            return None
         return real_register(output, assets_root)
+
+    def join_counted(self, parts, dest, shape, work):
+        joined.append(dest)
+        return real_join(self, parts, dest, shape, work)
 
     monkeypatch.setattr(
         asset_registry,
         "register_generated_asset",
         register_fails_once,
     )
+    monkeypatch.setattr(VideoTools, "join", join_counted)
     job_id = _start(client, tmp_path, 3)
 
     waiting = _workflow(job_id)
@@ -759,8 +765,75 @@ def test_a_failed_registration_is_retried_alone_unpaid(client, tmp_path, monkeyp
     assert _workflow(job_id).state == JobState.SUCCEEDED
     assert get_job(job_id).status == "done"
     assert len(registered) == 2
+    assert len(joined) == 1
     assert wire.keys == [job_id]
     assert tasks.of_job(job_id) == []
+
+
+@pytest.mark.slow
+def test_a_step_cut_off_after_its_piece_was_saved_joins_it_and_waits(
+    client,
+    tmp_path,
+    monkeypatch,
+):
+    wire = _wire(monkeypatch, tmp_path)
+    job_id = _start(client, tmp_path, 32)
+    assert len(_workflow(job_id).pieces) == 3
+    job = _cut_off_mid_step(job_id)
+    saved = job.pieces[1]
+    result = Workspace(job_id, VideoTools(20)).result(1)
+    shutil.copy(wire.generated, result)
+    saved.state = PieceState.SUCCEEDED
+    saved.attempts = 1
+    saved.provider_task_id = "t2"
+    saved.output_path = str(result)
+    SqlWorkflowRepository().save_piece(job, saved)
+
+    run_long_clone(job_id, KEY, str(tmp_path / "assets"))
+
+    resumed = _workflow(job_id)
+    assert resumed.state == JobState.AWAITING_CONTINUE
+    assert resumed.assembled_pieces == 2
+    assert resumed.pieces[2].state == PieceState.PENDING
+    assert wire.keys == [job_id]
+
+
+@pytest.mark.slow
+def test_a_plan_cut_off_mid_save_gets_its_missing_pieces_on_the_next_step(
+    client,
+    tmp_path,
+    monkeypatch,
+):
+    wire = _wire(monkeypatch, tmp_path)
+    real_save_piece = SqlWorkflowRepository.save_piece
+    saves: list[int] = []
+
+    def lease_lost_on_the_second_piece(self, job, piece):
+        saves.append(piece.index)
+        if len(saves) == 2:
+            msg = "lost the lease"
+            raise LeaseLostError(msg)
+        real_save_piece(self, job, piece)
+
+    with monkeypatch.context() as cut_off:
+        cut_off.setattr(
+            SqlWorkflowRepository,
+            "save_piece",
+            lease_lost_on_the_second_piece,
+        )
+        job_id = _start(client, tmp_path, 20)
+    planning = _workflow(job_id)
+    assert (planning.state, len(planning.pieces)) == (JobState.PLANNING, 1)
+    planning.lease_until = time.time() - 1
+    SqlWorkflowRepository().save(planning)
+
+    run_long_clone(job_id, KEY, str(tmp_path / "assets"))
+
+    resumed = _workflow(job_id)
+    assert resumed.state == JobState.AWAITING_CONTINUE
+    assert resumed.plan is not None
+    assert len(resumed.pieces) == resumed.plan.count == 2
+    assert wire.keys == [job_id]
 
 
 @pytest.mark.slow
@@ -782,6 +855,51 @@ def test_a_second_worker_leaves_a_run_another_holds_untouched(
     assert isinstance(result, Deferred)
     assert _workflow(job_id) == before
     assert wire.keys == [job_id]
+
+
+@pytest.mark.slow
+def test_a_step_that_could_not_take_the_run_leaves_its_cost_to_the_holder(
+    client,
+    tmp_path,
+    monkeypatch,
+):
+    _wire(monkeypatch, tmp_path)
+    job_id = _start(client, tmp_path, 20)
+    repository = SqlWorkflowRepository()
+    held = _workflow(job_id)
+    repository.transition(held, JobState.GENERATING)
+    assert repository.claim(held, 600) is True
+    _remember(job_id, 1, "holders-task")
+    before = get_job(job_id).meta
+
+    run_job(
+        job_id,
+        run_long_clone,
+        {"job_id": job_id, "api_key": KEY, "assets_root": str(tmp_path / "assets")},
+    )
+
+    assert get_job(job_id).meta == before
+
+
+@pytest.mark.slow
+def test_a_worker_that_takes_a_run_over_starts_from_the_pieces_saved_before(
+    client,
+    tmp_path,
+    monkeypatch,
+):
+    _wire(monkeypatch, tmp_path)
+    job_id = _start(client, tmp_path, 20)
+    _cut_off_mid_step(job_id)
+    holder = _workflow(job_id)
+    taker = _workflow(job_id)
+    piece = holder.pieces[1]
+    piece.attempts = 1
+    piece.provider_task_id = "holders-task"
+    SqlWorkflowRepository().save_piece(holder, piece)
+
+    assert SqlWorkflowRepository().claim(taker, 600) is True
+
+    assert taker.pieces[1].provider_task_id == "holders-task"
 
 
 @pytest.mark.slow
@@ -1707,7 +1825,7 @@ def test_a_regenerate_that_cannot_be_queued_puts_the_run_and_its_piece_back(
     put_back = _workflow(job_id)
     assert (put_back.state, put_back.attempts) == (paused.state, paused.attempts)
     assert put_back.pieces == paused.pieces
-    assert frame.is_file()
+    assert not frame.exists()
     job = get_job(job_id)
     assert (job.status, job.error) == ("done", None)
     assert wire.keys == [job_id]
@@ -1715,9 +1833,88 @@ def test_a_regenerate_that_cannot_be_queued_puts_the_run_and_its_piece_back(
     assert _continue(crashing, job_id, 0, regenerate=1).status_code == 202
     crashing.close()
 
-    assert not frame.exists()
     assert _workflow(job_id).pieces[0].attempts == 2
     assert wire.keys == [job_id, f"{job_id}:100"]
+
+
+@pytest.mark.slow
+def test_a_regenerate_whose_old_frame_cannot_be_dropped_queues_nothing(
+    tmp_path,
+    monkeypatch,
+):
+    wire = _wire(monkeypatch, tmp_path)
+    crashing = _crashing()
+    job_id = _start(crashing, tmp_path, 20)
+    paused = _workflow(job_id)
+    frame = Workspace(job_id, VideoTools(20)).chain(0)
+    frame.mkdir()
+    (frame / "held").write_bytes(b"x")
+
+    answer = _continue(crashing, job_id, 0, regenerate=1)
+    crashing.close()
+
+    assert answer.status_code == 500
+    assert _workflow(job_id).pieces == paused.pieces
+    assert wire.keys == [job_id]
+
+
+@pytest.mark.slow
+def test_a_regenerate_whose_queue_fails_after_a_worker_ran_keeps_the_workers_piece(
+    tmp_path,
+    monkeypatch,
+):
+    wire = _wire(monkeypatch, tmp_path)
+    crashing = _crashing()
+    job_id = _start(crashing, tmp_path, 20)
+    real_queue_step = clone_long_service.queue_step
+
+    def ran_then_lost(queued_job_id: str, api_key: str, assets_root: str) -> None:
+        real_queue_step(queued_job_id, api_key, assets_root)
+        _queue_down()
+
+    monkeypatch.setattr(clone_long_service, "queue_step", ran_then_lost)
+
+    answer = _continue(crashing, job_id, 0, regenerate=1)
+    crashing.close()
+
+    assert answer.status_code == 409
+    made_again = _workflow(job_id)
+    assert made_again.state == JobState.AWAITING_CONTINUE
+    piece = made_again.pieces[0]
+    assert (piece.state, piece.attempts, piece.provider_task_id) == (
+        PieceState.SUCCEEDED,
+        2,
+        "t2",
+    )
+    assert wire.keys == [job_id, f"{job_id}:100"]
+
+
+@pytest.mark.slow
+def test_a_regenerate_cut_off_after_the_run_reopened_makes_only_that_piece(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setenv("OFM_CLONE_LONG_IDLE_S", "1")
+    wire = _wire(monkeypatch, tmp_path)
+    crashing = _crashing()
+    job_id = _start(crashing, tmp_path, 20)
+    real_move = clone_long_service._move
+
+    def moved_then_cut_off(repository, workflow, state):
+        real_move(repository, workflow, state)
+        msg = "the web process was killed"
+        raise RuntimeError(msg)
+
+    with monkeypatch.context() as cut_off:
+        cut_off.setattr(clone_long_service, "_move", moved_then_cut_off)
+        assert _continue(crashing, job_id, 0, regenerate=1).status_code == 500
+    crashing.close()
+    time.sleep(1.1)
+
+    assert reconcile_long_clones() == 1
+
+    assert wire.keys == [job_id, f"{job_id}:100"]
+    assert _workflow(job_id).state == JobState.AWAITING_CONTINUE
 
 
 def test_the_fake_providers_are_offered_for_long_clones_outside_production_only(
@@ -1933,8 +2130,10 @@ def test_a_run_refused_on_its_last_piece_shows_and_serves_the_video_joined_so_fa
     assert _workflow(job_id).state == JobState.REFUSED
     assert get_job(job_id).status == "failed"
 
-    refused = client.get(f"/clone-long/cards/{job_id}").text
+    card = client.get(f"/clone-long/cards/{job_id}")
+    refused = card.text
 
+    assert card.headers["cache-control"] == "no-store"
     assert "Piece 3 of 3 refused · 2 kept" in refused
     assert f'<video src="/clone-long/files/{job_id}/0' in refused
     assert f'href="/clone-long/files/{job_id}/0?dl=1&amp;v=' in refused

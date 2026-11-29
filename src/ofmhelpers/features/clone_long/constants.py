@@ -79,6 +79,7 @@ class CloneLongConstants(BaseModel):
     not_started: str = "Could not start: try again"
     notice_ready: str = "Clone long: piece {number} of {count} ready"
     notice_stopped: str = "Clone long: piece {number} of {count} {how}"
+    notice_not_joined: str = "Clone long: {count} pieces made, the video {how}"
     notice_done: str = "Clone long ready"
 
 
