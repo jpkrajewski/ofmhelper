@@ -37,7 +37,7 @@ def _phone_cells(device: Device) -> list[str]:
     return [
         device.label,
         device.phone_number,
-        device.model_label,
+        device.model_label if device.id else "",
         device.finish.label if device.finish else "",
         device.owner,
     ]
@@ -75,6 +75,7 @@ def _phones_sheet(book: Workbook, devices: list[Device]) -> None:
         headers += [service.label, f"{service.label} password"]
         if service.kind is ServiceKind.SOCIAL:
             headers.append(f"{service.label} backup codes")
+        headers.append(f"{service.label} notes")
     headers.append("Notes")
     sheet = book.create_sheet("Phones")
     _widths(sheet, len(headers))
@@ -94,6 +95,7 @@ def _phones_sheet(book: Workbook, devices: list[Device]) -> None:
                         login.backup_codes.get_secret_value() for login in logins
                     ),
                 )
+            values.append("\n".join(login.notes for login in logins))
         values.append(device.notes)
         _row(sheet, values)
 

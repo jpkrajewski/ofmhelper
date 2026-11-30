@@ -19,8 +19,10 @@ from ofmhelpers.db.drive_folders.schema import (
 class DriveTarget(BaseModel):
     login_id: int
     handle: str
-    device: Device
+    user_id: int
+    device: Device | None
     followers: int | None = None
+    tracked_account_id: int | None = None
 
     @property
     def followers_label(self) -> str:
@@ -28,6 +30,8 @@ class DriveTarget(BaseModel):
 
     @property
     def owner(self) -> str:
+        if self.device is None:
+            return ""
         return self.device.owner or self.device.label
 
     @property
@@ -75,8 +79,9 @@ class DriveCard(BaseModel):
 
     @property
     def search_text(self) -> str:
-        t = self.target
-        return f"{t.handle} {t.owner} {t.device.label}".lower()
+        target = self.target
+        label = target.device.label if target.device else ""
+        return f"{target.handle} {target.owner} {label}".lower()
 
 
 class DriveBoard(BaseModel):

@@ -12,10 +12,11 @@ from ofmhelpers.utils.secrets.schemas import Revealed
 lazy from ofmhelpers.db.devices.models import (
     Device,
     DeviceFields,
+    DeviceLogin,
     LoginFields,
     LoginSecrets,
 )
-lazy from ofmhelpers.db.devices.schema import AddedLogin, ArchivedLogin
+lazy from ofmhelpers.db.devices.schema import AddedLogin, ArchivedLogin, LinkedLogin
 lazy from ofmhelpers.db.tracked_accounts.schema import TrackedAccount
 
 
@@ -46,19 +47,41 @@ def _linked(
     for device in devices:
         device.logins.sort(key=lambda login: _service_rank(login.service))
         for login in device.logins:
-            service = services().get(login.service)
-            if service and service.tracked_platform:
-                found = tracked.get(
-                    (
-                        device.user_id,
-                        service.tracked_platform,
-                        _handle(service.tracked_platform, login.username),
-                    ),
-                )
-                if found is not None:
-                    login.tracked_account_id = found.id
-                    login.tracked_followers = found.followers
+            _with_tracked(login, device.user_id, tracked)
     return devices
+
+
+def _with_tracked(
+    login: DeviceLogin,
+    user_id: int,
+    tracked: dict[tuple[int, str, str], TrackedAccount],
+) -> None:
+    service = services().get(login.service)
+    if service is None or not service.tracked_platform:
+        return
+    found = tracked.get(
+        (
+            user_id,
+            service.tracked_platform,
+            _handle(service.tracked_platform, login.username),
+        ),
+    )
+    if found is not None:
+        login.tracked_account_id = found.id
+        login.tracked_followers = found.followers
+
+
+def phoneless_logins(owner: int) -> list[DeviceLogin]:
+    tracked = {(a.user_id, a.platform, a.handle): a for a in list_accounts(owner)}
+    logins = _repository().phoneless(owner)
+    logins.sort(key=lambda login: _service_rank(login.service))
+    for login in logins:
+        _with_tracked(login, owner, tracked)
+    return logins
+
+
+def link_login(device_id: int, login_id: int, owner: int) -> LinkedLogin | None:
+    return _repository().link_login(device_id, login_id, owner)
 
 
 def list_devices(owner: int | None = None) -> list[Device]:

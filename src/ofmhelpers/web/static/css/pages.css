@@ -987,6 +987,9 @@ th.num, td.num { text-align: right; white-space: nowrap; font-variant-numeric: t
     filter: drop-shadow(0 6px 10px color-mix(in srgb, var(--ink) 18%, transparent));
 }
 
+.ph-ghost .ph-media, .dr-no-phone { display: grid; place-items: center; color: var(--text-faint); }
+.ph-ghost .ph-media .icon, .dr-no-phone .icon { width: 60%; height: auto; }
+
 .ph-body { min-width: 0; }
 .ph-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2); }
 .ph-title { min-width: 0; }
@@ -1064,7 +1067,7 @@ a.ph-login-user:hover { text-decoration: underline; }
 }
 .ph-more:hover, .ph-add-login:hover, .ph-more:focus-visible, .ph-add-login:focus-visible { color: var(--text); }
 
-.ph-retired { margin-top: var(--s-6); }
+.ph-retired, .ph-phoneless { margin-top: var(--s-6); }
 .ph-archived { margin-top: var(--s-6); }
 .ph-archived-list { display: grid; gap: var(--gap-inline); margin: 0; padding: 0; list-style: none; }
 .ph-archived-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-inline); padding: var(--pad-inset); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }

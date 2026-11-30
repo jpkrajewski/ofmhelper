@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 def _by_owner(targets: list[DriveTarget]) -> list[_OwnerTargets]:
     grouped: dict[int, list[DriveTarget]] = defaultdict(list)
     for target in targets:
-        grouped[target.device.user_id].append(target)
+        grouped[target.user_id].append(target)
     return [_OwnerTargets(user_id=u, targets=t) for u, t in grouped.items()]
 
 
@@ -121,7 +121,7 @@ def run_bin(
 
 def _folder_owner(login_id: int) -> int | None:
     found = next((t for t in drive_folders.targets() if t.login_id == login_id), None)
-    return found.device.user_id if found else None
+    return found.user_id if found else None
 
 
 def _va_target(va_id: int) -> VaTarget | None:

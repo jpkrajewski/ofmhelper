@@ -182,7 +182,7 @@ def _orphan(owner_id: int, username: str) -> int:
         return row.id
 
 
-def test_deleting_a_phone_drops_only_its_owners_orphan_logins():
+def test_deleting_a_phone_keeps_every_account_without_a_phone():
     mine, theirs = make_user("o1@example.com"), make_user("o2@example.com")
     phone = devices.add_device(
         DeviceFields(label="P1", model_id="iphone-13", color_id="blue", owner="A"),
@@ -194,6 +194,6 @@ def test_deleting_a_phone_drops_only_its_owners_orphan_logins():
     assert devices.delete_device(phone, mine.id)
 
     with session_scope() as s:
-        assert s.get(LoginRow, mine_orphan) is None
+        assert s.get(LoginRow, mine_orphan) is not None
         assert s.get(LoginRow, their_orphan) is not None
         assert s.query(DeviceLoginRow).filter_by(login_id=their_orphan).count() == 0

@@ -8,11 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 
 from ofmhelpers.db.devices.models import DeviceFields, LoginFields, PhoneQuery
-from ofmhelpers.db.devices.schema import AssignAccount
-from ofmhelpers.db.phone_revisions.schema import Restored
+from ofmhelpers.db.devices.schema import AssignAccount, PlaceLogin
 from ofmhelpers.features.phones import service
 from ofmhelpers.features.phones import workbook as phones_workbook
-from ofmhelpers.features.phones.revisions import Revisions
+from ofmhelpers.features.phones.revisions import Revision, Revisions
 from ofmhelpers.features.phones.service import LoginAdded
 from ofmhelpers.utils.secrets.json_dump import model_json_dump
 from ofmhelpers.web.access import Area
@@ -23,6 +22,7 @@ from ofmhelpers.web.dependencies import (
     Scope,
     Storage,
     Viewing,
+    Zone,
 )
 from ofmhelpers.web.responses import NO_STORE
 from ofmhelpers.web.templates_config import render
@@ -65,8 +65,13 @@ def _login(login_id: int, scope: Scope) -> service.SavedLogin:
     return service.SavedLogin(scope=scope, login_id=login_id)
 
 
+def _revision(revision_id: int, scope: Scope) -> Revision:
+    return Revision(scope=scope, revision_id=revision_id)
+
+
 Phone = Annotated[service.Phone, Depends(_phone)]
 Login = Annotated[service.SavedLogin, Depends(_login)]
+ThisRevision = Annotated[Revision, Depends(_revision)]
 
 
 class _Created(BaseModel):
@@ -105,15 +110,63 @@ def revisions(request: Request, scope: Scope) -> Response:
     )
 
 
-@router.post(
-    "/revisions/{revision_id}/restoration",
-    status_code=201,
-    summary="Go back to the phones of a revision",
+@router.get("/revisions/{revision_id}", summary="The phones as a revision left them")
+def revision(
+    request: Request,
+    revision_id: int,
+    at: ThisRevision,
+    zone: Zone,
+    viewer: Viewing,
+) -> Response:
+    found = at.view(zone.zone)
+    return render(
+        request,
+        "phone_revision.html",
+        {
+            "revision_id": revision_id,
+            "taken_at": found.taken_at,
+            "devices": found.devices,
+            "secrets": viewer.by is None,
+        },
+    )
+
+
+@router.get(
+    "/revisions/{revision_id}/logins/{login_id}/secret",
+    dependencies=SECRET,
+    summary="A login's password as a revision left it",
 )
-def restore_revision(revision_id: int, scope: Scope, user: CurrentUser) -> Restored:
-    done = Revisions(scope=scope).restore(revision_id)
-    logger.info("Phones restored to revision %s by %s", revision_id, user.email)
-    return done
+def revision_secret(
+    revision_id: int,
+    login_id: int,
+    at: ThisRevision,
+    user: CurrentUser,
+) -> Response:
+    found = at.secret(login_id)
+    reason = f"Login {login_id} of revision {revision_id} revealed by {user.email}"
+    return _secret_answer(model_json_dump(found, reason))
+
+
+@router.get(
+    "/revisions/{revision_id}/export.xlsx",
+    dependencies=SECRET,
+    summary="The phones of a revision as Excel",
+)
+def revision_export(
+    revision_id: int,
+    at: ThisRevision,
+    user: CurrentUser,
+    zone: Zone,
+) -> Response:
+    book = at.export(zone.zone)
+    logger.info(
+        "Phones export of revision %s by %s: %s phones, %s logins",
+        revision_id,
+        user.email,
+        book.phones,
+        book.logins,
+    )
+    return _workbook_answer(book)
 
 
 @router.get("/export.xlsx", dependencies=SECRET)
@@ -125,6 +178,10 @@ def export(scope: Scope, user: CurrentUser) -> Response:
         book.phones,
         book.logins,
     )
+    return _workbook_answer(book)
+
+
+def _workbook_answer(book: service.Workbook) -> Response:
     disposition = f'attachment; filename="{book.name}"'
     return Response(
         content=book.content,
@@ -133,14 +190,15 @@ def export(scope: Scope, user: CurrentUser) -> Response:
     )
 
 
+def _secret_answer(content: str) -> Response:
+    return Response(content=content, media_type="application/json", headers=NO_STORE)
+
+
 @router.get("/logins/{login_id}/secret", dependencies=SECRET)
 def secret(login_id: int, login: Login, user: CurrentUser) -> Response:
     found = login.secret()
-    return Response(
-        content=model_json_dump(found, f"Login {login_id} revealed by {user.email}"),
-        media_type="application/json",
-        headers=NO_STORE,
-    )
+    reason = f"Login {login_id} revealed by {user.email}"
+    return _secret_answer(model_json_dump(found, reason))
 
 
 @router.post("/add", status_code=201, dependencies=VAULT_REASON)
@@ -185,6 +243,12 @@ def assign_account(body: AssignAccount, phone: Phone) -> LoginAdded:
 @router.post("/logins/{login_id}", dependencies=VAULT_REASON)
 def edit_login(body: LoginFields, login: Login) -> _Done:
     login.edit(body)
+    return _Done()
+
+
+@router.put("/{device_id}/logins/{login_id}", summary="Put a saved login on a phone")
+def place_login(login_id: int, body: PlaceLogin, phone: Phone) -> _Done:
+    phone.place(login_id, body)
     return _Done()
 
 

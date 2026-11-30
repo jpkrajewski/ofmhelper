@@ -16,6 +16,7 @@ from ofmhelpers.background import recovery, sweeps
 from ofmhelpers.cache import JobQueue, QueueName, get_queue, get_redis
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.devices.models import DeviceFields, LoginFields
+from ofmhelpers.db.drive_folders import store as drive_folders
 from ofmhelpers.db.drive_folders.schema import DriveFile
 from ofmhelpers.db.jobs.store import create_job, fail_job, get_job, history
 from ofmhelpers.db.users import store as users
@@ -1906,7 +1907,7 @@ def test_a_folder_nobody_read_since_the_update_keeps_its_copies(drive, made, pos
             reel.posted = None
 
     trial_state.change(uid, login, unknown)
-    devices.remove_login(devices.list_devices()[0].id, login)
+    drive_folders.forget_account_folder(login)
 
     _a_day_later(login)
 

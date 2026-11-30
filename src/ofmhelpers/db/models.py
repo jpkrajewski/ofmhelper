@@ -637,6 +637,10 @@ class LoginRow(Timestamps, Authored, Base):
     )
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     archived_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_with_phone_number: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+    )
 
     __table_args__ = (
         UniqueConstraint(

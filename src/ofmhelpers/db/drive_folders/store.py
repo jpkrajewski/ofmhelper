@@ -3,7 +3,7 @@
 from functools import lru_cache
 lazy from contextlib import AbstractContextManager
 
-from ofmhelpers.db.devices.store import list_devices
+from ofmhelpers.db.devices.store import list_devices, phoneless_logins
 from ofmhelpers.db.drive_folders.models import DriveTarget
 from ofmhelpers.db.drive_folders.repository import DriveFolderRepository
 from ofmhelpers.db.drive_folders.schema import (
@@ -34,13 +34,40 @@ def targets(owner: int | None = None) -> list[DriveTarget]:
                 found[login.id] = DriveTarget(
                     login_id=login.id,
                     handle=login.username,
+                    user_id=device.user_id,
                     device=device,
                     followers=login.tracked_followers,
+                    tracked_account_id=login.tracked_account_id,
                 )
+    return _by_followers(list(found.values()))
+
+
+def _by_followers(targets: list[DriveTarget]) -> list[DriveTarget]:
     return sorted(
-        found.values(),
-        key=lambda t: (t.followers is None, -(t.followers or 0)),
+        targets,
+        key=lambda target: (target.followers is None, -(target.followers or 0)),
     )
+
+
+def phoneless_targets(owner: int) -> list[DriveTarget]:
+    found: list[DriveTarget] = []
+    for login in phoneless_logins(owner):
+        if login.service != _SERVICE:
+            continue
+        target = DriveTarget(
+            login_id=login.id,
+            handle=login.username,
+            user_id=owner,
+            device=None,
+            followers=login.tracked_followers,
+            tracked_account_id=login.tracked_account_id,
+        )
+        found.append(target)
+    return _by_followers(found)
+
+
+def board_targets(owner: int) -> list[DriveTarget]:
+    return targets(owner) + phoneless_targets(owner)
 
 
 def _rooted_users() -> list[User]:
@@ -49,7 +76,12 @@ def _rooted_users() -> list[User]:
 
 def account_folders() -> StoredFolders:
     roots = {u.id: u.drive_root_id for u in _rooted_users()}
-    owners = {t.login_id: t.device.user_id for t in targets()}
+    owners: dict[int, int] = {}
+    for on_phone in targets():
+        owners[on_phone.login_id] = on_phone.user_id
+    for rooted in roots:
+        for target in phoneless_targets(rooted):
+            owners[target.login_id] = rooted
     rows = _repository().account_folders(sorted(set(roots.values())))
     found: dict[int, StoredFolder] = {}
     for row in rows:

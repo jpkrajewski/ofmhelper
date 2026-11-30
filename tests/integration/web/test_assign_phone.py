@@ -100,7 +100,10 @@ def test_a_phone_that_has_an_account_refuses_until_replace(client, drive):
 
     assert replaced.status_code == 201, replaced.text
     assert _on(phone) == ["yuki_kanasiva"]
-    assert _tracked() == {"yuki_kanasiva"}
+    assert _tracked() == {"sheep_love33", "yuki_kanasiva"}
+    page = client.get("/phones").text
+    assert "Accounts without phones (1)" in page
+    assert "sheep_love33" in page
     assert len(drive.named("yuki_kanasiva - Anna", ROOT)) == 1
 
 
@@ -113,7 +116,7 @@ def test_a_replace_queues_the_drive_sync_once_after_the_old_account_left(
     assert _assign(client, phone, old).status_code == 201
     new = _account(client, "yuki_kanasiva")
     steps: list[str] = []
-    real_leaving = phones_service.logins_leaving
+    real_leaving = phones_service.store.remove_login
     real_folder = phones_service.Phone._make_drive_folder
 
     def leaving(*args, **kwargs):
@@ -124,7 +127,7 @@ def test_a_replace_queues_the_drive_sync_once_after_the_old_account_left(
         steps.append("drive sync queued")
         return real_folder(*args, **kwargs)
 
-    monkeypatch.setattr(phones_service, "logins_leaving", leaving)
+    monkeypatch.setattr(phones_service.store, "remove_login", leaving)
     monkeypatch.setattr(phones_service.Phone, "_make_drive_folder", folder)
 
     assert _assign(client, phone, new, replace=True).status_code == 201
@@ -168,13 +171,13 @@ def test_a_replace_that_fails_half_way_loses_nothing_and_finishes_when_sent_agai
     assert _assign(client, phone, old).status_code == 201
     new = _account(client, "yuki_kanasiva")
 
-    def drive_down(*_args, **_kwargs):
-        msg = "Drive is down"
+    def database_down(*_args, **_kwargs):
+        msg = "Database is down"
         raise RuntimeError(msg)
 
     with monkeypatch.context() as broken:
-        broken.setattr("ofmhelpers.features.phones.service.logins_leaving", drive_down)
-        with pytest.raises(RuntimeError, match="Drive is down"):
+        broken.setattr(phones_service.store, "remove_login", database_down)
+        with pytest.raises(RuntimeError, match="Database is down"):
             _assign(client, phone, new, replace=True)
 
     assert sorted(_on(phone)) == ["sheep_love33", "yuki_kanasiva"]
@@ -184,7 +187,7 @@ def test_a_replace_that_fails_half_way_loses_nothing_and_finishes_when_sent_agai
 
     assert again.status_code == 201, again.text
     assert _on(phone) == ["yuki_kanasiva"]
-    assert _tracked() == {"yuki_kanasiva"}
+    assert _tracked() == {"sheep_love33", "yuki_kanasiva"}
 
 
 def test_an_unknown_account_or_phone_is_not_found_and_the_page_stays_normal(client):
@@ -196,6 +199,66 @@ def test_an_unknown_account_or_phone_is_not_found_and_the_page_stays_normal(clie
     assert _on(phone) == []
     assert 'id="ph-pick"' not in client.get("/phones?assign=999999").text
     assert 'id="ph-pick"' not in client.get("/phones").text
+
+
+def _phoneless(client: TestClient, phone: int, handle: str) -> int:
+    account = _account(client, handle)
+    assert _assign(client, phone, account).status_code == 201
+    device = devices.get_device(phone)
+    assert device is not None
+    login = device.accounts_of("instagram")[handle].id
+    assert client.post(f"/phones/{phone}/logins/{login}/delete").status_code == 200
+    return login
+
+
+def test_a_ghost_account_asks_before_replacing_and_gets_its_folder_once(
+    client,
+    drive,
+    monkeypatch,
+):
+    phone, other = _phone("Phone 07"), _phone("Phone 08")
+    login = _phoneless(client, other, "yuki_kanasiva")
+    assert _assign(client, phone, _account(client, "sheep_love33")).status_code == 201
+    synced: list[int] = []
+    real_folder = phones_service.Phone._make_drive_folder
+
+    def folder(self, login_id, service):
+        synced.append(login_id)
+        return real_folder(self, login_id, service)
+
+    monkeypatch.setattr(phones_service.Phone, "_make_drive_folder", folder)
+
+    refused = client.put(f"/phones/{phone}/logins/{login}", json={})
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "Phone 07 already has @sheep_love33"
+    assert _on(phone) == ["sheep_love33"]
+
+    placed = client.put(f"/phones/{phone}/logins/{login}", json={"replace": True})
+    again = client.put(f"/phones/{phone}/logins/{login}", json={"replace": True})
+
+    assert (placed.status_code, again.status_code) == (200, 200)
+    assert _on(phone) == ["yuki_kanasiva"]
+    assert synced == [login]
+    assert [x.username for x in devices.phoneless_logins(users.agency_id())] == [
+        "sheep_love33",
+    ]
+    assert len(drive.named("yuki_kanasiva - Anna", ROOT)) == 1
+
+
+def test_removing_a_ghost_account_on_accounts_archives_it_and_keeps_its_folder(
+    client,
+    drive,
+):
+    phone = _phone("Phone 07")
+    login = _phoneless(client, phone, "yuki_kanasiva")
+    (folder,) = drive.named("yuki_kanasiva - Anna", ROOT)
+    account = next(a.id for a in list_accounts() if a.handle == "yuki_kanasiva")
+
+    assert client.post("/accounts/delete", json={"ids": [account]}).status_code == 200
+
+    assert devices.phoneless_logins(users.agency_id()) == []
+    assert [a.id for a in devices.archived_logins()] == [login]
+    assert not drive.item(folder).trashed
 
 
 def test_a_retired_phone_takes_no_account(client):

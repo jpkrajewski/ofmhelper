@@ -239,7 +239,7 @@ def test_every_audited_table_has_both_stamps():
             assert issubclass(cls, Authored), cls.__name__
 
 
-def test_a_phone_revision_from_before_the_stamps_restores(owner):
+def test_a_phone_revision_from_before_the_stamps_is_shown(owner):
     phone = _phone(owner)
     added = devices.add_login(
         phone,
@@ -273,10 +273,10 @@ def test_a_phone_revision_from_before_the_stamps_restores(owner):
     devices.delete_device(phone, owner)
     assert devices.list_devices(owner) == []
 
-    done = phone_revisions.restore(revision, owner)
+    found = phone_revisions.phones(revision, owner)
 
-    assert done is not None
-    (back,) = devices.list_devices(owner)
+    assert found is not None
+    (back,) = found.devices
     assert back.id == phone
     assert back.added_at == 1700000000.5
     assert [x.username for x in back.logins] == ["ann.ig"]

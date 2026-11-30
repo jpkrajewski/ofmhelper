@@ -126,6 +126,8 @@ def test_only_the_phone_routes_that_use_a_secret_answer_the_vault_reason():
     assert with_reason == {
         "export",
         "secret",
+        "revision_export",
+        "revision_secret",
         "add",
         "edit",
         "add_login",

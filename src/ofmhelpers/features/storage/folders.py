@@ -92,21 +92,12 @@ def _deleted_by_hand(target: DriveTarget) -> None:
         target.handle,
     )
     store.forget_account_folder(target.login_id)
-    owner, login_id = target.device.user_id, target.login_id
-    tracked = sorted(
-        {
-            login.tracked_account_id
-            for phone in devices.list_devices(owner)
-            for login in phone.logins
-            if login.id == login_id and login.tracked_account_id
-        },
-    )
-    devices.archive_logins([login_id], owner)
-    if tracked:
-        untrack(tracked, owner)
+    devices.archive_logins([target.login_id], target.user_id)
+    if target.tracked_account_id:
+        untrack([target.tracked_account_id], target.user_id)
     logger.info(
         "drive folder of login %s deleted by hand: removed everywhere",
-        login_id,
+        target.login_id,
     )
 
 
@@ -322,8 +313,15 @@ class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True
         result: DriveBoard,
         folders: StoredFolders,
         viewer: int | None,
+        *,
+        phoneless: bool,
     ) -> None:
         result.va_folders = self.va_folders.of_owner() if viewer is not None else []
+        targets = (
+            store.board_targets(self.owner_id)
+            if phoneless
+            else store.targets(self.owner_id)
+        )
         result.cards = [
             DriveCard(
                 target=t,
@@ -332,20 +330,22 @@ class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True
                 else None,
                 posted_folder_id=f.posted_folder_id if f else None,
             )
-            for t in store.targets(self.owner_id)
+            for t in targets
         ]
 
     def saved_board(
         self,
         viewer: int | None = None,
         at: dt.datetime | None = None,
+        *,
+        phoneless: bool = False,
     ) -> DriveBoard:
         at = at or now()
         result = self._board_head(at, viewer)
         if not enabled():
             return result
         folders = store.account_folders()
-        self._board_cards(result, folders, viewer)
+        self._board_cards(result, folders, viewer, phoneless=phoneless)
         _saved_board(result, folders)
         _count_uploaded(result, at)
         return result
@@ -847,13 +847,15 @@ class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True
         self,
         viewer: int | None = None,
         at: dt.datetime | None = None,
+        *,
+        phoneless: bool = False,
     ) -> DriveBoard:
         at = at or now()
         result = self._board_head(at, viewer)
         if not enabled():
             return result
         folders = store.account_folders()
-        self._board_cards(result, folders, viewer)
+        self._board_cards(result, folders, viewer, phoneless=phoneless)
         known = {f.folder_id for f in folders.folders}
         known |= {f.folder_id for f in result.va_folders}
         self._list_owner(
@@ -868,7 +870,11 @@ class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True
 
     def thumbnail(self, login_id: int, file_id: str) -> DriveThumb | None:
         target = next(
-            (t for t in store.targets(self.owner_id) if t.login_id == login_id),
+            (
+                target
+                for target in store.board_targets(self.owner_id)
+                if target.login_id == login_id
+            ),
             None,
         )
         folder = store.account_folders().get(login_id) if target else None

@@ -14,11 +14,6 @@ class PhoneRevision(BaseModel):
     accounts: int
 
 
-class Restored(BaseModel):
-    revision_id: int
-    logins_back: list[int] = []
-
-
 class PhoneState(BaseModel):
     user_id: int
     taken_at: datetime

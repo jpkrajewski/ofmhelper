@@ -1,17 +1,16 @@
 # Copyright (C) 2026 jpkrajewski
 
-import logging
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.devices import store as device_store
 from ofmhelpers.db.phone_revisions import store
-from ofmhelpers.features.accounts.tracker import track_login
-from ofmhelpers.features.refusals import NotFoundError
-lazy from ofmhelpers.db.phone_revisions.schema import PhoneRevision, Restored
-
-logger = logging.getLogger(__name__)
+from ofmhelpers.features.phones.service import Workbook, reading_secrets, workbook_of
+from ofmhelpers.features.refusals import found_or_refused
+lazy from ofmhelpers.db.devices.models import LoginSecrets
+lazy from ofmhelpers.db.phone_revisions.models import RevisionPhones
+lazy from ofmhelpers.db.phone_revisions.schema import PhoneRevision
 
 
 class Revisions(BaseModel, frozen=True):
@@ -20,29 +19,31 @@ class Revisions(BaseModel, frozen=True):
     def listed(self) -> list[PhoneRevision]:
         return store.page(self.scope, settings.vault.history_limit)
 
-    def restore(self, revision_id: int) -> Restored:
-        done = store.restore(revision_id, self.scope)
-        if done is None:
-            msg = "No such revision"
-            raise NotFoundError(msg)
-        logger.info(
-            "phones of user %s restored to revision %s (%d logins back)",
-            self.scope,
-            revision_id,
-            len(done.logins_back),
-        )
-        self._track(set(done.logins_back))
-        return done
 
-    def _track(self, back: set[int]) -> None:
-        if not back:
-            return
-        for device in device_store.list_devices(self.scope):
-            for login in device.logins:
-                if login.id in back:
-                    track_login(
-                        login.service,
-                        login.username,
-                        user_id=self.scope,
-                        revive=True,
-                    )
+class Revision(BaseModel, frozen=True):
+    scope: int
+    revision_id: int
+
+    def view(self, zone_name: str) -> RevisionPhones:
+        found = found_or_refused(
+            store.phones(self.revision_id, self.scope),
+            "No such revision",
+        )
+        found.taken_at = found.taken_at.astimezone(ZoneInfo(zone_name))
+        return found
+
+    @reading_secrets()
+    def secret(self, login_id: int) -> LoginSecrets:
+        return found_or_refused(
+            store.secrets(self.revision_id, login_id, self.scope),
+            "No such login in this revision",
+        )
+
+    @reading_secrets()
+    def export(self, zone_name: str) -> Workbook:
+        found = found_or_refused(
+            store.phones_with_secrets(self.revision_id, self.scope),
+            "No such revision",
+        )
+        taken_at = found.taken_at.astimezone(ZoneInfo(zone_name))
+        return workbook_of(found.devices, f"phones-{taken_at:%Y-%m-%d-%H%M}.xlsx")

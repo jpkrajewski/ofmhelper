@@ -17,15 +17,19 @@ from ofmhelpers.db.devices.catalog import (
 from ofmhelpers.db.devices.catalog.schema import Catalog, LoginService
 from ofmhelpers.db.devices.models import (
     Device,
+    DeviceLogin,
     LoginFields,
     LoginSecrets,
     PhoneQuery,
 )
-from ofmhelpers.db.devices.schema import ArchivedLogin, AssignAccount, PhoneSort
+from ofmhelpers.db.devices.schema import (
+    ArchivedLogin,
+    AssignAccount,
+    PhoneSort,
+    PlaceLogin,
+)
 from ofmhelpers.db.encrypted import VaultError
-from ofmhelpers.db.tracked_accounts.schema import TrackedAccount
 from ofmhelpers.db.tracked_accounts.store import get_account
-from ofmhelpers.features.accounts.removal import logins_leaving
 from ofmhelpers.features.accounts.tracker import track_login
 from ofmhelpers.features.phones import workbook
 from ofmhelpers.features.phones.catalog.render import render as draw
@@ -43,7 +47,7 @@ class SecretsUnreadableError(RuntimeError): ...
 
 
 @contextmanager
-def _vault() -> Iterator[None]:
+def reading_secrets() -> Iterator[None]:
     try:
         yield
     except VaultError as exc:
@@ -51,8 +55,15 @@ def _vault() -> Iterator[None]:
 
 
 class Assigning(BaseModel):
-    account: TrackedAccount
+    handle: str
     service: str
+    account_id: int | None = None
+    login_id: int | None = None
+
+    @property
+    def one_per_phone(self) -> bool:
+        found = services().get(self.service)
+        return found is not None and bool(found.tracked_platform)
 
 
 class PageView(BaseModel):
@@ -61,6 +72,7 @@ class PageView(BaseModel):
     assigning: Assigning | None
     devices: list[Device]
     retired: list[Device]
+    phoneless: list[DeviceLogin]
     archived: list[ArchivedLogin]
     total: int
     logins: int
@@ -88,16 +100,29 @@ def _assigning(account_id: int | None, scope: int) -> Assigning | None:
     service = tracked_services().get(account.platform) if account else None
     if account is None or service is None:
         return None
-    return Assigning(account=account, service=service.key)
+    return Assigning(handle=account.handle, service=service.key, account_id=account.id)
+
+
+def _placing(login_id: int | None, phoneless: list[DeviceLogin]) -> Assigning | None:
+    for login in phoneless:
+        if login.id == login_id:
+            return Assigning(
+                handle=login.username,
+                service=login.service,
+                login_id=login.id,
+            )
+    return None
 
 
 def page_view(query: PhoneQuery, scope: int) -> PageView:
     devices = store.list_devices(scope)
     active = [d for d in devices if not d.retired]
+    phoneless = store.phoneless_logins(scope)
     return PageView(
-        assigning=_assigning(query.assign, scope),
+        assigning=_assigning(query.assign, scope) or _placing(query.place, phoneless),
         devices=query.ordered([d for d in active if query.matches(d)]),
         retired=query.ordered([d for d in devices if d.retired]),
+        phoneless=phoneless,
         archived=store.archived_logins(scope),
         total=len(active),
         logins=sum(len(d.logins) for d in active),
@@ -116,19 +141,23 @@ def drawing(model: str, color: str) -> str:
     return draw(phone, finish)
 
 
-@_vault()
-def export(scope: int) -> Workbook:
-    active = [d for d in store.export_devices(scope) if not d.retired]
-    today = dt.datetime.now(tz=dt.UTC).date()
+def workbook_of(devices: list[Device], name: str) -> Workbook:
+    active = [d for d in devices if not d.retired]
     return Workbook(
         content=workbook.build(active),
-        name=f"phones-{today.isoformat()}.xlsx",
-        phones=len(active),
+        name=name,
+        phones=sum(1 for device in active if device.id),
         logins=sum(len(d.logins) for d in active),
     )
 
 
-@_vault()
+@reading_secrets()
+def export(scope: int) -> Workbook:
+    today = dt.datetime.now(tz=dt.UTC).date()
+    return workbook_of(store.export_devices(scope), f"phones-{today.isoformat()}.xlsx")
+
+
+@reading_secrets()
 def add(body: DeviceFields, owner_id: int) -> int:
     with duplicate_refused():
         return store.add_device(body, owner_id)
@@ -159,7 +188,7 @@ class Phone(BaseModel, frozen=True):
             return
         self.folders.queue_sync()
 
-    @_vault()
+    @reading_secrets()
     def edit(self, body: DeviceFields) -> None:
         with duplicate_refused():
             found = store.update_device(self.device_id, body, self.scope)
@@ -172,7 +201,6 @@ class Phone(BaseModel, frozen=True):
         _require(store.restore_device(self.device_id, self.scope), "Phone")
 
     def delete(self) -> None:
-        logins_leaving(self.scope, self.folders, self.device_id)
         _require(store.delete_device(self.device_id, self.scope), "Phone")
 
     def add_login(self, body: LoginFields) -> LoginAdded:
@@ -180,7 +208,7 @@ class Phone(BaseModel, frozen=True):
         self._make_drive_folder(added.id, body.service)
         return added
 
-    @_vault()
+    @reading_secrets()
     def _saved(self, body: LoginFields) -> LoginAdded:
         with duplicate_refused():
             added = store.add_login(self.device_id, body, self.scope)
@@ -199,30 +227,61 @@ class Phone(BaseModel, frozen=True):
         if phone.retired:
             msg = f"{phone.label} is retired: restore it first"
             raise ConflictError(msg)
-        new = LoginFields(service=found.service, username=found.account.handle)
-        on_phone = phone.accounts_of(found.service)
-        already = on_phone.get(new.username)
-        others = [name for name in on_phone if name != new.username]
-        if others and not body.replace:
-            names = ", ".join(f"@{name}" for name in others)
-            msg = f"{phone.label} already has {names}"
-            raise ConflictError(msg)
+        new = LoginFields(service=found.service, username=found.handle)
+        already = phone.accounts_of(found.service).get(new.username)
+        leaving = _making_room(phone, found, replace=body.replace)
         added = LoginAdded(id=already.id, linked=True) if already else self._saved(new)
-        for name in others:
-            self.remove_login(on_phone[name].id)
+        for login_id in leaving:
+            store.remove_login(self.device_id, login_id, self.scope)
         self._make_drive_folder(added.id, found.service)
         return added
 
     def remove_login(self, login_id: int) -> None:
-        logins_leaving(self.scope, self.folders, self.device_id, login_id)
         _require(store.remove_login(self.device_id, login_id, self.scope), "Login")
+
+    def place(self, login_id: int, body: PlaceLogin) -> None:
+        phone = store.get_device(self.device_id, self.scope)
+        if phone is not None and _placing(login_id, phone.logins) is not None:
+            return
+        found = _placing(login_id, store.phoneless_logins(self.scope))
+        if found is None or phone is None:
+            msg = "Account or phone not found"
+            raise NotFoundError(msg)
+        if phone.retired:
+            msg = f"{phone.label} is retired: restore it first"
+            raise ConflictError(msg)
+        leaving = _making_room(phone, found, replace=body.replace)
+        linked = store.link_login(self.device_id, login_id, self.scope)
+        if linked is None:
+            msg = "Account or phone not found"
+            raise NotFoundError(msg)
+        for old in leaving:
+            store.remove_login(self.device_id, old, self.scope)
+        if linked.inserted:
+            self._make_drive_folder(login_id, linked.service)
+
+
+def _making_room(phone: Device, new: Assigning, *, replace: bool) -> list[int]:
+    if not new.one_per_phone:
+        return []
+    on_phone = phone.accounts_of(new.service)
+    leaving: list[int] = []
+    names: list[str] = []
+    for name, login in on_phone.items():
+        if name != new.handle:
+            leaving.append(login.id)
+            names.append(f"@{name}")
+    if leaving and not replace:
+        msg = f"{phone.label} already has {', '.join(names)}"
+        raise ConflictError(msg)
+    return leaving
 
 
 class SavedLogin(BaseModel, frozen=True):
     scope: int
     login_id: int
 
-    @_vault()
+    @reading_secrets()
     def secret(self) -> LoginSecrets:
         found = store.secrets(self.login_id, self.scope)
         if found is None:
@@ -230,7 +289,7 @@ class SavedLogin(BaseModel, frozen=True):
             raise NotFoundError(msg)
         return found
 
-    @_vault()
+    @reading_secrets()
     def edit(self, body: LoginFields) -> None:
         with duplicate_refused():
             found = store.update_login(self.login_id, body, self.scope)

@@ -58,7 +58,7 @@ class StorageServicePage(BaseModel, frozen=True):
         sources: list[Source],
     ) -> PageView:
         return PageView(
-            board=self.folders.saved_board(viewer=viewer),
+            board=self.folders.saved_board(viewer=viewer, phoneless=True),
             pick=_upload_pick(readers, upload, sources) if upload else None,
         )
 

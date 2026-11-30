@@ -1,14 +1,21 @@
 # Copyright (C) 2026 jpkrajewski
 
-from sqlalchemy import bindparam, text
+from pydantic import TypeAdapter
+from sqlalchemy import TextClause, bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
+lazy from sqlalchemy.sql.selectable import TextualSelect
 
-from ofmhelpers.db.cached_repository import CachedRepository, invalidates_cache
-from ofmhelpers.db.models import Base
-from ofmhelpers.db.phone_revisions.schema import PhoneRevision, PhoneState, Restored
+from ofmhelpers.db.cached_repository import CachedRepository
+from ofmhelpers.db.devices.models import (
+    Device,
+    DeviceLogin,
+    LoginSecrets,
+    attach_logins,
+)
+from ofmhelpers.db.encrypted import EncryptedText
+from ofmhelpers.db.phone_revisions.models import RevisionPhones
+from ofmhelpers.db.phone_revisions.schema import PhoneRevision, PhoneState
 from ofmhelpers.db.session import session_scope
-
-_SNAPSHOT = "(SELECT snapshot FROM phone_revisions WHERE id = :revision)"
 
 _LIST = text(
     """
@@ -22,52 +29,79 @@ _LIST = text(
     """,
 )
 
-_OWNS = text("SELECT 1 FROM phone_revisions WHERE id = :revision AND user_id = :owner")
-
-_BACK = text(
+_OWN_SNAPSHOT = text(
     """
-    SELECT x.id
-    FROM jsonb_to_recordset(
-        (SELECT snapshot FROM phone_revisions WHERE id = :revision)->'logins'
-    ) AS x(id integer)
-    WHERE NOT EXISTS (SELECT 1 FROM logins l WHERE l.id = x.id)
-    ORDER BY x.id
+    SELECT created_at, phone_snapshot_current(snapshot) AS snapshot
+    FROM phone_revisions
+    WHERE id = :revision AND user_id = :owner
     """,
 )
 
-_DROP_ADDED = (
+_SNAPSHOT_DEVICES = text(
+    """
+    SELECT r.id, r.user_id, r.label, r.model_id, r.color_id,
+           coalesce(r.custom_model, '') AS custom_model,
+           coalesce(r.owner, '') AS owner,
+           coalesce(r.phone_number, '') AS phone_number,
+           coalesce(r.notes, '') AS notes,
+           r.retired_at,
+           coalesce(extract(epoch FROM r.created_at), 0)::float AS added_at,
+           coalesce(extract(epoch FROM r.updated_at), 0)::float AS updated_at
+    FROM jsonb_populate_recordset(NULL::devices, :snapshot -> 'devices') r
+    ORDER BY r.label, r.id
+    """,
+).bindparams(bindparam("snapshot", type_=JSONB))
+
+_SNAPSHOT_LOGINS = text(
+    """
+    SELECT r.id, r.service, coalesce(r.provider, '') AS provider, r.username,
+           coalesce(r.notes, '') AS notes,
+           coalesce(extract(epoch FROM r.updated_at), 0)::float AS updated_at,
+           coalesce(r.password, '') <> '' AS has_password,
+           coalesce(r.backup_codes, '') <> '' AS has_codes
+    FROM jsonb_populate_recordset(NULL::logins, :snapshot -> 'logins') r
+    WHERE r.archived_at IS NULL
+    """,
+).bindparams(bindparam("snapshot", type_=JSONB))
+
+_SNAPSHOT_LOGINS_WITH_SECRETS = (
     text(
         """
-        DELETE FROM device_logins dl USING devices d
-        WHERE d.id = dl.device_id AND d.user_id = :owner AND NOT EXISTS (
-            SELECT 1 FROM jsonb_to_recordset(
-                (SELECT snapshot FROM phone_revisions WHERE id = :revision)
-                    ->'device_logins'
-            ) AS x(device_id integer, login_id integer)
-            WHERE x.device_id = dl.device_id AND x.login_id = dl.login_id)
+        SELECT r.id, r.service, coalesce(r.provider, '') AS provider, r.username,
+               coalesce(r.notes, '') AS notes,
+               coalesce(extract(epoch FROM r.updated_at), 0)::float AS updated_at,
+               coalesce(r.password, '') <> '' AS has_password,
+               coalesce(r.backup_codes, '') <> '' AS has_codes,
+               coalesce(r.password, '') AS password,
+               coalesce(r.backup_codes, '') AS backup_codes
+        FROM jsonb_populate_recordset(NULL::logins, :snapshot -> 'logins') r
+        WHERE r.archived_at IS NULL
         """,
-    ),
-    text(
-        """
-        DELETE FROM devices d WHERE d.user_id = :owner AND NOT EXISTS (
-            SELECT 1 FROM jsonb_to_recordset(
-                (SELECT snapshot FROM phone_revisions WHERE id = :revision)->'devices'
-            ) AS x(id integer)
-            WHERE x.id = d.id)
-        """,
-    ),
-    text(
-        """
-        DELETE FROM logins l WHERE l.user_id = :owner AND NOT EXISTS (
-            SELECT 1 FROM jsonb_to_recordset(
-                (SELECT snapshot FROM phone_revisions WHERE id = :revision)->'logins'
-            ) AS x(id integer)
-            WHERE x.id = l.id)
-        """,
-    ),
-    text("UPDATE devices SET label = '~' || id WHERE user_id = :owner"),
-    text("UPDATE logins SET username = '~' || id WHERE user_id = :owner"),
+    )
+    .bindparams(bindparam("snapshot", type_=JSONB))
+    .columns(password=EncryptedText(), backup_codes=EncryptedText())
 )
+
+_SNAPSHOT_SECRET = (
+    text(
+        """
+        SELECT coalesce(r.password, '') AS password,
+               coalesce(r.backup_codes, '') AS backup_codes
+        FROM jsonb_populate_recordset(NULL::logins, :snapshot -> 'logins') r
+        WHERE r.id = :login AND r.archived_at IS NULL
+        """,
+    )
+    .bindparams(bindparam("snapshot", type_=JSONB))
+    .columns(password=EncryptedText(), backup_codes=EncryptedText())
+)
+
+_SNAPSHOT_LINKS = text(
+    """
+    SELECT r.device_id, r.login_id
+    FROM jsonb_populate_recordset(NULL::device_logins, :snapshot -> 'device_logins') r
+    ORDER BY r.created_at, r.login_id
+    """,
+).bindparams(bindparam("snapshot", type_=JSONB))
 
 _HISTORY = text(
     """
@@ -91,34 +125,6 @@ _LOAD = text(
 ).bindparams(bindparam("snapshot", type_=JSONB))
 
 
-def _put_back(name: str, owned: str) -> str:
-    table = Base.metadata.tables[name]
-    columns = [c.name for c in table.columns]
-    keys = [c.name for c in table.primary_key.columns]
-    changed = ", ".join(f"{c} = EXCLUDED.{c}" for c in columns if c not in keys)
-    return f"""
-        INSERT INTO {name} ({", ".join(columns)})
-        SELECT {", ".join(f"r.{c}" for c in columns)}
-        FROM jsonb_populate_recordset(
-            NULL::{name}, phone_snapshot_current({_SNAPSHOT})->'{name}'
-        ) r
-        WHERE {owned}
-        ON CONFLICT ({", ".join(keys)}) DO UPDATE SET {changed}
-        """  # noqa: S608
-
-
-_OWNED_LINK = (
-    "EXISTS (SELECT 1 FROM devices d WHERE d.id = r.device_id AND d.user_id = :owner)"
-)
-
-
-_PUT_BACK = (
-    ("logins", "r.user_id = :owner"),
-    ("devices", "r.user_id = :owner"),
-    ("device_logins", _OWNED_LINK),
-)
-
-
 class PhoneRevisionRepository(CachedRepository):
     cache_namespace = "device"
 
@@ -127,18 +133,65 @@ class PhoneRevisionRepository(CachedRepository):
             rows = s.execute(_LIST, {"owner": owner, "limit": limit}).mappings()
             return [PhoneRevision.model_validate(dict(r)) for r in rows]
 
-    @invalidates_cache
-    def restore(self, revision_id: int, owner: int) -> Restored | None:
-        asked = {"revision": revision_id, "owner": owner}
+    def phones(self, revision_id: int, owner: int) -> RevisionPhones | None:
+        return self._phones(revision_id, owner, _SNAPSHOT_LOGINS)
+
+    def phones_with_secrets(
+        self,
+        revision_id: int,
+        owner: int,
+    ) -> RevisionPhones | None:
+        return self._phones(revision_id, owner, _SNAPSHOT_LOGINS_WITH_SECRETS)
+
+    def secrets(
+        self,
+        revision_id: int,
+        login_id: int,
+        owner: int,
+    ) -> LoginSecrets | None:
         with session_scope() as s:
-            if s.execute(_OWNS, asked).first() is None:
+            own = s.execute(
+                _OWN_SNAPSHOT,
+                {"revision": revision_id, "owner": owner},
+            ).first()
+            if own is None:
                 return None
-            back = [row.id for row in s.execute(_BACK, {"revision": revision_id})]
-            for statement in _DROP_ADDED:
-                s.execute(statement, asked)
-            for name, owned in _PUT_BACK:
-                s.execute(text(_put_back(name, owned)), asked)
-            return Restored(revision_id=revision_id, logins_back=back)
+            row = s.execute(
+                _SNAPSHOT_SECRET,
+                {"snapshot": own.snapshot, "login": login_id},
+            ).first()
+            if row is None:
+                return None
+            return LoginSecrets.model_validate(row, from_attributes=True)
+
+    def _phones(
+        self,
+        revision_id: int,
+        owner: int,
+        logins_query: TextClause | TextualSelect,
+    ) -> RevisionPhones | None:
+        with session_scope() as s:
+            own = s.execute(
+                _OWN_SNAPSHOT,
+                {"revision": revision_id, "owner": owner},
+            ).first()
+            if own is None:
+                return None
+            snapshot = {"snapshot": own.snapshot}
+            devices = TypeAdapter(list[Device]).validate_python(
+                s.execute(_SNAPSHOT_DEVICES, snapshot).all(),
+                from_attributes=True,
+            )
+            logins: dict[int, DeviceLogin] = {}
+            for row in s.execute(logins_query, snapshot):
+                logins[row.id] = DeviceLogin.model_validate(row, from_attributes=True)
+            links: list[tuple[int, int]] = list(
+                s.execute(_SNAPSHOT_LINKS, snapshot).tuples(),
+            )
+            return RevisionPhones(
+                taken_at=own.created_at,
+                devices=attach_logins(devices, logins, links),
+            )
 
     def history(self) -> list[PhoneState]:
         with session_scope() as s:

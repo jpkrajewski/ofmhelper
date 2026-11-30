@@ -19,15 +19,24 @@
     {% for c in cards %}
     {% set t = c.target %}
     <article class="ph-card dr-card" data-search="{{ c.search_text }}" data-login="{{ t.login_id }}"
-             data-folder="{{ t.folder_name }}" {% if not c.waiting %}data-empty{% endif %}>
+             data-folder="{{ t.folder_name }}" {% if not c.waiting %}data-empty{% endif %} {% if not t.device %}data-no-phone{% endif %}>
+        {% if t.device %}
         <a class="ph-media" href="/phones#phone-{{ t.device.id }}">
             <img src="{{ t.device.drawing_url }}" alt="{{ t.device.specs }}" loading="lazy">
         </a>
+        {% else %}
+        <a class="ph-media dr-no-phone" href="/phones#phone-none">{{ ic.icon("ghost", 96) }}</a>
+        {% endif %}
         <div class="ph-body dr-body">
         <div class="ph-title-row">
             <div class="ph-title">
+                {% if t.device %}
                 <h2>{{ t.device.label }}</h2>
                 <p class="ph-specs">{{ t.device.specs }}{% if t.device.owner %} · {{ t.device.owner }}{% endif %}</p>
+                {% else %}
+                <h2>No phone</h2>
+                <p class="ph-specs">Accounts without phones</p>
+                {% endif %}
             </div>
             {% if c.account_url %}
             {{ ui.icon_button("folder", "Open the folder of " ~ t.handle, href=c.account_url, attrs={"target": "_blank", "rel": "noopener"}) }}

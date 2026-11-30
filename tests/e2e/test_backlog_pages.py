@@ -9,7 +9,7 @@ from playwright.sync_api import expect
 from ofmhelpers.integrations.ai_providers.kie.fake import RESULT_HOST
 lazy from ofmhelpers.db.clone_examples import store as clone_examples
 lazy from ofmhelpers.db.devices import store as devices
-lazy from ofmhelpers.db.devices.models import DeviceFields
+lazy from ofmhelpers.db.devices.models import DeviceFields, LoginFields
 lazy from ofmhelpers.db.jobs.schema import JobPreview
 lazy from ofmhelpers.db.jobs.store import create_job, set_job_preview
 lazy from ofmhelpers.features.jobs.runner import run_job
@@ -99,7 +99,41 @@ def test_the_sop_shows_the_fixed_examples_and_a_prompt_is_used(
     assert [e for e in admin.js_errors + va.js_errors if missing not in e] == []
 
 
-def test_history_brings_a_deleted_phone_back(va: Session):
+def test_remove_moves_a_login_to_accounts_without_phones_and_assign_puts_it_back(
+    va: Session,
+):
+    first = devices.add_device(DeviceFields(label="e2e one"), USER_ID)
+    second = devices.add_device(DeviceFields(label="e2e two"), USER_ID)
+    devices.add_login(
+        first,
+        LoginFields(service="gmail", username="e2e@b.c", password="pw"),
+        USER_ID,
+    )
+
+    va.goto("/phones")
+    va.page.locator(f"#phone-{first} .ph-login-remove").click()
+    dialog = va.page.locator("#ph-remove-confirm")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text("moves to Accounts without phones")
+    with va.page.expect_navigation():
+        va.page.click("#ph-remove-submit")
+
+    ghost = va.page.locator("#phone-none")
+    expect(ghost).to_contain_text("e2e@b.c")
+    expect(va.page.locator(f"#phone-{first} .ph-login")).to_have_count(0)
+    with va.page.expect_navigation():
+        ghost.locator(".ph-login-place").click()
+    va.page.locator(f"#phone-{second}").click(position={"x": 10, "y": 10})
+    expect(va.page.locator("#ph-pick-confirm")).to_contain_text("Connect e2e@b.c")
+    with va.page.expect_navigation():
+        va.page.click("#ph-pick-submit")
+
+    expect(va.page.locator(f"#phone-{second}")).to_contain_text("e2e@b.c")
+    expect(va.page.locator("#phone-none")).to_have_count(0)
+    assert va.js_errors == []
+
+
+def test_history_shows_a_deleted_phone_and_goes_back_to_current(va: Session):
 
     phone = devices.add_device(DeviceFields(label="e2e kept"), USER_ID)
     devices.delete_device(phone, USER_ID)
@@ -110,10 +144,17 @@ def test_history_brings_a_deleted_phone_back(va: Session):
     lines = va.page.locator("#ph-revisions .ph-revision")
     expect(lines).to_have_count(2)
     expect(lines.first).to_contain_text("Now")
-    lines.nth(1).locator(".ph-revision-restore").click()
-    expect(va.page.locator("#ph-restore-question")).to_contain_text("Go back to")
     with va.page.expect_navigation():
-        va.page.click('#ph-restore-confirm button[value="confirm"]')
+        lines.nth(1).locator(".ph-revision-view").click()
 
     expect(va.page.locator(".ph-card", has_text="e2e kept")).to_have_count(1)
+    expect(
+        va.page.locator(".ph-card .menu, .ph-add-login, .ph-login-edit"),
+    ).to_have_count(
+        0,
+    )
+    with va.page.expect_navigation():
+        va.page.click(".ph-see-current")
+
+    expect(va.page.locator(".ph-card", has_text="e2e kept")).to_have_count(0)
     assert va.js_errors == []

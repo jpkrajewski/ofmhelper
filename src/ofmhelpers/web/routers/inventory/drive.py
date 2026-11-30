@@ -60,7 +60,7 @@ def drive_page(
 
 @router.get("/live")
 def drive_live(request: Request, storage: Storage, user: CurrentUser) -> Response:
-    board = storage.folders.board(viewer=user.id)
+    board = storage.folders.board(viewer=user.id, phoneless=True)
     return render(request, "_drive_board.html", {"board": board})
 
 
