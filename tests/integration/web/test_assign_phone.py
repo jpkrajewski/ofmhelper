@@ -245,6 +245,32 @@ def test_a_ghost_account_asks_before_replacing_and_gets_its_folder_once(
     assert len(drive.named("yuki_kanasiva - Anna", ROOT)) == 1
 
 
+def test_a_ghost_account_placed_half_way_finishes_when_assigned_again(
+    client,
+    drive,
+    monkeypatch,
+):
+    phone, other = _phone("Phone 07"), _phone("Phone 08")
+    login = _phoneless(client, other, "yuki_kanasiva")
+    assert _assign(client, phone, _account(client, "sheep_love33")).status_code == 201
+
+    def database_down(*_args, **_kwargs):
+        msg = "Database is down"
+        raise RuntimeError(msg)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(phones_service.store, "remove_login", database_down)
+        with pytest.raises(RuntimeError, match="Database is down"):
+            client.put(f"/phones/{phone}/logins/{login}", json={"replace": True})
+    assert sorted(_on(phone)) == ["sheep_love33", "yuki_kanasiva"]
+
+    again = client.put(f"/phones/{phone}/logins/{login}", json={"replace": True})
+
+    assert again.status_code == 200, again.text
+    assert _on(phone) == ["yuki_kanasiva"]
+    assert len(drive.named("yuki_kanasiva - Anna", ROOT)) == 1
+
+
 def test_removing_a_ghost_account_on_accounts_archives_it_and_keeps_its_folder(
     client,
     drive,

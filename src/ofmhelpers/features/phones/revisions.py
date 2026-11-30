@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.devices.models import phoneless_rows
 from ofmhelpers.db.phone_revisions import store
 from ofmhelpers.features.phones.service import Workbook, reading_secrets, workbook_of
 from ofmhelpers.features.refusals import found_or_refused
@@ -46,4 +47,5 @@ class Revision(BaseModel, frozen=True):
             "No such revision",
         )
         taken_at = found.taken_at.astimezone(ZoneInfo(zone_name))
-        return workbook_of(found.devices, f"phones-{taken_at:%Y-%m-%d-%H%M}.xlsx")
+        rows = found.devices + phoneless_rows(found.phoneless, self.scope)
+        return workbook_of(rows, f"phones-{taken_at:%Y-%m-%d-%H%M}.xlsx")

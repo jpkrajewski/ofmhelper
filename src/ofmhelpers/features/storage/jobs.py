@@ -4,6 +4,7 @@ import logging
 from collections import defaultdict
 lazy from collections.abc import Callable
 
+from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.drive_folders import store as drive_folders
 from ofmhelpers.db.drive_folders.schema import SyncReport
 from ofmhelpers.db.drive_uploads import store as uploads
@@ -119,11 +120,6 @@ def run_bin(
     return moved
 
 
-def _folder_owner(login_id: int) -> int | None:
-    found = next((t for t in drive_folders.targets() if t.login_id == login_id), None)
-    return found.user_id if found else None
-
-
 def _va_target(va_id: int) -> VaTarget | None:
     va = users.get_user(va_id)
     if va is None or va.owner_id is None:
@@ -150,8 +146,8 @@ def upload_files(upload_ids: list[int]) -> None:
             if (target := _va_target(upload.va_id)) is not None:
                 owner_id, folder = target.owner_id, target.folder
         elif upload.login_id is not None:
-            owner_id = _folder_owner(upload.login_id)
             folder = folders.get(upload.login_id)
+            owner_id = devices.owner_of_login(upload.login_id) if folder else None
         if folder is None or owner_id is None:
             uploads.finish(
                 upload_id,

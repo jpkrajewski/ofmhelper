@@ -126,6 +126,7 @@ def revision(
             "revision_id": revision_id,
             "taken_at": found.taken_at,
             "devices": found.devices,
+            "phoneless": found.phoneless,
             "secrets": viewer.by is None,
         },
     )

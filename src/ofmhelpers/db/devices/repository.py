@@ -26,6 +26,8 @@ from ofmhelpers.db.devices.models import (
     DeviceLogin,
     LoginSecrets,
     attach_logins,
+    phoneless_rows,
+    unlinked,
 )
 from ofmhelpers.db.devices.schema import AddedLogin, ArchivedLogin, LinkedLogin
 from ofmhelpers.db.encrypted import VaultError
@@ -96,42 +98,6 @@ def _note_phone_number(s: Session, login_ids: list[int]) -> None:
         if not number or number in login.notes.splitlines():
             continue
         login.notes = f"{login.notes}\n{number}" if login.notes else number
-
-
-def _phoneless_rows(
-    devices: list[Device],
-    logins: dict[int, DeviceLogin],
-    owner: int | None,
-) -> list[Device]:
-    linked: set[int] = set()
-    for device in devices:
-        for login in device.logins:
-            linked.add(login.id)
-    by_number: dict[str, Device] = {}
-    for login in logins.values():
-        if login.id in linked:
-            continue
-        number = login.created_with_phone_number or ""
-        if number not in by_number:
-            by_number[number] = Device(
-                id=0,
-                user_id=owner or 0,
-                label="No phone",
-                model_id=None,
-                color_id=None,
-                custom_model="",
-                owner="",
-                phone_number=number,
-                notes="",
-                added_at=0,
-                updated_at=0,
-                retired_at=None,
-            )
-        by_number[number].logins.append(login)
-    return sorted(
-        by_number.values(),
-        key=lambda row: (not row.phone_number, row.phone_number),
-    )
 
 
 def _login_columns() -> list[SQLColumnExpression[Any]]:
@@ -249,7 +215,7 @@ class DeviceRepository(CachedRepository):
                 ).scalars()
             }
             devices = _devices(s, logins, owner)
-            return devices + _phoneless_rows(devices, logins, owner)
+            return devices + phoneless_rows(unlinked(devices, logins), owner)
 
     def secrets(self, login_id: int, owner: int | None = None) -> LoginSecrets | None:
         with session_scope() as s:
@@ -330,12 +296,14 @@ class DeviceRepository(CachedRepository):
             if device is None or (owner is not None and device.user_id != owner):
                 return None
             row = s.execute(
-                select(LoginRow).where(
+                select(LoginRow)
+                .where(
                     LoginRow.service == fields["service"],
                     LoginRow.provider == fields["provider"],
                     LoginRow.username == fields["username"],
                     LoginRow.user_id == device.user_id,
-                ),
+                )
+                .with_for_update(),
             ).scalar_one_or_none()
             existed = row is not None
             revived = row is not None and row.archived_at is not None
@@ -502,7 +470,7 @@ class DeviceRepository(CachedRepository):
     ) -> LinkedLogin | None:
         with session_scope() as s:
             device = s.get(DeviceRow, device_id)
-            login = s.get(LoginRow, login_id)
+            login = s.get(LoginRow, login_id, with_for_update=True)
             if (
                 device is None
                 or login is None

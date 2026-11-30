@@ -11,6 +11,7 @@ from ofmhelpers.db.devices.models import (
     DeviceLogin,
     LoginSecrets,
     attach_logins,
+    unlinked,
 )
 from ofmhelpers.db.encrypted import EncryptedText
 from ofmhelpers.db.phone_revisions.models import RevisionPhones
@@ -58,7 +59,8 @@ _SNAPSHOT_LOGINS = text(
            coalesce(r.notes, '') AS notes,
            coalesce(extract(epoch FROM r.updated_at), 0)::float AS updated_at,
            coalesce(r.password, '') <> '' AS has_password,
-           coalesce(r.backup_codes, '') <> '' AS has_codes
+           coalesce(r.backup_codes, '') <> '' AS has_codes,
+           r.created_with_phone_number
     FROM jsonb_populate_recordset(NULL::logins, :snapshot -> 'logins') r
     WHERE r.archived_at IS NULL
     """,
@@ -73,7 +75,8 @@ _SNAPSHOT_LOGINS_WITH_SECRETS = (
                coalesce(r.password, '') <> '' AS has_password,
                coalesce(r.backup_codes, '') <> '' AS has_codes,
                coalesce(r.password, '') AS password,
-               coalesce(r.backup_codes, '') AS backup_codes
+               coalesce(r.backup_codes, '') AS backup_codes,
+               r.created_with_phone_number
         FROM jsonb_populate_recordset(NULL::logins, :snapshot -> 'logins') r
         WHERE r.archived_at IS NULL
         """,
@@ -188,9 +191,11 @@ class PhoneRevisionRepository(CachedRepository):
             links: list[tuple[int, int]] = list(
                 s.execute(_SNAPSHOT_LINKS, snapshot).tuples(),
             )
+            attached = attach_logins(devices, logins, links)
             return RevisionPhones(
                 taken_at=own.created_at,
-                devices=attach_logins(devices, logins, links),
+                devices=attached,
+                phoneless=unlinked(attached, logins),
             )
 
     def history(self) -> list[PhoneState]:

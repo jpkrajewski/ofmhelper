@@ -289,6 +289,28 @@ def test_a_revision_exports_its_phones_with_the_passwords_it_had_then(client, ow
     assert "Added later" not in cells
 
 
+def test_a_revision_shows_and_exports_its_accounts_without_phones(client, owner):
+    phone = devices.add_device(
+        DeviceFields(label="Phone 01", phone_number="+1 555 0100"),
+        owner,
+    )
+    login = _login(phone, owner)
+    assert devices.remove_login(phone, login, owner)
+    (newest, *_) = _revisions(owner)
+
+    page = client.get(f"/phones/revisions/{newest.id}").text
+    book = load_workbook(
+        BytesIO(client.get(f"/phones/revisions/{newest.id}/export.xlsx").content),
+        read_only=True,
+    )
+
+    assert "Accounts without phones (1)" in page
+    assert "danewalker" in page
+    assert 'href="/phones?place=' not in page
+    rows = [row for row in book["Phones"].iter_rows(values_only=True) if row[0]]
+    assert ("No phone", "+1 555 0100") in [(row[0], row[1]) for row in rows]
+
+
 def test_an_admin_viewing_as_the_owner_sees_no_password_of_a_revision(owner):
     before, login = _changed_password(owner)
     admin = TestClient(app)

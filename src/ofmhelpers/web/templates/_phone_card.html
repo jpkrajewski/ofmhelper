@@ -87,7 +87,7 @@
 </article>
 {%- endmacro %}
 
-{% macro ghost_card(logins, can_edit=true) -%}
+{% macro ghost_card(logins, can_edit=true, secrets=true) -%}
 <article class="ph-card ph-ghost" id="phone-none">
     <div class="ph-media" aria-hidden="true">{{ ic.icon("ghost", 96) }}</div>
     <div class="ph-body">
@@ -98,7 +98,7 @@
         </div>
         <p class="ph-meta"><span>{{ logins|length }} login{{ "" if logins|length == 1 else "s" }}</span></p>
         <ul class="ph-logins">
-            {% for x in logins %}{{ login_row("", x, loop.index, can_edit, true, logins|length, placing=true) }}{% endfor %}
+            {% for x in logins %}{{ login_row("", x, loop.index, can_edit, secrets, logins|length, placing=true) }}{% endfor %}
         </ul>
     </div>
 </article>

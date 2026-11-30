@@ -241,15 +241,20 @@ class Phone(BaseModel, frozen=True):
 
     def place(self, login_id: int, body: PlaceLogin) -> None:
         phone = store.get_device(self.device_id, self.scope)
-        if phone is not None and _placing(login_id, phone.logins) is not None:
-            return
-        found = _placing(login_id, store.phoneless_logins(self.scope))
-        if found is None or phone is None:
+        if phone is None:
             msg = "Account or phone not found"
             raise NotFoundError(msg)
         if phone.retired:
             msg = f"{phone.label} is retired: restore it first"
             raise ConflictError(msg)
+        already = _placing(login_id, phone.logins)
+        if already is not None:
+            self._finish_placing(phone, already, login_id, body)
+            return
+        found = _placing(login_id, store.phoneless_logins(self.scope))
+        if found is None:
+            msg = "Account or phone not found"
+            raise NotFoundError(msg)
         leaving = _making_room(phone, found, replace=body.replace)
         linked = store.link_login(self.device_id, login_id, self.scope)
         if linked is None:
@@ -259,6 +264,19 @@ class Phone(BaseModel, frozen=True):
             store.remove_login(self.device_id, old, self.scope)
         if linked.inserted:
             self._make_drive_folder(login_id, linked.service)
+
+    def _finish_placing(
+        self,
+        phone: Device,
+        placed: Assigning,
+        login_id: int,
+        body: PlaceLogin,
+    ) -> None:
+        leaving = _making_room(phone, placed, replace=body.replace)
+        for old in leaving:
+            store.remove_login(self.device_id, old, self.scope)
+        if leaving:
+            self._make_drive_folder(login_id, placed.service)
 
 
 def _making_room(phone: Device, new: Assigning, *, replace: bool) -> list[int]:

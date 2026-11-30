@@ -1267,6 +1267,7 @@ def test_off_its_last_phone_it_keeps_its_account_and_drive_folder(drive):
     assert "No phone" in page
     assert f'href="/drive/folders/{folder}"' in page
     assert "data-no-phone" in page
+    assert store.account_folders().get(login) is not None
     assert [c.target.login_id for c in _board().cards] == []
     assert "ann.ig" not in _client().get("/threads").text
     assert "ann.ig" not in _client().get("/trials").text

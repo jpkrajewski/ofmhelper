@@ -9,11 +9,17 @@
 {% endcall %}
 <div class="generation-status" id="ph-status" role="status" aria-live="polite"></div>
 
-<div data-secrets="/phones/revisions/{{ revision_id }}/logins">
-{% if devices %}
+<div data-secrets="/phones/revisions/{{ revision_id }}/logins" data-zone-times>
+{% if devices or phoneless %}
 <div class="ph-grid" data-layout="grid">
     {% for d in devices if not d.retired %}{{ cards.phone_card(d, can_edit=false, secrets=secrets, visible_logins=1000) }}{% endfor %}
 </div>
+{% if phoneless %}
+<details class="accounts-fold ph-phoneless" open>
+    <summary><h2>Accounts without phones ({{ phoneless|length }})</h2></summary>
+    <div class="ph-grid" data-layout="grid">{{ cards.ghost_card(phoneless, can_edit=false, secrets=secrets) }}</div>
+</details>
+{% endif %}
 {% set retired = devices|selectattr("retired")|list %}
 {% if retired %}
 <details class="accounts-fold ph-retired">
