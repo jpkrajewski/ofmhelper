@@ -130,3 +130,27 @@ def local_state():
     # ok: module-mutable-state
     found = []
     return found
+
+
+def unpacking(job):
+    # ruleid: model-unpacked-to-dict
+    Row(**job.model_dump())
+    # ruleid: model-unpacked-to-dict
+    status = job.model_dump()["status"]
+    # ok: model-unpacked-to-dict
+    Row(job_id=job.job_id, status=job.status)
+    # ok: model-unpacked-to-dict
+    body = job.model_dump(mode="json")
+    return status, body
+
+
+def parsing(response, data):
+    # ruleid: hand-parsed-json
+    url = response.json()["data"]
+    # ruleid: hand-parsed-json
+    created = data.get("lastMessage", {}).get("createdAt")
+    # ruleid: hand-parsed-json
+    first = data["output"][0]["url"]
+    # ok: hand-parsed-json
+    answer = TaskAnswer.model_validate(response.json())
+    return url, created, first, answer

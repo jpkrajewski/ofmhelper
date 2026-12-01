@@ -297,3 +297,56 @@ rules:
       - pattern-not-inside: |
           class $C(...):
               ...
+
+  - id: model-unpacked-to-dict
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A model is turned back into a dict to pass or read its fields (**x.model_dump(), x.model_dump()["k"], vars(x), x.__dict__): this throws away the types the model exists for.
+      Why: code-rules "dynamic unpacking is banned"; the reader cannot see which fields flow where, a renamed field silently stops flowing; mypy checks none of it.
+      Typed-language standard: no reflection; fields are named at the call (Rust struct literal, Java builder, C# object initializer).
+      Do instead: read the field (x.name) and pass each one by name, or pass the model itself; model_dump() only at the boundary that serialises (JSON column, HTTP body).
+      Bad:  Row(**job.model_dump())   /   job.model_dump()["status"]
+      Good: Row(job_id=job.job_id, status=job.status)   /   job.status
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: named struct fields; no reflection
+      references:
+        - https://docs.pydantic.dev/latest/concepts/serialization/
+    pattern-either:
+      - pattern: "$F(..., **$X.model_dump(...), ...)"
+      - pattern: "{..., **$X.model_dump(...), ...}"
+      - pattern: $X.model_dump(...)[$K]
+      - pattern: dict($X.model_dump(...))
+      - pattern: "$F(..., **$X.__dict__, ...)"
+      - pattern: vars($X)
+
+  - id: hand-parsed-json
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      Outside data is dug out by hand (x.get("a", {}).get("b"), x["a"]["b"]["c"], response.json()["k"]): each access guesses the shape and silently defaults when the provider changes it.
+      Why: "Parse, don't validate" (Alexis King): turn raw input into a precise type once at the boundary; after that the code cannot see an invalid shape. Shotgun parsing spreads the guesses everywhere.
+      Typed-language standard: serde (Rust) / Jackson records (Java) / zod (TS): deserialize into a type at the edge.
+      Do instead: a wire model in integrations/<name>/schema.py with Field(alias=...) and Model.model_validate(response.json()); a missing field is a ValidationError with the path, logged.
+      Bad:  url = response.json()["data"]["output"][0]["url"]
+      Good: url = TaskAnswer.model_validate(response.json()).data.output[0].url
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: deserialize into a type at the boundary (serde, Jackson, zod)
+      references:
+        - https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/
+        - https://docs.pydantic.dev/latest/concepts/models/#validating-data
+    pattern-either:
+      - pattern: $X.get($K, ...).get(...)
+      - pattern: $X[$A][$B][$C]
+      - pattern: $X.json()[$K]
+      - pattern: $X.json().get(...)
