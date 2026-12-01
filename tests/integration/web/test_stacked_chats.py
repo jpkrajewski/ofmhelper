@@ -109,7 +109,9 @@ def test_a_destination_is_made_once_with_every_event(side, monkeypatch):
     monkeypatch.setenv("OFM_CHATTING_WEBHOOK_BASE_URL", "https://example.invalid/")
     side.fake.webhooks.clear()
     for hook in chats.webhooks(PLATFORM):
-        chats.save_webhook(PLATFORM, hook.model_copy(update={"webhook_id": "gone"}))
+        gone = hook.model_copy()
+        gone.webhook_id = "gone"
+        chats.save_webhook(PLATFORM, gone)
 
     ensure_destinations()
     ensure_destinations()

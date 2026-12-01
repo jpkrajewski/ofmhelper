@@ -40,12 +40,15 @@ env:
 # these lines for all workflows.
 jobs:
   lint:
-    name: Lint (ruff, mypy, djlint, biome, zizmor, shellcheck)
+    name: Lint (ruff, mypy, djlint, biome, zizmor, semgrep, shellcheck)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The slop gates compare against the PR base or the commit before
+          # the push: both must be in the clone.
+          fetch-depth: 0
 
       # Third-party actions are pinned to a commit (zizmor unpinned-uses):
       # a moved tag cannot swap in other code. Renovate bumps the hash and
@@ -93,6 +96,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: uv run zizmor --format=github .github/workflows
+
+      # The owner's semgrep rules, the same ones the edit guard and pre-commit
+      # run: a commit made without the hooks (another editor, another machine)
+      # meets them here. .semgrep.yml on the whole repo, .semgrep/new-code.yml
+      # only on what this PR or push adds, and every rule's own tests.
+      - name: semgrep (slop gates)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base="HEAD~1"
+          if [ -n "$BASE_REF" ]; then
+            base="origin/$BASE_REF"
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            base="$BEFORE"
+          fi
+          echo "new code compared against $base"
+          bash scripts/semgrep.sh test
+          bash scripts/semgrep.sh src tests scripts alembic .claude/hooks
+          bash scripts/semgrep.sh new "$base" src tests scripts alembic .claude/hooks
 
       - name: shellcheck (scripts)
         run: uv run shellcheck --severity=warning scripts/*.sh

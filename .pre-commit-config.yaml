@@ -3,6 +3,9 @@ default_install_hook_types: [pre-commit, pre-push]
 # syntax. pre-commit itself runs elsewhere (uv tool, CLAUDE.local.md).
 default_language_version:
   python: python3.15
+# semgrep's rule tests: deliberately bad code every rule must find; only
+# scripts/semgrep.sh test (the semgrep-rule-tests hook) reads them.
+exclude: ^\.semgrep/[^/]+\.py$
 
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -74,6 +77,21 @@ repos:
         entry: uvx --quiet --python 3.13 semgrep@1.187.0 scan --config .semgrep.yml --metrics=off --disable-version-check --error -q --emacs
         language: system
         types: [python]
+      # Rules with hundreds of old findings (.semgrep/new-code.yml) refuse only
+      # what this commit adds: semgrep compares against HEAD itself.
+      - id: semgrep-new-code
+        name: owner's semgrep rules for new code (staged lines since HEAD)
+        entry: bash scripts/semgrep.sh new HEAD
+        language: system
+        types: [python]
+        require_serial: true
+      # Every rule keeps finding its bad example and passing its good one.
+      - id: semgrep-rule-tests
+        name: semgrep rule tests (.semgrep)
+        entry: bash scripts/semgrep.sh test
+        language: system
+        pass_filenames: false
+        always_run: true
       # .env is gitignored; this is the backstop (the Drive key lives there).
       - id: no-env-files
         name: forbid .env files

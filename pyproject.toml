@@ -152,12 +152,20 @@ venv = ".venv"
 [tool.ruff]
 target-version = "py315"
 line-length = 88
+# semgrep's rule tests: deliberately bad code each rule must find, never linted
+# or reformatted (force-exclude also skips them when a hook names the file).
+extend-exclude = [".semgrep"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
     # Docstrings are forbidden in this repo (CLAUDE.md).
     "D",
+    # They recommend the comprehension the owner banned (code-rules: a for loop
+    # with a typed accumulator); agents obeyed the linter over the rule.
+    "PERF401", "PERF403",
+    "C400", "C401", "C402", "C403", "C404",
 ]
 
 # Annotations these classes read when the class is created: an import they use

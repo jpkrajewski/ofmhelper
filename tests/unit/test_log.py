@@ -88,9 +88,10 @@ def test_structured_context_is_preserved_and_secrets_are_masked(capsys):
 def test_context_values_are_serialized_without_breaking_logging(capsys):
     configure_logging(force=True)
 
+    opaque = object()
     logging.getLogger("ofmhelpers.test").info(
         "saved",
-        extra={"context": {"path": Path("result.mp4"), "value": object()}},
+        extra={"context": {"path": Path("result.mp4"), "value": opaque}},
     )
 
     payload = json.loads(capsys.readouterr().out.strip())

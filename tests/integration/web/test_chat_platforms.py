@@ -451,7 +451,9 @@ def test_a_delivered_reply_lets_the_sync_rest_but_a_waiting_fan_does_not(
     monkeypatch.setenv("OFM_CHATTING_WEBHOOK_BASE_URL", "https://example.invalid/")
     url = f"https://example.invalid/events/{side.platform.value}"
     for hook in chats.webhooks(side.platform):
-        chats.save_webhook(side.platform, hook.model_copy(update={"url": url}))
+        moved = hook.model_copy()
+        moved.url = url
+        chats.save_webhook(side.platform, moved)
     run_when_due(side.platform)
     assert models_delivering(side.platform) == set()
 
@@ -482,10 +484,10 @@ def test_a_second_round_of_destinations_changes_nothing(side):
 def test_a_model_no_key_reaches_any_more_loses_its_webhook_row(side):
     ensure_destinations()
     kept = chats.webhooks(side.platform)
-    chats.save_webhook(
-        side.platform,
-        kept[0].model_copy(update={"model_id": "gone-model", "model_username": "gone"}),
-    )
+    gone = kept[0].model_copy()
+    gone.model_id = "gone-model"
+    gone.model_username = "gone"
+    chats.save_webhook(side.platform, gone)
     assert "gone-model" in {w.model_id for w in chats.webhooks(side.platform)}
 
     ensure_destinations()
@@ -573,10 +575,10 @@ def test_an_empty_read_removes_no_webhook_row(side):
 def test_a_removed_webhook_row_is_logged_with_its_model(side, caplog):
     ensure_destinations()
     kept = chats.webhooks(side.platform)
-    chats.save_webhook(
-        side.platform,
-        kept[0].model_copy(update={"model_id": "gone-model", "model_username": "gone"}),
-    )
+    gone = kept[0].model_copy()
+    gone.model_id = "gone-model"
+    gone.model_username = "gone"
+    chats.save_webhook(side.platform, gone)
     here = ChatModel(model_id=kept[0].model_id, username=kept[0].model_username)
 
     drop_unreached(side.source, ChatModels(found=[here]))

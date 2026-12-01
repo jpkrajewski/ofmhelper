@@ -6,6 +6,7 @@ lazy import logging
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import JsonValue
 from signin import sign_in, sign_in_agency
 from sqlalchemy import func, text
 from statements import counting
@@ -774,7 +775,11 @@ def _has_trace(record: logging.LogRecord) -> bool:
     return record.exc_info is not None
 
 
-def _answering(monkeypatch, fake: type, body: object) -> None:
+def _answering(
+    monkeypatch,
+    fake: type,
+    body: dict[str, JsonValue] | list[JsonValue],
+) -> None:
     monkeypatch.setattr(
         fake,
         "handle",

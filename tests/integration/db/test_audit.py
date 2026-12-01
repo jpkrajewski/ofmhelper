@@ -40,7 +40,7 @@ def _phone(owner: int, label: str = "Phone 01") -> int:
     return devices.add_device(DeviceFields(label=label), owner)
 
 
-def _changes(table: str, row_id: object) -> list:
+def _changes(table: str, row_id: int | str) -> list:
     return list(reversed(audit_log.history(table, str(row_id))))
 
 

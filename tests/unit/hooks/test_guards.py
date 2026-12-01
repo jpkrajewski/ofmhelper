@@ -136,8 +136,19 @@ def docker_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 FAKE_SEMGREP = (
     "import pathlib, sys\n"
     "mode = pathlib.Path({mode!r}).read_text()\n"
-    "if mode == 'found':\n"
+    "new_code = '.semgrep/new-code.yml' in sys.argv\n"
+    "since_head = ' --baseline-commit HEAD ' in ' ' + ' '.join(sys.argv) + ' '\n"
+    "comprehension = (sys.argv[-1] + ':3:5:error(comprehension):x = [a for a in b]:'\n"
+    "    'List/dict/set comprehension: banned\\n'\n"
+    "    'Typed-language standard: Go has no comprehensions')\n"
+    "if '--baseline-commit' in sys.argv and not new_code:\n"
+    "    sys.exit(9)\n"
+    "if mode == 'found' and not new_code:\n"
     "    print(sys.argv[-1] + ':3:1:error(owner-rule):x::model_copy(update=) banned')\n"
+    "if mode == 'new' and new_code and since_head:\n"
+    "    print(comprehension)\n"
+    "if mode == 'old' and new_code and '--baseline-commit' not in sys.argv:\n"
+    "    print(comprehension)\n"
     "if mode == 'fail':\n"
     "    sys.stderr.write('invalid config')\n"
     "    sys.exit(7)\n"
@@ -1961,6 +1972,60 @@ def test_a_missing_semgrep_blocks_instead_of_passing(
 
     assert answer.decision == "block"
     assert "semgrep could not check src/ofmhelpers/y.py" in answer.reason
+
+
+def test_new_slop_an_edit_adds_is_sent_back_with_the_rule_and_its_fix(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("new")
+
+    answer = python_file_edited(hooks)
+
+    assert answer.decision == "block"
+    assert (
+        "New slop (.semgrep/new-code.yml, only what this change adds" in answer.reason
+    )
+    assert "src/ofmhelpers/y.py:3:5:error(comprehension)" in answer.reason
+    assert "Typed-language standard: Go has no comprehensions" in answer.reason
+
+
+def test_old_slop_elsewhere_in_an_edited_file_passes(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("old")
+
+    answer = python_file_edited(hooks)
+
+    assert answer.decision == "allow"
+    assert "semgrep" not in answer.reason
+
+
+def test_a_subagent_edit_is_checked_for_new_slop_the_same(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("new")
+    subagent = Hooks(hooks.root, agent="agent-7")
+
+    answer = python_file_edited(subagent)
+
+    assert answer.decision == "block"
+    assert "error(comprehension)" in answer.reason
+
+
+def test_the_semgrep_rule_tests_are_not_scanned_by_the_rules_they_test(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("found")
+    (hooks.root / ".semgrep").mkdir()
+    (hooks.root / ".semgrep" / "new-code.py").write_text("x = [a for a in b]\n")
+
+    answer = hooks.edit(".semgrep/new-code.py", when="PostToolUse")
+
+    assert answer.decision == "allow"
 
 
 def test_unreadable_input_is_allowed_and_logged(tmp_path: Path) -> None:

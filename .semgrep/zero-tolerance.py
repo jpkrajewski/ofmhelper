@@ -1,0 +1,98 @@
+from typing import Literal
+
+# ruleid: no-protocol
+from typing import Protocol
+
+
+def copies(job):
+    # ruleid: no-model-copy-update
+    done = job.model_copy(update={"status": JobStatus.DONE})
+    # ok: no-model-copy-update
+    copied = job.model_copy(deep=True)
+    job.status = JobStatus.DONE
+    return done, copied
+
+
+# ruleid: no-object-type
+def handle(payload: object) -> Handled:
+    return Handled()
+
+
+# ok: no-object-type
+def handle_event(payload: WebhookEvent) -> Handled:
+    return Handled()
+
+
+# ruleid: no-protocol
+class Storage(Protocol):
+    def save(self, path: Path) -> Saved: ...
+
+
+# ok: no-protocol
+class FileStore(ABC):
+    @abstractmethod
+    def save(self, path: Path) -> Saved: ...
+
+
+# ruleid: no-frozen-class-keyword
+class Price(BaseModel, frozen=True):
+    amount: int
+
+
+# ok: no-frozen-class-keyword
+class Cost(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    amount: int
+
+
+class Uploader:
+    def __init__(self, drive: DriveClient) -> None:
+        self._drive = drive
+
+    # ruleid: no-compose-constructor
+    @classmethod
+    def compose(cls) -> Uploader:
+        return cls(DriveClient())
+
+    # ok: no-compose-constructor
+    @classmethod
+    def from_settings(cls, drive: DriveClient) -> Uploader:
+        return cls(drive)
+
+
+def load(name):
+    # ruleid: no-dynamic-import
+    module = importlib.import_module(name)
+    # ruleid: no-dynamic-import
+    other = __import__(name)
+    return module, other
+
+
+# ruleid: no-register-decorator
+@register_provider
+class KieProvider(ProviderBase):
+    name = "kie"
+
+
+# ok: no-register-decorator
+class KieClient(ProviderBase):
+    name = "kie"
+
+
+class Media(BaseModel):
+    # ruleid: closed-set-is-strenum
+    kind: Literal["image", "video"]
+    # ok: closed-set-is-strenum
+    tag: Literal["image"]
+    # ok: closed-set-is-strenum
+    media: MediaKind
+
+
+# ruleid: no-boolean-trap-noqa
+def export(path: Path, overwrite: bool) -> None:  # noqa: FBT001
+    return None
+
+
+# ok: no-boolean-trap-noqa
+def export_to(path: Path, *, overwrite: bool) -> None:
+    return None

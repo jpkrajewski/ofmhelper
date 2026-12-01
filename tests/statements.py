@@ -2,9 +2,11 @@
 
 import re
 from contextlib import contextmanager
+from typing import Any
 lazy from collections.abc import Iterator
 
-from sqlalchemy import event
+from sqlalchemy import Connection, event
+from sqlalchemy.engine.interfaces import DBAPICursor
 
 from ofmhelpers.db.session import get_engine
 
@@ -25,7 +27,12 @@ class Statements:
 def counting() -> Iterator[Statements]:
     seen = Statements()
 
-    def note(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+    def note(
+        _conn: Connection,
+        _cursor: DBAPICursor,
+        statement: str,
+        *_args: Any,
+    ) -> None:
         seen.run.append(statement)
 
     engine = get_engine()

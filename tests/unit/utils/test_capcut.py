@@ -88,7 +88,14 @@ def test_crop_offset_is_clamped_inside_the_frame():
 
 
 def test_jitter_grain_goes_in_before_exposure_and_upscale():
-    jitter = NEUTRAL.model_copy(update={"noise": 2.5})
+    jitter = Jitter(
+        saturation=1.0,
+        contrast=1.0,
+        brightness=0.0,
+        zoom=1.0,
+        noise=2.5,
+        volume=1.0,
+    )
     vf = DEFAULT_PRESET.video_filter(PORTRAIT, jitter)
     assert vf.index("noise=alls=2.5") < vf.index("exposure=") < vf.index("scale=")
 
@@ -102,7 +109,7 @@ def test_jitter_stays_inside_the_medium_ranges():
 
 
 def test_landscape_goes_to_3840x2160():
-    landscape = PORTRAIT.model_copy(update={"width": 1280, "height": 720})
+    landscape = SourceInfo(duration=9.0, width=1280, height=720, has_audio=True)
     assert landscape.size_4k() == Size(width=3840, height=2160)
 
 
@@ -197,6 +204,17 @@ def test_apply_preset_handles_a_silent_clip(tmp_path: Path):
 
 
 def test_mirror_flips_before_the_crop():
-    preset = DEFAULT_PRESET.model_copy(update={"mirror": True})
+    preset = CapcutPreset(
+        scale=110,
+        move_down=2,
+        exposure=-3,
+        contrast=5,
+        sharpen=15,
+        particles=10,
+        speed=3,
+        trim_head=0.3,
+        trim_tail=0.3,
+        mirror=True,
+    )
     assert preset.video_filter(PORTRAIT, NEUTRAL).startswith("hflip,crop=")
     assert "hflip" not in DEFAULT_PRESET.video_filter(PORTRAIT, NEUTRAL)

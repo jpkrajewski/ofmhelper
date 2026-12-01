@@ -22,7 +22,7 @@ from starlette.responses import (
 )
 from starlette.responses import Response as BareResponse
 
-from ofmhelpers.db.idempotency_keys.schema import Asked, Outcome
+from ofmhelpers.db.idempotency_keys.schema import Asked, Held, Outcome
 from ofmhelpers.db.jobs.store import list_jobs_page
 from ofmhelpers.db.models import IdempotencyKeyRow
 from ofmhelpers.db.session import session_scope
@@ -242,7 +242,7 @@ def test_an_answer_for_another_claim_of_the_key_is_not_kept(client):
     asked = _asked(client, keyed(), A)
     held = idempotency.claim(asked).held
     assert held is not None
-    other = held.model_copy(update={"claimed_at": held.claimed_at - timedelta(hours=1)})
+    other = Held(asked=held.asked, claimed_at=held.claimed_at - timedelta(hours=1))
 
     idempotency.finish(other, 202, {"job_id": "other"})
 

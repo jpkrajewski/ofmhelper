@@ -10,7 +10,9 @@ def test_a_failed_check_keeps_its_kind_and_raw_detail(tmp_path):
         "No AI model answered",
         "quota",
         detail="gemini: LLMUnavailableError: 429 RESOURCE_EXHAUSTED",
-    ).model_copy(update={"provider": "Gemini", "model": "gemini-3.8-flash"})
+    ).model_copy()
+    check.provider = "Gemini"
+    check.model = "gemini-3.8-flash"
 
     saved = clone_ai_checks.save(check)
     found = clone_ai_checks.get(saved.id)

@@ -210,9 +210,10 @@ def test_watchlist_marks_pending_profiles(client):
 def test_login_only_reel_is_shown_but_not_pickable(client, monkeypatch):
     def gated(_client, username, *_args):
         found = _found(username)
-        found.reels[0] = found.reels[0].model_copy(
-            update={"video_url": None, "duration_s": None},
-        )
+        login_only = found.reels[0].model_copy()
+        login_only.video_url = None
+        login_only.duration_s = None
+        found.reels[0] = login_only
         return found
 
     monkeypatch.setattr(reel_watch, "scan_profile", gated)
@@ -226,9 +227,10 @@ def test_login_only_reel_is_shown_but_not_pickable(client, monkeypatch):
 def test_uploading_cookies_unlocks_stored_login_only_reels(client, monkeypatch):
     def gated(_client, username, *_args):
         found = _found(username)
-        found.reels[0] = found.reels[0].model_copy(
-            update={"video_url": None, "duration_s": None},
-        )
+        login_only = found.reels[0].model_copy()
+        login_only.video_url = None
+        login_only.duration_s = None
+        found.reels[0] = login_only
         return found
 
     monkeypatch.setattr(reel_watch, "scan_profile", gated)
@@ -616,9 +618,13 @@ def test_a_rank_chip_shows_exactly_that_rank_on_every_page(client, monkeypatch):
 def test_feed_filters_by_follower_multiple(client, monkeypatch):
     def found(username, followers, views):
         result = _found(username, views=views)
-        reel = result.reels[0].model_copy(update={"followers": followers})
-        profile = result.profile.model_copy(update={"followers": followers})
-        result = result.model_copy(update={"reels": [reel], "profile": profile})
+        reel = result.reels[0].model_copy()
+        reel.followers = followers
+        profile = result.profile.model_copy()
+        profile.followers = followers
+        result = result.model_copy()
+        result.reels = [reel]
+        result.profile = profile
         return WatchedProfile(
             user_id=1,
             username=username,
@@ -675,7 +681,10 @@ def test_rank_chips_are_best_first_with_their_ranges(client):
 
 def _with_recent(found: ProfileReels, views: list[int]) -> ProfileReels:
     recent = [ReelStat(code=f"s{i}", views=v, posted_at=0) for i, v in enumerate(views)]
-    return found.model_copy(update={"recent": recent, "window_days": 14})
+    with_recent = found.model_copy()
+    with_recent.recent = recent
+    with_recent.window_days = 14
+    return with_recent
 
 
 def test_scan_stats_cover_every_reel_of_the_window():
@@ -741,13 +750,15 @@ def test_watch_list_shows_two_week_views_and_crowns_the_most_viewed(
 def test_leaderboard_leads_with_most_views_then_most_reels(client, monkeypatch):
     def scanned(username, reel_count, window_views):
         found = _with_recent(_found(username), [window_views])
+        repeated = found.model_copy()
+        repeated.reels = found.reels * reel_count
         return WatchedProfile(
             user_id=1,
             username=username,
             added_at=0,
             scanned_at=1,
             group="asian",
-            result=found.model_copy(update={"reels": found.reels * reel_count}),
+            result=repeated,
         )
 
     profiles = [
@@ -785,18 +796,22 @@ def test_leaderboard_without_scans_outlines_nobody():
 def test_watch_list_is_most_feed_reels_first():
     def watched(username, reel_views, followers=1000):
         found = _found(username)
-        reels = [
-            r
-            for v in reel_views
-            for r in [found.reels[0].model_copy(update={"views": v})]
-        ]
-        profile = found.profile.model_copy(update={"followers": followers})
+        reels = []
+        for views in reel_views:
+            reel = found.reels[0].model_copy()
+            reel.views = views
+            reels.append(reel)
+        profile = found.profile.model_copy()
+        profile.followers = followers
+        scanned = found.model_copy()
+        scanned.reels = reels
+        scanned.profile = profile
         return WatchedProfile(
             user_id=1,
             username=username,
             added_at=0,
             scanned_at=1,
-            result=found.model_copy(update={"reels": reels, "profile": profile}),
+            result=scanned,
         )
 
     profiles = [
@@ -931,7 +946,12 @@ def test_a_claimed_profile_is_not_claimed_twice():
 
 def _watching(monkeypatch, *codes: str) -> None:
     found = _found("u")
-    found.reels = [found.reels[0].model_copy(update={"code": code}) for code in codes]
+    coded_reels = []
+    for code in codes:
+        coded = found.reels[0].model_copy()
+        coded.code = code
+        coded_reels.append(coded)
+    found.reels = coded_reels
     profiles = [WatchedProfile(user_id=1, username="u", added_at=0, result=found)]
     monkeypatch.setattr(
         reels,
@@ -1033,13 +1053,16 @@ def test_clone_page_drops_prefill_paths_outside_the_store(client, tmp_path):
 def test_feed_hides_stored_reels_past_the_length_cap(client, monkeypatch):
     def stored(username, length):
         result = _found(username, code=f"c_{username}")
-        reel = result.reels[0].model_copy(update={"duration_s": length})
+        reel = result.reels[0].model_copy()
+        reel.duration_s = length
+        capped = result.model_copy()
+        capped.reels = [reel]
         return WatchedProfile(
             user_id=1,
             username=username,
             added_at=0,
             scanned_at=1,
-            result=result.model_copy(update={"reels": [reel]}),
+            result=capped,
         )
 
     profiles = [stored("short", 15.0), stored("long", 15.7), stored("gated", None)]

@@ -32,7 +32,7 @@ def _clip(path: Path, seconds: float, *, audio_s: float | None = None) -> Path:
     return path
 
 
-def _preset(tmp_path: Path, **lens: object) -> str:
+def _preset(tmp_path: Path, **lens: float) -> str:
     raw = json.loads(json.dumps(THREADS))
     raw["pictures"] = 4
     raw["lens"].update({"short_side": 256, **lens})

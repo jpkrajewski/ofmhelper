@@ -1,0 +1,244 @@
+rules:
+  - id: status-compared-to-string
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A status/state is compared to a bare string: a typo ("faild") compiles, runs and is always False.
+      Why: stringly-typed values hide closed sets from the type checker; Effective Java Item 34 "Use enums instead of int constants" (same for strings); clippy and TypeScript's switch-exhaustiveness-check exist so a new member breaks every place that forgot it.
+      Typed-language standard: Rust/Kotlin/Java enum + exhaustive match/when/switch.
+      Do instead: compare to the StrEnum member (JobStatus.DONE, TaskStatus.FAILED); branch over all members with match + typing.assert_never so mypy (exhaustive-match) fails when a member is added.
+      Bad:  if job.status == "done":
+      Good: if job.status is JobStatus.DONE:   or   match job.status: case JobStatus.DONE: ... case _: assert_never(job.status)
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: MEDIUM
+      typed_equivalent: enum + exhaustive match (Rust, Kotlin when, Java 21 switch, TS switch-exhaustiveness-check)
+      references:
+        - https://typescript-eslint.io/rules/switch-exhaustiveness-check
+        - https://docs.python.org/3/library/typing.html#typing.assert_never
+    pattern-either:
+      - pattern: $X.status == "$S"
+      - pattern: $X.status != "$S"
+      - pattern: $X.state == "$S"
+      - pattern: $X.state != "$S"
+      - pattern: $X.status in ("$A", ...)
+      - pattern: $X.state in ("$A", ...)
+
+  - id: dict-bag-parameter
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A function takes a dict of named values: the keys are an undocumented schema that mypy cannot check, and every caller builds it by hand.
+      Why: "primitive obsession" / "data clump" (Fowler, Refactoring); the reader cannot see which keys exist, a misspelt key is a runtime KeyError; this is how repositories ended up with update(fields: dict) and _UNSET sentinels.
+      Typed-language standard: a record/struct parameter (Java record, C# record, Rust struct, TS interface) = Fowler "Introduce Parameter Object".
+      Do instead: a frozen Pydantic model in the module's schema.py, passed whole; a repository exposes one intention method per change (mark_done(job_id, result)) instead of update(dict).
+      Bad:  def update(self, job_id: str, fields: dict[str, Any]) -> None:
+      Good: class JobFinished(BaseModel): model_config = ConfigDict(frozen=True); result: JobResult; finished_at: datetime  /  def finish(self, job_id: str, finished: JobFinished) -> None:
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: record / struct parameter object
+      references:
+        - https://refactoring.guru/introduce-parameter-object
+        - https://refactoring.guru/smells/primitive-obsession
+    patterns:
+      - pattern-either:
+          - pattern: "def $F(..., $P: dict[str, $T], ...): ..."
+          - pattern: "def $F(..., $P: dict[str, $T] | None, ...): ..."
+          - pattern: "def $F(..., $P: Mapping[str, $T], ...): ..."
+      - focus-metavariable: $P
+
+  - id: comprehension
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      List/dict/set comprehension: banned in this repo (owner: "unreadable"). Agents nest filters, calls and conditions into one expression that cannot be logged, stepped through or typed.
+      Why: code-rules; an explicit loop names the accumulator with its element type and gives each step its own line.
+      Typed-language standard: Go has no comprehensions: an explicit for loop over a typed slice.
+      Do instead: a typed accumulator and a for loop. A generator straight inside any()/all()/sum()/min()/max()/str.join() stays: it folds to one value and has no accumulator to name.
+      Bad:  names = [account.name for account in accounts if account.active]
+      Good: names: list[str] = []  /  for account in accounts:  /      if account.active:  /          names.append(account.name)
+    metadata:
+      category: readability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: explicit loop with a typed accumulator (Go)
+      references:
+        - https://go.dev/doc/effective_go#for
+    patterns:
+      - pattern-either:
+          - pattern: "[$X for $Y in $Z]"
+          - pattern: "[$X for $Y in $Z if $C]"
+          - pattern: "{$K: $V for $Y in $Z}"
+          - pattern: "{$K: $V for $Y in $Z if $C}"
+          - pattern: "{$X for $Y in $Z}"
+      - pattern-not-inside: any(...)
+      - pattern-not-inside: all(...)
+      - pattern-not-inside: sum(...)
+      - pattern-not-inside: min(...)
+      - pattern-not-inside: max(...)
+      - pattern-not-inside: $S.join(...)
+
+  - id: short-name
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A one- or two-letter name: the reader has to scroll to learn what it holds (code-rules: "c is an anti-pattern").
+      Why: names are the only documentation this repo allows (no comments); clippy many_single_char_names, Google style guides require descriptive names.
+      Typed-language standard: descriptive identifiers; Go allows short names only for a receiver or a 3-line loop index.
+      Do instead: name it for what it holds (settings, account, index). "_" stays for a value you ignore.
+      Bad:  s = settings.links   /   for e in tries:
+      Good: links = settings.links   /   for attempt in tries:
+    metadata:
+      category: readability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: descriptive identifiers (clippy many_single_char_names)
+      references:
+        - https://rust-lang.github.io/rust-clippy/master/index.html#many_single_char_names
+        - https://google.github.io/styleguide/pyguide.html#316-naming
+    patterns:
+      - pattern-either:
+          - pattern: $N = $V
+          - pattern: "for $N in $I: ..."
+          - pattern: "def $F(..., $N, ...): ..."
+          - pattern: "def $F(..., $N: $T, ...): ..."
+          - pattern: "lambda $N: $B"
+      - metavariable-regex:
+          metavariable: $N
+          regex: ^(?!_$)[a-z][a-z0-9]?$
+      - focus-metavariable: $N
+
+  - id: callback-parameter
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A function takes another function (Callable) to vary its behaviour: the dependency has no name, no interface and no fake, and lambdas built at the call site hide what really runs.
+      Why: owner (BRAIN 2026-11-27): "no functools.partial or Callable callback where an injected class behind an ABC fits"; code-rules: DI through __init__.
+      Typed-language standard: Strategy pattern: an interface (Java interface, C# interface, Rust trait) implemented by named classes, injected through the constructor.
+      Do instead: an ABC with one abstract method, concrete classes per behaviour, the instance passed in __init__.
+      Bad:  def write_atomic(dest: Path, write: Callable[[Path], None]) -> Path:
+      Good: class FileWriter(ABC): @abstractmethod def write(self, dest: Path) -> None: ...  /  def write_atomic(dest: Path, writer: FileWriter) -> Path:
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: MEDIUM
+      typed_equivalent: Strategy interface injected through the constructor
+      references:
+        - https://refactoring.guru/design-patterns/strategy
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: "def $F(..., $P: Callable[$A, $R], ...): ..."
+              - pattern: "def $F(..., $P: Callable[$A, $R] | None, ...): ..."
+          - focus-metavariable: $P
+      - pattern: functools.partial(...)
+      - pattern: partial(...)
+
+  - id: cached-singleton-accessor
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+      exclude: ["**/constants.py"]
+    severity: ERROR
+    message: |
+      A zero-argument @lru_cache/@cache function hands out one shared object: a service locator. Code reaches for it from anywhere, the dependency is invisible in signatures and tests must clear the cache to swap it (2026-12-01: emptying a shared cache leaked real Drive and Postgres clients).
+      Why: Mark Seemann "Service Locator is an Anti-Pattern"; Effective Java Item 5; code-rules DI through __init__ only.
+      Typed-language standard: constructor injection from one composition root (ASP.NET Core / Spring container builds the graph once).
+      Do instead: build it once in the composition root (web/dependencies.py for routes, the job entry for jobs) and pass it through __init__. Static data loaders in constants.py stay.
+      Bad:  @lru_cache(maxsize=1)  def drive_client() -> DriveClient: ...   then  drive_client().upload(...)
+      Good: class Uploader: def __init__(self, drive: DriveClient) -> None: self._drive = drive
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: MEDIUM
+      typed_equivalent: constructor injection from a composition root
+      references:
+        - https://blog.ploeh.dk/2010/02/03/ServiceLocatorisanAnti-Pattern
+        - https://blog.ploeh.dk/2011/07/28/CompositionRoot/
+    patterns:
+      - pattern-either:
+          - pattern: |
+              @lru_cache
+              def $F(): ...
+          - pattern: |
+              @lru_cache(...)
+              def $F(): ...
+          - pattern: |
+              @functools.lru_cache(...)
+              def $F(): ...
+          - pattern: |
+              @cache
+              def $F(): ...
+          - pattern: |
+              @functools.cache
+              def $F(): ...
+      - focus-metavariable: $F
+
+  - id: any-or-cast
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      Any or cast() switches the type checker off for this value: every later access is unchecked, so mypy --strict passes on code that is wrong.
+      Why: typescript-eslint no-explicit-any / no-unsafe-member-access: a value typed any is a type-safety hole that spreads.
+      Typed-language standard: TS unknown + narrowing; Rust has no unchecked casts between types.
+      Do instead: the real type; data from outside is parsed into a model (model_validate); a value of several types is a union narrowed by isinstance or match.
+      Bad:  def handle(payload: Any) -> Any:   /   rows = cast(list[JobRow], result)
+      Good: def handle(payload: WebhookEvent) -> Handled:   /   rows: list[JobRow] = list(session.scalars(query))
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: unknown + narrowing (TS), no unchecked casts (Rust)
+      references:
+        - https://typescript-eslint.io/rules/no-explicit-any/
+        - https://typescript-eslint.io/rules/no-unsafe-member-access
+    pattern-either:
+      - patterns:
+          - pattern: "def $F(..., $P: Any, ...): ..."
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: "def $F(...) -> $RETURNED: ..."
+          - metavariable-regex:
+              metavariable: $RETURNED
+              regex: ^(typing\.)?Any$
+          - focus-metavariable: $RETURNED
+      - pattern: cast($T, $X)
+      - pattern: typing.cast($T, $X)
+
+  - id: lint-suppression
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: |
+      A new # noqa or # type: ignore: the check found a design problem and the comment hides it (code-rules: "adding noqa is banned ... a sign of bad design").
+      Why: 216 noqa in src already hide 129 long parameter lists and 61 unused parameters; each one was the moment to fix the design.
+      Typed-language standard: Rust #[expect(lint, reason = "...")] reviewed like code; TS ban-ts-comment requires a description; Error Prone requires @SuppressWarnings justification.
+      Do instead: fix what the rule says: too many arguments = a parameter object (Fowler) or a class holding the shared ones; unused argument = remove it or the ABC is wrong; complexity = split the function. If a check is truly wrong for the whole repo, change the config in pyproject.toml with its reason, in its own commit.
+      Bad:  def start_job(user_id, task, params, queue, timeout, retry):  # noqa: PLR0913
+      Good: def start_job(request: JobRequest) -> JobQueued:
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: Rust #[expect] with reason; TS ban-ts-comment
+      references:
+        - https://docs.astral.sh/ruff/rules/unused-noqa/
+        - https://typescript-eslint.io/rules/ban-ts-comment/
+        - https://doc.rust-lang.org/reference/attributes/diagnostics.html#the-expect-attribute
+    pattern-regex: '#\s*(?:noqa\b|type:\s*ignore\b)'

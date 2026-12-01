@@ -76,7 +76,7 @@ class Clicker(BaseModel):
             redis = get_redis()
             for link in links:
                 if redis.sadd(key, link):
-                    fresh.append(link)  # noqa: PERF401
+                    fresh.append(link)
             redis.expire(key, settings.downloaders.sheet_claim_s)
         except RedisError as exc:
             logger.warning("sheet links not claimed", exc_info=True)

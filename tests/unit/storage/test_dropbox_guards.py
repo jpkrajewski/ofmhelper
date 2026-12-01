@@ -2,6 +2,7 @@
 
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 import requests
@@ -159,7 +160,7 @@ class RecordingFiles:
     def __init__(self) -> None:
         self.retries: list[int | None] = []
 
-    def create(self, **_: object) -> RecordingRequest:
+    def create(self, **_: Any) -> RecordingRequest:
         return RecordingRequest(self.retries)
 
 

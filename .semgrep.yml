@@ -4,11 +4,22 @@ rules:
     paths:
       include: ["*.py"]
     severity: ERROR
-    message: >-
+    message: |
       model_copy(update=...) is banned. Use object.x = value instead, it is more clear to the reader.
       If you get a frozen error, ask yourself: why do we modify an object that is frozen? Should it be frozen?
       If not, maybe we should return a single value? Maybe it should be mutable: what is the blast radius?
       Choose the correct data type.
+      Why: update= takes a dict of field names that mypy cannot check and Pydantic does not validate (its docs: "the values are not validated"), so a typo or a wrong type lands in the object silently.
+      Typed-language standard: C#/Java: a mutable object is changed by assigning its typed property; an immutable record is rebuilt through its typed constructor, never patched through a map of strings.
+      Bad:  job = job.model_copy(update={"status": JobStatus.DONE})
+      Good: job.status = JobStatus.DONE
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: typed property assignment / typed record constructor
+      references:
+        - https://docs.pydantic.dev/latest/concepts/models/#model-copy
     pattern-regex: '\.model_copy\((?:[^()]|\([^()]*\))*?\bupdate\s*='
 
   - id: no-object-type
@@ -16,9 +27,20 @@ rules:
     paths:
       include: ["*.py"]
     severity: ERROR
-    message: >-
+    message: |
       ": object" is a banned type. The application must use explicit types. The app has been running for
       half a year: check the logs, read the documentation, probe the external services. Typing is required.
+      Why: object accepts everything and allows nothing, so the code narrows it again with isinstance or casts; the real shape is never written down.
+      Typed-language standard: Java code typed Object fails review; TS unknown must be narrowed before use; Rust has no top type.
+      Bad:  def handle(payload: object) -> object:
+      Good: def handle(payload: WebhookEvent) -> Handled:
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: the concrete type (no top type)
+      references:
+        - https://mypy.readthedocs.io/en/stable/dynamic_typing.html#object-vs-any
     pattern-regex: '(?::|->)[ \t]*object\b'
 
   - id: no-protocol
@@ -26,10 +48,21 @@ rules:
     paths:
       include: ["*.py"]
     severity: ERROR
-    message: >-
+    message: |
       "Protocol" is banned. Use ABC and define a base class that is inherited, for more clarity.
       We always use ABC for repo consistency and to define a clear interface that must be shared
       by all services/providers.
+      Why: a Protocol is matched by shape, so nothing in the implementing class says which contract it fulfils; an ABC is named at the class and refuses to build while a method is missing.
+      Typed-language standard: Java/C# "class X implements Interface", Rust "impl Trait for X": the contract is declared at the implementation.
+      Bad:  class Storage(Protocol):  def save(self, path: Path) -> Saved: ...
+      Good: class Storage(ABC):  @abstractmethod  def save(self, path: Path) -> Saved: ...   and   class DriveStorage(Storage):
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: nominal interface declared at the implementation
+      references:
+        - https://docs.python.org/3/library/abc.html
     pattern-regex: '\bclass[ \t]+\w+\([^)]*\bProtocol\b|\bimport\b[^\n]*\bProtocol\b'
 
   - id: no-frozen-class-keyword
@@ -37,9 +70,20 @@ rules:
     paths:
       include: ["*.py"]
     severity: ERROR
-    message: >-
+    message: |
       "(BaseModel, frozen=True)" is banned. Use model_config = ConfigDict(frozen=True) for more clarity.
       If the class is a service, define a normal class with __init__ instead.
+      Why: one place for a model's settings: a reader looks at model_config and sees all of them.
+      Typed-language standard: Kotlin data class with val / C# record: immutability is declared once, in the type's body.
+      Bad:  class Price(BaseModel, frozen=True):
+      Good: class Price(BaseModel):  model_config = ConfigDict(frozen=True)
+    metadata:
+      category: readability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: immutability declared in the type body (record, data class)
+      references:
+        - https://docs.pydantic.dev/latest/concepts/config/
     pattern-regex: '\bclass[ \t]+\w+\([^)]*\bfrozen[ \t]*=[ \t]*True'
 
   - id: no-compose-constructor
@@ -47,9 +91,20 @@ rules:
     paths:
       include: ["*.py"]
     severity: ERROR
-    message: >-
+    message: |
       Services take ready-built parts in __init__ only (constructor injection, built in web/dependencies.py
       or the job entry). No compose or alternate constructors.
+      Why: a compose classmethod builds its own dependencies, so tests cannot hand in a fake and the object graph is spread over every class.
+      Typed-language standard: constructor injection from one composition root (Spring, ASP.NET Core).
+      Bad:  @classmethod  def compose(cls) -> Uploader: return cls(DriveClient())
+      Good: Uploader(drive=drive)   built in web/dependencies.py or the job entry
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: constructor injection from a composition root
+      references:
+        - https://blog.ploeh.dk/2011/07/28/CompositionRoot/
     pattern-regex: '@classmethod\s*\n\s*def\s+compose\b'
 
   - id: no-dynamic-import
@@ -57,12 +112,22 @@ rules:
     paths:
       include: ["*.py"]
     severity: ERROR
-    message: >-
+    message: |
       Dynamic imports (importlib) are banned: use ordinary top-level imports everywhere. For different
       providers use base.py with ProviderBase(ABC) that other providers implement; for the registry use
       registry.py with the factory pattern and explicitly mapped providers. Use pathlib for filesystem paths.
       The application knows its dependencies at development time, so there is little reason to discover
       them at runtime. Explicit imports make the architecture easier to understand, test, maintain and refactor.
+      Typed-language standard: Go, Rust and Java imports are static and resolved at compile time.
+      Bad:  module = importlib.import_module(f"ofmhelpers.integrations.{name}.provider")
+      Good: from ofmhelpers.integrations.kie.provider import KieProvider   and   MappingProxyType({ProviderType.KIE: KieProvider}) in registry.py
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: static imports resolved at compile time
+      references:
+        - https://docs.python.org/3/reference/import.html
     pattern-regex: '\bimportlib\b|\b__import__\s*\('
 
   - id: no-register-decorator
@@ -70,10 +135,21 @@ rules:
     paths:
       include: ["*.py"]
     severity: ERROR
-    message: >-
+    message: |
       Registration decorators (@register_provider, @register_llm) are banned. For different providers use
       base.py with ProviderBase(ABC) that other providers implement; for the registry use registry.py with
       the factory pattern and explicitly mapped providers.
+      Why: a decorator fills a global table as a side effect of importing the module, so what is registered depends on what happened to be imported.
+      Typed-language standard: DI containers configured in one composition root (Spring @Configuration, ASP.NET Core services.Add...).
+      Bad:  @register_provider  class KieProvider(ProviderBase):
+      Good: class ProviderFactory:  def __init__(self) -> None: self._classes = MappingProxyType({ProviderType.KIE: KieProvider})
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: explicit registry in the composition root
+      references:
+        - https://blog.ploeh.dk/2010/02/03/ServiceLocatorisanAnti-Pattern
     pattern-regex: '^\s*@register_\w+'
 
   - id: closed-set-is-strenum
@@ -81,10 +157,21 @@ rules:
     paths:
       include: ["src/**/*.py"]
     severity: ERROR
-    message: >-
+    message: |
       A closed set of values is a StrEnum (owner 2026-12-01: 'why this isnt enum???'). Define one
       StrEnum in the lowest module that owns the set and use its members at every call site; a
       single-value Literal tag of a discriminated union stays.
+      Why: a Literal of strings is retyped at every signature that carries it; a StrEnum is one named type the code imports.
+      Typed-language standard: Rust/Kotlin/Java enum + exhaustive match/when/switch.
+      Bad:  kind: Literal["image", "video"]
+      Good: class MediaKind(StrEnum):  IMAGE = "image"  VIDEO = "video"   and   kind: MediaKind
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: enum + exhaustive match
+      references:
+        - https://docs.python.org/3/library/enum.html#enum.StrEnum
     pattern-regex: '\bLiteral\[\s*(?:"[^"\n]*"|''[^''\n]*'')\s*,\s*(?:"|'')'
 
   - id: no-boolean-trap-noqa
@@ -92,9 +179,21 @@ rules:
     paths:
       include: ["*.py"]
     severity: ERROR
-    message: >-
+    message: |
       Positional boolean parameters are banned: make the flag keyword-only (`*, flag: bool`).
       Silencing FBT001/FBT002/FBT003 is not allowed.
       https://docs.astral.sh/ruff/rules/boolean-type-hint-positional-argument/
       https://docs.astral.sh/ruff/rules/boolean-default-value-positional-argument/
+      Why: export(path, True) does not say what True means; the reader opens the definition.
+      Typed-language standard: Swift and Kotlin named arguments; C# named arguments for bool parameters.
+      Bad:  def export(path: Path, overwrite: bool) -> None:   called as   export(path, True)
+      Good: def export(path: Path, *, overwrite: bool) -> None:   called as   export(path, overwrite=True)
+    metadata:
+      category: readability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: named arguments
+      references:
+        - https://docs.astral.sh/ruff/rules/boolean-type-hint-positional-argument/
+        - https://docs.astral.sh/ruff/rules/boolean-default-value-positional-argument/
     pattern-regex: '(?i)#\s*(?:ruff:\s*)?noqa\s*:[^\n]*\bFBT00[123]\b'
