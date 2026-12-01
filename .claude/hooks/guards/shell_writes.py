@@ -16,7 +16,7 @@ from guards.event import (
     defined_names,
     git_timeout,
 )
-from guards.no_comments import GETATTR_CHECKER, checker
+from guards.no_comments import GETATTR_CHECKER, spots_of
 from guards.skills import loaded, required
 
 NAME = "shell_writes"
@@ -121,8 +121,8 @@ def named_by(command: str, path: str) -> bool:
 def problems(event: HookEvent, files: list[ChangedFile]) -> list[str]:
     paths = [f.path for f in files]
     crlf = [p for p in paths if b"\r\n" in (ROOT / p).read_bytes()]
-    spots = checker().problems(ROOT, paths)
-    banned = checker(GETATTR_CHECKER).problems(ROOT, paths)
+    spots = spots_of(paths)
+    banned = spots_of(paths, GETATTR_CHECKER)
     missing = sorted({s for f in files for s in f.skills() if not loaded(event, s)})
     found = []
     if crlf:

@@ -2,18 +2,15 @@
 
 import json
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 from jsonschema import Draft202012Validator
 
-from ofmhelpers.integrations.ai_providers import base
-from ofmhelpers.integrations.ai_providers.base import (
-    Provider,
-    TaskState,
-    provider_names,
-)
+from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.catalog import catalog, get_spec, models_for
 from ofmhelpers.integrations.ai_providers.kie.provider import KieProvider
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 
 KIE_MODELS = {
     "nano-banana-pro",
@@ -37,7 +34,7 @@ KIE_MODELS = {
 
 
 def test_providers_in_select_order():
-    assert provider_names() == [
+    assert ProviderFactory().names() == [
         "kie",
         "higgsfield",
         "runninghub",
@@ -154,17 +151,22 @@ def plugin_provider(tmp_path, monkeypatch):
             del task_id
             return TaskState(state="done", urls=["https://plugin/out.png"])
 
-    monkeypatch.setitem(base._registered().classes, "plugin", PluginProvider)
+    plugged = MappingProxyType(
+        {**ProviderFactory().classes(), "plugin": PluginProvider},
+    )
+    monkeypatch.setattr(ProviderFactory, "classes", lambda _self: plugged)
     catalog.cache_clear()
     yield PluginProvider
     catalog.cache_clear()
 
 
-def test_a_new_provider_needs_nothing_but_its_class_and_catalog(plugin_provider):
-    assert base.provider_class("plugin") is plugin_provider
+def test_a_new_provider_needs_its_class_its_registry_entry_and_its_catalog(
+    plugin_provider,
+):
+    assert ProviderFactory().provider_class("plugin") is plugin_provider
     assert get_spec("plugin:toy/v1").provider == "plugin"
 
 
 def test_a_dropped_provider_is_gone_again():
-    assert "plugin" not in provider_names()
+    assert "plugin" not in ProviderFactory().names()
     assert not models_for("plugin")

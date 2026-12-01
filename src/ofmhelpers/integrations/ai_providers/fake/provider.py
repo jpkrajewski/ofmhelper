@@ -10,11 +10,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from ofmhelpers.config import settings
-from ofmhelpers.integrations.ai_providers.base import (
-    Provider,
-    TaskState,
-    register_provider,
-)
+from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
+from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderGenerationError,
     ProviderInputError,
@@ -88,11 +85,9 @@ def _ffmpeg(command: list[str]) -> None:
         raise ProviderGenerationError(msg) from exc
 
 
-@register_provider
 class FakeProvider(Provider):
-    name = "fake"
+    name = ProviderType.FAKE
     label = "Fake AI (testing)"
-    rank = 1000
     needs_key = True
     testing = True
 
@@ -143,11 +138,9 @@ class FakeProvider(Provider):
         return dest
 
 
-@register_provider
 class FakeRedFirstProvider(FakeProvider):
-    name = "fake_red_first"
+    name = ProviderType.FAKE_RED_FIRST
     label = "Fake AI: red first, then green"
-    rank = 1001
 
     @classmethod
     def default_key(cls) -> str | None:
@@ -159,11 +152,9 @@ class FakeRedFirstProvider(FakeProvider):
         return "gg=1.5"
 
 
-@register_provider
 class FakeChaosProvider(FakeProvider):
-    name = "fake_chaos"
+    name = ProviderType.FAKE_CHAOS
     label = "Fake AI: every piece fails once"
-    rank = 1002
 
     @classmethod
     def default_key(cls) -> str | None:

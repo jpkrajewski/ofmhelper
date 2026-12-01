@@ -1,21 +1,13 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib.util
 import sys
 lazy from collections.abc import Callable
 lazy from pathlib import Path
 
 import pytest
 import requests
+import ui_check
 from pydantic import BaseModel
-from repo_paths import REPO
-
-sys.path.insert(0, str(REPO / "scripts"))
-_spec = importlib.util.spec_from_file_location("ui_check", REPO / "scripts/ui_check.py")
-assert _spec is not None
-assert _spec.loader is not None
-ui_check = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(ui_check)
 
 POST = "**/clone/run"
 APP = "http://ofmhelpers:8000"
@@ -198,7 +190,7 @@ def test_a_dev_app_that_does_not_answer_exits_2_and_ends_on_down(
     monkeypatch.setenv("OFM_UI_PASSWORD", "not-the-real-one")
     monkeypatch.setenv("OFM_UI_BASE_URL", "http://nowhere:1")
 
-    def refused(*_args: object, **_kwargs: object) -> None:
+    def refused(*_args: str, **_kwargs: str) -> None:
         raise requests.ConnectionError
 
     monkeypatch.setattr(ui_check.requests, "get", refused)

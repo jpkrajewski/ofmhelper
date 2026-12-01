@@ -16,6 +16,12 @@ class LLMUse(StrEnum):
     CHAT = "chat"
 
 
+class LLMType(StrEnum):
+    CEREBRAS = "cerebras"
+    GEMINI = "gemini"
+    GROQ = "groq"
+
+
 class MediaKind(StrEnum):
     IMAGE = "image"
     VIDEO = "video"

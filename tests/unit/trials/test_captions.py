@@ -9,6 +9,7 @@ from ofmhelpers.features.trials import captions, media
 from ofmhelpers.features.trials.captions import CHOICES, Captions, ReelNotes
 from ofmhelpers.features.trials.state import CAPTION_MAX
 from ofmhelpers.integrations.llm import LLMUnavailableError, LLMUse, MediaKind
+from ofmhelpers.integrations.llm.registry import LLMFactory
 
 
 class _Model:
@@ -35,10 +36,10 @@ def models(monkeypatch):
         property(lambda _s: ["g1", "g2"]),
     )
 
-    def get_llm(use, provider):
+    def create(_factory, use, provider):
         return _Model(provider, asked, answers, video=use is LLMUse.VIDEO)
 
-    monkeypatch.setattr(captions, "get_llm", get_llm)
+    monkeypatch.setattr(LLMFactory, "create", create)
     monkeypatch.setattr(media, "ai_proxy", lambda src: src.with_suffix(".ai.mp4"))
     return asked, answers
 

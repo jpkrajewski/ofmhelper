@@ -7,11 +7,8 @@ lazy from pathlib import Path
 from pydantic import BaseModel, model_serializer
 
 from ofmhelpers.config import settings
-from ofmhelpers.integrations.ai_providers.base import (
-    Provider,
-    TaskState,
-    register_provider,
-)
+from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
+from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.elyum.client import ElyumClient
 from ofmhelpers.integrations.ai_providers.elyum.models import (
     FAILED,
@@ -28,11 +25,9 @@ FILE_ID_PREFIX = "file_"
 _CITE = re.compile(r"@(Image|Video|Audio)(\d+)")
 
 
-@register_provider
 class ElyumProvider(Provider):
-    name = "elyum"
+    name = ProviderType.ELYUM
     label = PROVIDER
-    rank = 30
     idempotent_submit = True
 
     def __init__(self, api_key: str) -> None:

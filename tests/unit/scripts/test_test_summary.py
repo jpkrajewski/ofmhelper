@@ -1,19 +1,9 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib.util
 import json
 lazy from pathlib import Path
 
-from repo_paths import REPO
-
-_spec = importlib.util.spec_from_file_location(
-    "test_summary",
-    REPO / "scripts/test_summary.py",
-)
-assert _spec is not None
-assert _spec.loader is not None
-test_summary = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(test_summary)
+import test_summary
 
 
 def _test(nodeid: str, outcome: str, seconds: float) -> dict:

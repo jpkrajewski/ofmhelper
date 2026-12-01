@@ -21,6 +21,7 @@ from ofmhelpers.integrations.llm.base import Answered
 from ofmhelpers.integrations.llm.gemini.fake import FAKE_KEY, FAKE_KEY_2, fake_gemini
 from ofmhelpers.integrations.llm.groq.fake import FAKE_KEY as GROQ_KEY
 from ofmhelpers.integrations.llm.groq.fake import fake_groq
+from ofmhelpers.integrations.llm.registry import LLMFactory
 from ofmhelpers.media import fake_media
 
 GLITCHY = {
@@ -141,7 +142,7 @@ def test_the_tokens_the_answer_used_are_kept(video, monkeypatch):
                 output_tokens=80,
             )
 
-    monkeypatch.setattr(check_module, "get_llm", lambda *a, **k: Counted())
+    monkeypatch.setattr(LLMFactory, "create", lambda *a, **k: Counted())
     whole = settings.clone_ai_check.deadline_s
     asked = time.monotonic()
 

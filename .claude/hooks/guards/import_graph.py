@@ -1,9 +1,8 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib.util
 import re
-from typing import Any
-lazy from types import ModuleType
+import subprocess
+import sys
 
 from guards.event import ROOT, Guard, HookEvent, Verdict, context, deny
 from guards.review import AGENTS, REVIEWER_AGENT, SHELLS, is_review_agent
@@ -11,7 +10,7 @@ from guards.review import AGENTS, REVIEWER_AGENT, SHELLS, is_review_agent
 NAME = "import_graph_before_review"
 KIMI_REVIEW = re.compile(r"kimi[/\\]ask\.py\s+review")
 SCRIPT = ROOT / "scripts" / "import_graph.py"
-LEVELS = ("area", "group")
+GRAPH_TIMEOUT_S = 60
 FIX_FIRST = (
     "CLAUDE.md LAYERS STAY SEPARATE (.claude/rules/layers.md): the import graph "
     "(scripts/import_graph.py) runs before every review and found what the review "
@@ -27,26 +26,16 @@ FOUND = (
 )
 
 
-def script() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("import_graph", SCRIPT)
-    if spec is None or spec.loader is None:
-        msg = f"cannot load {SCRIPT}"
-        raise ImportError(msg)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def problems(graph: Any) -> list[str]:
-    return [
-        *(f"layer break: {e.source} -> {e.target}" for e in graph.layer_breaks()),
-        *(
-            f"packages import each other: {p.first} <-> {p.second}"
-            for level in LEVELS
-            for p in graph.mutual(level)
-        ),
-        *(f"import cycle: {' <-> '.join(c)}" for c in graph.cycles(eager_only=True)),
-    ]
+def graph_report() -> list[str]:
+    done = subprocess.run(
+        [sys.executable, str(SCRIPT), "--problems"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=GRAPH_TIMEOUT_S,
+        check=True,
+    )
+    return done.stdout.splitlines()
 
 
 def is_review_start(event: HookEvent) -> bool:
@@ -59,13 +48,13 @@ def is_review_start(event: HookEvent) -> bool:
 def check(event: HookEvent) -> Verdict | None:
     if not is_review_start(event):
         return None
-    graph = script().graph()
-    found = "\n".join(problems(graph))
+    modules, *problems = graph_report()
+    found = "\n".join(problems).strip()
     if found and event.hook_event_name == "PreToolUse":
         return deny(NAME, FIX_FIRST.format(found=found))
     if found:
         return context(NAME, FOUND.format(found=found))
-    return context(NAME, CLEAN.format(modules=len(graph.modules)))
+    return context(NAME, CLEAN.format(modules=modules))
 
 
 GUARD = Guard(

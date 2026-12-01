@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib.util
 from functools import lru_cache
 from pathlib import Path
 from typing import cast
@@ -27,9 +26,7 @@ def threshold() -> float:
 
 def available() -> bool:
     path = settings.repurpose.sscd_model
-    if not path or not Path(path).is_file():
-        return False
-    return importlib.util.find_spec("torch") is not None
+    return path is not None and Path(path).is_file()
 
 
 @lru_cache(maxsize=1)

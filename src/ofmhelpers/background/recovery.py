@@ -19,8 +19,8 @@ from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.notifications import service as notifications
 from ofmhelpers.features.trials import folder as trials_folder
 from ofmhelpers.integrations.ai_providers import tasks
-from ofmhelpers.integrations.ai_providers.base import get_provider
 from ofmhelpers.integrations.ai_providers.errors import ProviderError
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +64,7 @@ def settle_job(parts: list[tasks.ProviderTask], active: set[str] | None) -> str:
         return "expired"
     pending = False
     for task in parts:
-        provider = get_provider(task.provider, task.api_key)
+        provider = ProviderFactory().create(task.provider, task.api_key)
         state = provider.status(task.task_id)
         if state.state == "failed":
             tasks.forget(job_id)

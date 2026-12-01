@@ -1,17 +1,9 @@
 # noqa: CPY001
 
-import importlib.util
 import json
-from pathlib import Path
 
 import pytest
-
-script_path = Path(__file__).parents[3] / "scripts" / "quality_metrics.py"
-spec = importlib.util.spec_from_file_location("quality_metrics", script_path)
-assert spec is not None
-assert spec.loader is not None
-quality_metrics = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(quality_metrics)
+import quality_metrics
 
 
 def analyze_source(tmp_path, source, blocks):

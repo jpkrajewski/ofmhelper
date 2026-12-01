@@ -1,20 +1,10 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib.util
 import json
 from datetime import UTC, datetime, timedelta
 lazy from pathlib import Path
 
-from repo_paths import REPO
-
-_spec = importlib.util.spec_from_file_location(
-    "self_learn",
-    REPO / "scripts/self_learn.py",
-)
-assert _spec is not None
-assert _spec.loader is not None
-self_learn = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(self_learn)
+import self_learn
 
 NOW = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
 

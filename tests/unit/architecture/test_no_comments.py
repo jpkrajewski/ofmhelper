@@ -1,17 +1,10 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib.util
 from pathlib import Path
 
+import check_no_comments as check
+
 ROOT = Path(__file__).resolve().parents[3]
-SPEC = importlib.util.spec_from_file_location(
-    "check_no_comments",
-    ROOT / "scripts" / "check_no_comments.py",
-)
-assert SPEC is not None
-assert SPEC.loader is not None
-check = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(check)
 
 
 def test_the_whole_repo_has_no_comments_or_docstrings():

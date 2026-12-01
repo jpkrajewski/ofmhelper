@@ -27,10 +27,9 @@ from ofmhelpers.integrations.llm import (
     LLMUse,
     MediaKind,
     Prompt,
-    get_llm,
-    llm_class,
 )
 from ofmhelpers.integrations.llm.frames import contact_sheet, still_times, video_seconds
+from ofmhelpers.integrations.llm.registry import LLMFactory
 lazy from ofmhelpers.integrations.llm.base import Answered
 
 logger = logging.getLogger(__name__)
@@ -161,7 +160,7 @@ def _ask(prompt: Prompt, deadline: float) -> Answered[CloneAiVerdict] | _NoAnswe
             )
         kind, _, named = name.partition(":")
         try:
-            cls = llm_class(kind.strip().lower())
+            cls = LLMFactory().llm_class(kind.strip().lower())
         except LLMConfigError as exc:
             said.append(_said(name, exc))
             logger.exception("AI check: %s not set up", name)
@@ -180,10 +179,18 @@ def _ask(prompt: Prompt, deadline: float) -> Answered[CloneAiVerdict] | _NoAnswe
                 )
             entry = f"{name} (key {number} of {len(keys)})" if len(keys) > 1 else name
             try:
-                return get_llm(LLMUse.VIDEO, provider=name, api_key=key).answered(
-                    prompt,
-                    CloneAiVerdict,
-                    deadline=deadline,
+                return (
+                    LLMFactory()
+                    .create(
+                        LLMUse.VIDEO,
+                        provider=name,
+                        api_key=key,
+                    )
+                    .answered(
+                        prompt,
+                        CloneAiVerdict,
+                        deadline=deadline,
+                    )
                 )
             except LLMQuotaError as exc:
                 said.append(_said(entry, exc))

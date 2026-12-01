@@ -266,6 +266,7 @@ docstring-code-format = true
 # Only tests/: without it pytest walks the whole checkout (uploads/,
 # downloads/, kieai_out/ ...) over the Docker bind mount -- 35 s per run.
 testpaths = ["tests"]
+pythonpath = ["scripts", ".claude/hooks"]
 # Applied by folder in tests/conftest.py (tests/<kind>/); `live`, `slow`
 # and `snapshot` are set per test.
 markers = [

@@ -8,11 +8,8 @@ from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, SavedKeys
-from ofmhelpers.integrations.ai_providers.base import (
-    Provider,
-    provider_class,
-    provider_classes,
-)
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
+lazy from ofmhelpers.integrations.ai_providers.base import Provider
 lazy from ofmhelpers.integrations.ai_providers.tasks import ProviderTask
 
 logger = logging.getLogger(__name__)
@@ -60,11 +57,11 @@ class Keys(BaseModel):
         return [*([default] if default else []), *provider.env_keys()]
 
     def prefill(self, provider: str) -> str:
-        cls = provider_class(provider)
+        cls = ProviderFactory().provider_class(provider)
         return next(iter([*self._own(cls), *self._env(cls)]), "")
 
     def for_run(self, provider: str, model: str, typed: str) -> str:
-        cls = provider_class(provider)
+        cls = ProviderFactory().provider_class(provider)
         typed = "" if typed.strip() == SAVED_KEY else typed.strip()
         known = [*self._own(cls), *self._env(cls)]
         if typed and typed not in known:
@@ -82,7 +79,7 @@ def keep_used(user_id: int, made: list[ProviderTask]) -> None:
         return
     saved = users.api_keys(user_id)
     for task in made:
-        cls = provider_class(task.provider)
+        cls = ProviderFactory().provider_class(task.provider)
         slot = cls.key_slot(_model_id(task.model))
         if not cls.needs_key or not task.api_key or task.api_key in cls.env_keys():
             continue
@@ -94,7 +91,7 @@ def keep_used(user_id: int, made: list[ProviderTask]) -> None:
 
 
 def prefilled(user_id: int | None) -> MappingProxyType[str, str]:
-    names = [cls.name for cls in provider_classes().values()]
+    names = ProviderFactory().names()
     if user_id is None:
         return MappingProxyType(dict.fromkeys(names, ""))
     keys = Keys.of(user_id)
@@ -104,4 +101,4 @@ def prefilled(user_id: int | None) -> MappingProxyType[str, str]:
 
 
 def known_provider(provider: str) -> None:
-    provider_class(provider)
+    ProviderFactory().provider_class(provider)

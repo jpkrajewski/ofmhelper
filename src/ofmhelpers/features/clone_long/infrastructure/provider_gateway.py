@@ -36,7 +36,6 @@ from ofmhelpers.integrations.ai_providers import runner, self_heal, tasks
 from ofmhelpers.integrations.ai_providers.base import (
     Provider,
     TaskState,
-    provider_class,
     uploader,
 )
 from ofmhelpers.integrations.ai_providers.errors import (
@@ -49,6 +48,7 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 lazy from ofmhelpers.integrations.ai_providers.spec import Fields, ModelSpec, Payload
 
 logger = logging.getLogger(__name__)
@@ -62,7 +62,7 @@ def long_clone_targets() -> MappingProxyType[str, CloneTarget]:
 def _offered_targets(*, production: bool) -> MappingProxyType[str, CloneTarget]:
     found: dict[str, CloneTarget] = {}
     for name, target in clone_targets().items():
-        testing = provider_class(name).testing
+        testing = ProviderFactory().provider_class(name).testing
         if target.long_clone and not (production and testing):
             found[name] = target
     return MappingProxyType(found)

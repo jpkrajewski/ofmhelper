@@ -4,6 +4,7 @@ import io
 import json
 import re
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,12 +19,12 @@ from ofmhelpers.db.jobs.store import create_job, get_job, list_jobs, set_job_pre
 from ofmhelpers.features.account.keys import SAVED_KEY
 from ofmhelpers.features.assets import store as task_helper_uploads
 from ofmhelpers.features.downloads import videos as download_videos_router
-from ofmhelpers.integrations.ai_providers import base
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.catalog import catalog
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
 from ofmhelpers.integrations.ai_providers.higgsfield.provider import HiggsfieldProvider
 from ofmhelpers.integrations.ai_providers.kie.provider import KieProvider
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 from ofmhelpers.media.video_probe import duration_s, video_size
 from ofmhelpers.web.main import app
 from ofmhelpers.web.routers.task_helpers import job_status_payload
@@ -647,7 +648,10 @@ def plugin(tmp_path, monkeypatch):
             dest.write_bytes(b"x")
             return dest
 
-    monkeypatch.setitem(base._registered().classes, "plugin", PluginProvider)
+    plugged = MappingProxyType(
+        {**ProviderFactory().classes(), "plugin": PluginProvider},
+    )
+    monkeypatch.setattr(ProviderFactory, "classes", lambda _self: plugged)
     catalog.cache_clear()
     yield sent
     catalog.cache_clear()

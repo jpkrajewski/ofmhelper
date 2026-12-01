@@ -16,14 +16,13 @@ from ofmhelpers.integrations.llm import (
     MediaPart,
     Prompt,
     TextPart,
-    get_llm,
-    llm_names,
 )
 from ofmhelpers.integrations.llm.chat_completions import strict_schema
 from ofmhelpers.integrations.llm.fakes import example
 from ofmhelpers.integrations.llm.frames import contact_sheet
 from ofmhelpers.integrations.llm.gemini.fake import MODELS
 from ofmhelpers.integrations.llm.models import Usage
+from ofmhelpers.integrations.llm.registry import LLMFactory
 from ofmhelpers.media import fake_media
 
 
@@ -56,7 +55,7 @@ def test_an_empty_prompt_is_refused():
 
 
 def test_every_provider_is_registered():
-    assert llm_names() == ["cerebras", "gemini", "groq"]
+    assert LLMFactory().names() == ["cerebras", "gemini", "groq"]
 
 
 def test_the_gemini_fake_serves_every_model_the_default_chain_asks():
@@ -86,7 +85,7 @@ def test_each_kind_of_work_has_its_own_default(monkeypatch):
     for name in ("GEMINI_API_KEY", "GROQ_API_KEY"):
         monkeypatch.setenv(name, f"key-{name}")
 
-    video, chat = get_llm(LLMUse.VIDEO), get_llm(LLMUse.CHAT)
+    video, chat = LLMFactory().create(LLMUse.VIDEO), LLMFactory().create(LLMUse.CHAT)
 
     assert (video.name, video.model, video.api_key) == (
         "gemini",
@@ -99,26 +98,26 @@ def test_each_kind_of_work_has_its_own_default(monkeypatch):
 def test_a_default_may_name_its_model(monkeypatch):
     monkeypatch.setenv("CEREBRAS_API_KEY", "k")
     monkeypatch.setenv("LLM_DEFAULT_VIDEO", "Cerebras:gpt-oss-120b")
-    found = get_llm(LLMUse.VIDEO)
+    found = LLMFactory().create(LLMUse.VIDEO)
     assert (found.name, found.model) == ("cerebras", "gpt-oss-120b")
 
 
 def test_a_named_provider_overrides_the_default(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "k")
-    found = get_llm(LLMUse.VIDEO, provider="groq:openai/gpt-oss-20b")
+    found = LLMFactory().create(LLMUse.VIDEO, provider="groq:openai/gpt-oss-20b")
     assert (found.name, found.model) == ("groq", "openai/gpt-oss-20b")
 
 
 def test_an_unknown_provider_is_a_setup_error(monkeypatch):
     monkeypatch.setenv("LLM_DEFAULT_CHAT", "nope")
     with pytest.raises(LLMConfigError, match="Unknown language-model provider: nope"):
-        get_llm(LLMUse.CHAT)
+        LLMFactory().create(LLMUse.CHAT)
 
 
 def test_no_configured_key_is_a_setup_error(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(LLMConfigError, match="Gemini: no API key configured"):
-        get_llm(LLMUse.VIDEO)
+        LLMFactory().create(LLMUse.VIDEO)
 
 
 class _Inner(BaseModel):

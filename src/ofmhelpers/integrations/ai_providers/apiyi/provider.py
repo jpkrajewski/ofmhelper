@@ -20,11 +20,8 @@ from ofmhelpers.integrations.ai_providers.apiyi.keys import (
     slot_of,
 )
 from ofmhelpers.integrations.ai_providers.apiyi.models import PROVIDER
-from ofmhelpers.integrations.ai_providers.base import (
-    Provider,
-    TaskState,
-    register_provider,
-)
+from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
+from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import ProviderError
 lazy from ofmhelpers.integrations.ai_providers.schema import KeySlot
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
@@ -32,11 +29,9 @@ lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 logger = logging.getLogger(__name__)
 
 
-@register_provider
 class ApiyiProvider(Provider):
-    name = "apiyi"
+    name = ProviderType.APIYI
     label = PROVIDER
-    rank = 40
 
     def __init__(self, api_key: str) -> None:
         super().__init__(api_key)

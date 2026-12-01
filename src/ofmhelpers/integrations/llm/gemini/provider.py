@@ -13,7 +13,7 @@ lazy from google.genai import types
 lazy from pydantic import BaseModel
 
 from ofmhelpers.config import settings
-from ofmhelpers.integrations.llm.base import LLMProvider, register_llm
+from ofmhelpers.integrations.llm.base import LLMProvider
 from ofmhelpers.integrations.llm.errors import (
     LLMAuthError,
     LLMConfigError,
@@ -25,6 +25,7 @@ from ofmhelpers.integrations.llm.errors import (
     LLMUnavailableError,
 )
 from ofmhelpers.integrations.llm.models import (
+    LLMType,
     MediaKind,
     MediaPart,
     Reply,
@@ -52,9 +53,8 @@ _TRANSIENT = (HTTPStatus.REQUEST_TIMEOUT, _CANCELLED)
 _DURATION = re.compile(r"^(\d+(?:\.\d+)?)s$")
 
 
-@register_llm
 class GeminiLLM(LLMProvider):
-    name = "gemini"
+    name = LLMType.GEMINI
     label = "Gemini"
     media = frozenset(MediaKind)
 

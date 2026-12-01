@@ -1,20 +1,9 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib.util
 import itertools
-import sys
 
+import affected_tests
 from repo_paths import REPO
-
-sys.path.insert(0, str(REPO / "scripts"))
-_spec = importlib.util.spec_from_file_location(
-    "affected_tests",
-    REPO / "scripts/affected_tests.py",
-)
-assert _spec is not None
-assert _spec.loader is not None
-affected_tests = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(affected_tests)
 
 
 def test_a_nav_change_runs_the_nav_and_chrome_tests():

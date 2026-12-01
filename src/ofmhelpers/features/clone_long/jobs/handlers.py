@@ -48,7 +48,7 @@ from ofmhelpers.features.clone_long.infrastructure.workspace import (
 from ofmhelpers.features.clone_long.pricing import rate
 from ofmhelpers.features.jobs.runner import Deferred, run_job
 from ofmhelpers.integrations.ai_providers import tasks
-from ofmhelpers.integrations.ai_providers.base import get_provider
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 lazy from ofmhelpers.db.jobs.schema import ResultFile
 lazy from ofmhelpers.features.clone_long.domain.models import JobRecord
 
@@ -126,7 +126,7 @@ class LongVideoJob:
         )
         workspace = Workspace(self.job_id, tools)
         gateway = WanGenerationGateway(
-            get_provider(request.provider, self.api_key),
+            ProviderFactory().create(request.provider, self.api_key),
             target,
             self.job_id,
         )

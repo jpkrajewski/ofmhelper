@@ -1,8 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib
-
-import pytest
+from repo_paths import SRC
 from starlette.middleware.sessions import SessionMiddleware
 
 from ofmhelpers.config import settings
@@ -29,8 +27,8 @@ def test_auth_policy_lives_on_the_middleware():
     assert callable(AuthMiddleware.actor)
     assert callable(AuthMiddleware.require)
 
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module("ofmhelpers.web.auth")
+    assert not (SRC / "web" / "auth.py").exists()
+    assert not (SRC / "web" / "auth").exists()
 
 
 def test_allowlist_comes_from_settings():

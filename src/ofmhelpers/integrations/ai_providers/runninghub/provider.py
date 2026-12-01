@@ -3,11 +3,8 @@
 lazy from pathlib import Path
 
 from ofmhelpers.config import settings
-from ofmhelpers.integrations.ai_providers.base import (
-    Provider,
-    TaskState,
-    register_provider,
-)
+from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
+from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
 from ofmhelpers.integrations.ai_providers.runninghub.client import RunningHubClient
 from ofmhelpers.integrations.ai_providers.runninghub.models import (
@@ -22,11 +19,9 @@ lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 WIRE_TYPE = "x-wire"
 
 
-@register_provider
 class RunningHubProvider(Provider):
-    name = "runninghub"
+    name = ProviderType.RUNNINGHUB
     label = "RunningHub"
-    rank = 20
 
     def __init__(self, api_key: str) -> None:
         super().__init__(api_key)

@@ -1,23 +1,18 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib
 import logging
-import pkgutil
 import subprocess
 import tempfile
 import time
 from abc import ABC, abstractmethod
-from functools import lru_cache
 from pathlib import Path
-from types import MappingProxyType
 from typing import ClassVar
 lazy from collections.abc import Callable
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.llm.errors import (
-    LLMConfigError,
     LLMError,
     LLMInputError,
     LLMOutputError,
@@ -258,67 +253,6 @@ def _videos_as_sheets(prompt: Prompt, work: Path) -> Prompt:
     return extended
 
 
-class _Registered(BaseModel):
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-
-    classes: dict[str, type[LLMProvider]] = Field(default_factory=dict)
-
-
-@lru_cache(maxsize=1)
-def _registered() -> _Registered:
-    return _Registered()
-
-
-def register_llm[P: type[LLMProvider]](cls: P) -> P:
-    _registered().classes[cls.name] = cls
-    return cls
-
-
-@lru_cache(maxsize=1)
-def _import_providers() -> None:
-    package = importlib.import_module("ofmhelpers.integrations.llm")
-    for module in pkgutil.iter_modules(package.__path__):
-        if module.ispkg:
-            try:
-                importlib.import_module(f"{package.__name__}.{module.name}.provider")
-            except ModuleNotFoundError as exc:
-                if not (exc.name or "").endswith(".provider"):
-                    raise
-
-
-def llm_classes() -> MappingProxyType[str, type[LLMProvider]]:
-    _import_providers()
-    return MappingProxyType(dict(sorted(_registered().classes.items())))
-
-
-def llm_names() -> list[str]:
-    return list(llm_classes())
-
-
-def llm_class(name: str) -> type[LLMProvider]:
-    try:
-        return llm_classes()[name]
-    except KeyError:
-        msg = f"Unknown language-model provider: {name}"
-        raise LLMConfigError(msg) from None
-
-
 def default_for(use: LLMUse) -> str:
     s = settings.llm
     return s.default_video if use is LLMUse.VIDEO else s.default_chat
-
-
-def get_llm(
-    use: LLMUse = LLMUse.CHAT,
-    *,
-    provider: str | None = None,
-    api_key: str | None = None,
-    model: str | None = None,
-) -> LLMProvider:
-    name, _, named_model = (provider or default_for(use)).partition(":")
-    cls = llm_class(name.strip().lower())
-    key = api_key or cls.default_key()
-    if not key:
-        msg = f"{cls.label}: no API key configured"
-        raise LLMConfigError(msg)
-    return cls(key, model or named_model.strip() or cls.default_model())

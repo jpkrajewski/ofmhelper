@@ -19,13 +19,10 @@ from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.jobs.schema import JobsQueued
 from ofmhelpers.features.refusals import NotFoundError, input_refused
 from ofmhelpers.integrations.ai_providers import runner
-from ofmhelpers.integrations.ai_providers.base import (
-    get_provider,
-    provider_class,
-    uploader,
-)
+from ofmhelpers.integrations.ai_providers.base import uploader
 from ofmhelpers.integrations.ai_providers.catalog import catalog, get_spec
 from ofmhelpers.integrations.ai_providers.errors import InvalidInputError
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 lazy from ofmhelpers.features.assets.models import MediaUpload
 lazy from ofmhelpers.integrations.ai_providers.spec import Fields, ModelSpec
 
@@ -116,7 +113,7 @@ def prepare_run(form: AiInput, assets_root: Path, user_id: int) -> PreparedRun:
     head = _head(form.data)
     spec = _spec_for(head)
     api_key = Keys.of(user_id).for_run(spec.provider, spec.key, head.api_key)
-    if provider_class(spec.provider).needs_key and not api_key:
+    if ProviderFactory().provider_class(spec.provider).needs_key and not api_key:
         msg = "API key is required"
         raise GenerateRefusedError(msg)
     try:
@@ -205,7 +202,7 @@ def run_ai(  # noqa: PLR0913, PLR0917
     **values: JsonValue,
 ) -> list[ResultFile]:
     spec = get_spec(model)
-    client = get_provider(provider, api_key)
+    client = ProviderFactory().create(provider, api_key)
     remote: list[str] = []
 
     def on_result_urls(urls: list[str]) -> None:
@@ -234,7 +231,7 @@ def describe(job: Job) -> str:
     spec = catalog().get(str(job.params.get("model")))
     if spec is None:
         return "AI generation"
-    return f"{spec.label} · {provider_class(spec.provider).label}"
+    return f"{spec.label} · {ProviderFactory().provider_class(spec.provider).label}"
 
 
 def pending_message(job: Job) -> str:

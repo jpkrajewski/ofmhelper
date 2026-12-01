@@ -10,12 +10,13 @@ lazy from pathlib import Path
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.ai_providers import tasks
-from ofmhelpers.integrations.ai_providers.base import Provider, provider_classes
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderError,
     ProviderRateLimitError,
     ProviderUnavailableError,
 )
+lazy from ofmhelpers.integrations.ai_providers.base import Provider
+lazy from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 lazy from ofmhelpers.integrations.ai_providers.spec import (
     ModelSpec,
     OutputKind,
@@ -227,7 +228,7 @@ def _ours(cls: type[Provider], api_key: str, task_id: str, key: str) -> bool:
 
 
 def heard(provider: str, key: str, raw: bytes, headers: Mapping[str, str]) -> Heard:  # noqa: PLR0911
-    cls = provider_classes().get(provider)
+    cls = ProviderFactory().classes().get(provider)
     if cls is None:
         return Heard.UNKNOWN
     task_id = cls.callback_task_id(raw, headers)

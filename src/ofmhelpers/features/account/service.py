@@ -21,7 +21,7 @@ from ofmhelpers.features.refusals import NotFoundError, UnavailableError
 from ofmhelpers.features.signin import passwords
 from ofmhelpers.features.storage import dropbox_connect
 from ofmhelpers.features.users import credentials
-from ofmhelpers.integrations.ai_providers.base import provider_classes
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 from ofmhelpers.integrations.short_links.providers import link_providers
 from ofmhelpers.integrations.signin import Provider, linkable, providers
 from ofmhelpers.integrations.stacked import (
@@ -89,7 +89,7 @@ class KeyedProvider(BaseModel):
 def keyed_providers() -> list[KeyedProvider]:
     labels = {
         slot.id: slot.label
-        for cls in provider_classes().values()
+        for cls in ProviderFactory().classes().values()
         if cls.needs_key
         for slot in cls.key_slots()
     } | {cls.key: cls.label() for cls in link_providers().values()}

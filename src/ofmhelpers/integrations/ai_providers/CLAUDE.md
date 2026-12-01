@@ -23,7 +23,7 @@ AI providers behind one interface; every model is catalog data. The /ai form, ru
 
 ## Adding a provider
 In `<name>/`:
-1. `provider.py` (`@register_provider`; map statuses to `TaskState`; how a lost submit is found again, for `self_heal.py`: `idempotent_submit = True` if a resend with the same key answers the request already made, else `callback_url` + `callback_task_id` (+ `callback_signed`) if it calls back -- read its docs for both before writing anything; transport errors set `maybe_made=False` when no connection was made), `models.py` (wire format on `http.Lenient`; failures mapped to `errors.py`), `client.py` on `http.py` + `uploads.py`, only without an official SDK. No upload endpoint: `upload` returns `hosting.link(...)` (APIYI).
+1. `provider.py` (a `ProviderType` member in `constants.py`, its place = its place in the provider select, + a line in `registry.py` `ProviderFactory.classes`; map statuses to `TaskState`; how a lost submit is found again, for `self_heal.py`: `idempotent_submit = True` if a resend with the same key answers the request already made, else `callback_url` + `callback_task_id` (+ `callback_signed`) if it calls back -- read its docs for both before writing anything; transport errors set `maybe_made=False` when no connection was made), `models.py` (wire format on `http.Lenient`; failures mapped to `errors.py`), `client.py` on `http.py` + `uploads.py`, only without an official SDK. No upload endpoint: `upload` returns `hosting.link(...)` (APIYI).
 2. `catalog.json`: `{model_id, label, family, kind, input_schema[, fixed, default_prompt]}`; generate it if the provider publishes schemas (`scripts/sync_<name>_catalog.py`).
 3. `fake.py`: the provider's wire faked for OFM_FAKE_EXTERNALS, one `FAKE_KEY` accepted.
 

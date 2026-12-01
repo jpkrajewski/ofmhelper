@@ -1,7 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
 import argparse
-import importlib
 import logging
 import multiprocessing
 import os
@@ -10,9 +9,13 @@ import sys
 from multiprocessing.connection import wait
 lazy from collections.abc import Sequence
 lazy from multiprocessing.process import BaseProcess
-lazy from types import FrameType
+lazy from types import FrameType, ModuleType
 
+import google.genai
+import googleapiclient.discovery
 import logfire
+import numpy as np
+import yt_dlp
 from rq import Worker
 from rq.worker import DequeueStrategy
 from rq.worker_pool import WorkerPool
@@ -21,14 +24,46 @@ lazy from rq.executions import Execution
 lazy from rq.job import Job
 
 from ofmhelpers.acting import Acting, Via, acting
+from ofmhelpers.background import recovery, sweeps
 from ofmhelpers.cache import QueueJob, QueueName, get_redis
 from ofmhelpers.config import settings
+from ofmhelpers.features.accounts import tracker as accounts_tracker
+from ofmhelpers.features.character_sheet import service as character_sheet_service
+from ofmhelpers.features.clone import service as clone_service
+from ofmhelpers.features.clone_links import review as clone_links_review
+from ofmhelpers.features.clone_links import service as clone_links_service
+from ofmhelpers.features.clone_long.jobs import handlers as clone_long_handlers
+from ofmhelpers.features.cookies import service as cookies_service
+from ofmhelpers.features.distribution import sweep as distribution_sweep
+from ofmhelpers.features.downloads import clean as downloads_clean
+from ofmhelpers.features.downloads import links as downloads_links
+from ofmhelpers.features.edit import service as edit_service
+from ofmhelpers.features.events import bus as events_bus
+from ofmhelpers.features.events import dispatch as events_dispatch
 from ofmhelpers.features.fakes import install_fakes
+from ofmhelpers.features.generate import service as generate_service
+from ofmhelpers.features.handmade import service as handmade_service
+from ofmhelpers.features.jobs import restart as jobs_restart
+from ofmhelpers.features.jobs import runner as jobs_runner
+from ofmhelpers.features.links import page as links_page
+from ofmhelpers.features.links import sync as links_sync
+from ofmhelpers.features.pictures import service as pictures_service
+from ofmhelpers.features.previews import backfill as previews_backfill
+from ofmhelpers.features.reels import watch as reels_watch
+from ofmhelpers.features.reports import asks as reports_asks
+from ofmhelpers.features.repurpose import service as repurpose_service
+from ofmhelpers.features.storage import jobs as storage_jobs
+from ofmhelpers.features.storage import service as storage_service
+from ofmhelpers.features.threads import service as threads_service
+from ofmhelpers.features.trials import folder as trials_folder
+from ofmhelpers.features.trials import posted as trials_posted
+from ofmhelpers.features.uniqify import service as uniqify_service
+from ofmhelpers.features.viral import page as viral_page
+from ofmhelpers.integrations.ai_providers import registry as ai_provider_registry
+from ofmhelpers.integrations.llm import registry as llm_registry
 from ofmhelpers.log import configure_logging
 from ofmhelpers.monitoring.sentry import configure_sentry
 from ofmhelpers.monitoring.telemetry import configure_telemetry, flush_telemetry
-lazy from ofmhelpers.integrations.ai_providers.base import provider_classes
-lazy from ofmhelpers.integrations.llm.base import llm_classes
 
 logger = logging.getLogger("ofmhelpers.background.worker")
 
@@ -72,16 +107,49 @@ class ConfiguredWorker(Worker):
             flush_telemetry()
 
 
-_LAZY_HEAVY = ("google.genai", "googleapiclient.discovery", "numpy", "yt_dlp")
-
-
 def _preload_jobs() -> None:
-    importlib.import_module("ofmhelpers.web.routers")
-    importlib.import_module("ofmhelpers.features.jobs.runner")
-    for module in _LAZY_HEAVY:
-        importlib.import_module(module)
-    provider_classes()
-    llm_classes()
+    loaded: tuple[ModuleType, ...] = (
+        google.genai,
+        googleapiclient.discovery,
+        np,
+        yt_dlp,
+        recovery,
+        sweeps,
+        accounts_tracker,
+        character_sheet_service,
+        clone_service,
+        clone_links_review,
+        clone_links_service,
+        clone_long_handlers,
+        cookies_service,
+        distribution_sweep,
+        downloads_clean,
+        downloads_links,
+        edit_service,
+        events_bus,
+        events_dispatch,
+        generate_service,
+        handmade_service,
+        jobs_restart,
+        jobs_runner,
+        links_page,
+        links_sync,
+        pictures_service,
+        previews_backfill,
+        reels_watch,
+        reports_asks,
+        repurpose_service,
+        storage_jobs,
+        storage_service,
+        threads_service,
+        trials_folder,
+        trials_posted,
+        uniqify_service,
+        viral_page,
+        ai_provider_registry,
+        llm_registry,
+    )
+    logger.info("worker: %d job modules loaded before forking", len(loaded))
 
 
 class QueueWorkers:

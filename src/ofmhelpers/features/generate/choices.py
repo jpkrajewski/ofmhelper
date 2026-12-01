@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
-from ofmhelpers.integrations.ai_providers.base import provider_classes
 from ofmhelpers.integrations.ai_providers.catalog import catalog
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 from ofmhelpers.integrations.ai_providers.schema import ModelChoice, ProviderChoice
 
 
@@ -10,7 +10,7 @@ def provider_choices(
     *,
     notices: bool = True,
 ) -> list[ProviderChoice]:
-    classes = provider_classes()
+    classes = ProviderFactory().classes()
     return [
         ProviderChoice(
             name=name,

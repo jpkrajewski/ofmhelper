@@ -19,7 +19,6 @@ from ofmhelpers.integrations.llm import (
     LLMUnavailableError,
     LLMUse,
     Prompt,
-    get_llm,
 )
 from ofmhelpers.integrations.llm import base as llm_base
 from ofmhelpers.integrations.llm.cerebras.fake import FAKE_KEY as CEREBRAS_KEY
@@ -27,6 +26,7 @@ from ofmhelpers.integrations.llm.cerebras.fake import fake_cerebras
 from ofmhelpers.integrations.llm.chat_completions_fake import USAGE, FakeChatCompletions
 from ofmhelpers.integrations.llm.groq.fake import FAKE_KEY as GROQ_KEY
 from ofmhelpers.integrations.llm.groq.fake import fake_groq
+from ofmhelpers.integrations.llm.registry import LLMFactory
 from ofmhelpers.media import fake_media
 
 VENDORS = {
@@ -82,7 +82,7 @@ def waits(clock) -> list[float]:
 
 
 def _ask(prompt: Prompt) -> Verdict:
-    return get_llm(LLMUse.CHAT).ask(prompt, Verdict)
+    return LLMFactory().create(LLMUse.CHAT).ask(prompt, Verdict)
 
 
 def _content(body: dict) -> list[dict]:
@@ -115,7 +115,7 @@ def test_text_and_images_go_inline_with_a_strict_schema(fake, tmp_path):
 
 
 def test_the_answer_says_the_tokens_the_vendor_counted(fake):
-    found = get_llm(LLMUse.CHAT).answered(Prompt.of(["Check"]), Verdict)
+    found = LLMFactory().create(LLMUse.CHAT).answered(Prompt.of(["Check"]), Verdict)
     assert (found.input_tokens, found.thinking_tokens, found.output_tokens) == (
         USAGE["prompt_tokens"],
         None,
@@ -129,7 +129,11 @@ def test_an_outage_stops_at_the_deadline_not_after_every_retry(fake, label, cloc
     deadline = clock.monotonic() + 20
 
     with pytest.raises(LLMUnavailableError) as err:
-        get_llm(LLMUse.CHAT).answered(Prompt.of(["Check"]), Verdict, deadline=deadline)
+        LLMFactory().create(LLMUse.CHAT).answered(
+            Prompt.of(["Check"]),
+            Verdict,
+            deadline=deadline,
+        )
 
     assert str(err.value) == f"{label} took too long"
     assert f"{label} is unavailable (503)" in err.value.detail
@@ -194,13 +198,19 @@ def test_a_rate_limit_waits_the_vendors_hint_then_answers(fake, waits):
 
 def test_a_wrong_key_is_an_auth_error(vendor, label, waits):
     with pytest.raises(LLMAuthError, match=f"{label}: wrong API key"):
-        get_llm(LLMUse.CHAT, api_key="not-the-key").ask(Prompt.of(["Check"]), Verdict)
+        LLMFactory().create(LLMUse.CHAT, api_key="not-the-key").ask(
+            Prompt.of(["Check"]),
+            Verdict,
+        )
     assert waits == []
 
 
 def test_an_unknown_model_is_a_setup_error(vendor, waits):
     with pytest.raises(LLMConfigError, match="does not exist"):
-        get_llm(LLMUse.CHAT, model="no-such-model").ask(Prompt.of(["Check"]), Verdict)
+        LLMFactory().create(LLMUse.CHAT, model="no-such-model").ask(
+            Prompt.of(["Check"]),
+            Verdict,
+        )
 
 
 def test_a_content_filter_is_a_refusal(fake, label):
@@ -258,6 +268,6 @@ def test_an_answer_failing_the_vendors_schema_check_is_an_output_error(fake, lab
 
 def test_groq_asks_qwen_not_to_think(fake_externals, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", GROQ_KEY)
-    get_llm(provider="groq").ask(Prompt.of(["Check"]), Verdict)
+    LLMFactory().create(provider="groq").ask(Prompt.of(["Check"]), Verdict)
     [body] = fake_groq().requests
     assert body["reasoning_effort"] == "none"

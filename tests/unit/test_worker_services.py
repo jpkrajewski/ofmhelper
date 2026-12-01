@@ -3,6 +3,7 @@
 import ast
 import re
 from typing import Any
+lazy from collections.abc import Iterator
 lazy from pathlib import Path
 
 import pytest
@@ -13,6 +14,8 @@ from repo_paths import REPO
 
 from ofmhelpers.cache import QueueName
 from ofmhelpers.config import settings
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
+from ofmhelpers.integrations.llm.registry import LLMFactory
 
 DEPLOYS = [
     REPO / "scripts" / "deploy.sh",
@@ -387,12 +390,15 @@ WITHHELD_FROM_THE_MEDIA_SERVICES = {
 URLS_WITH_A_PASSWORD = {"OFM_DATABASE_URL", "OFM_REDIS_URL"}
 
 
-def _import_closure(entries: list[str]) -> dict[str, ast.AST]:
+def _import_closure(
+    entries: list[str],
+    never_entered: tuple[str, ...] = (),
+) -> dict[str, ast.AST]:
     trees: dict[str, ast.AST] = {}
     pending = list(entries)
     while pending:
         module = pending.pop()
-        if module in trees:
+        if module in trees or module.startswith(never_entered):
             continue
         file = _module_file(module)
         if file is None:
@@ -441,8 +447,15 @@ def _env_names_read(trees: dict[str, ast.AST]) -> set[str]:
     return names
 
 
+def _provider_packages() -> Iterator[str]:
+    for provider in ProviderFactory().classes().values():
+        yield provider.__module__.rpartition(".")[0] + "."
+    for provider in LLMFactory().classes().values():
+        yield provider.__module__.rpartition(".")[0] + "."
+
+
 def _env_names_read_by_tasks() -> set[str]:
-    trees = _import_closure(EDIT_AND_PREVIEW_TASKS)
+    trees = _import_closure(EDIT_AND_PREVIEW_TASKS, tuple(_provider_packages()))
     assert set(EDIT_AND_PREVIEW_TASKS) <= set(trees)
     return _env_names_read(trees)
 

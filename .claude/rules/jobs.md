@@ -31,7 +31,7 @@ Depth: `rq` skill (RQ's docs for the pinned version, one page at a time, and how
 ## Limits
 - Every job has a timeout that fits it (default from settings, `JOB_TIMEOUTS` in `background/registry.py`). A job that may run longer says so there.
 - Retries are explicit: `retry=Retry(max=..., interval=[...])` and only for work that is safe to repeat.
-- Heavy libraries a job needs are imported lazily and listed in `worker._LAZY_HEAVY`.
+- Heavy libraries a job needs are imported lazily in the feature and imported at the top of `background/worker.py`, listed in `_preload_jobs()` with every module that queues a job, so the worker loads them before it forks. A new module that queues a job joins that list.
 - A new queue: `QueueName` member + `InfraSettings.queues` entry + compose service + both deploys (`tests/unit/test_worker_services.py`).
 - Worker code changes need `restart worker`; there is no reloader on purpose.
 

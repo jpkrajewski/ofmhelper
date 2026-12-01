@@ -35,7 +35,7 @@ from ofmhelpers.features.jobs.models import AssetCard, TaskCard
 from ofmhelpers.features.jobs.schema import error_reason
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.refusals import NotFoundError
-from ofmhelpers.integrations.ai_providers.base import get_provider
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 from ofmhelpers.integrations.ai_providers.schema import ProviderChoice
 lazy from ofmhelpers.db.jobs.schema import Job, JobStatus
 lazy from ofmhelpers.features.clone_long.domain.models import (
@@ -275,7 +275,7 @@ def _first_try(workflow: JobRecord) -> CardAction:
 
 def planner_for(provider: str, api_key: str) -> VideoPlanner:
     gateway = WanGenerationGateway(
-        get_provider(provider, api_key),
+        ProviderFactory().create(provider, api_key),
         long_clone_target(provider),
         "",
     )

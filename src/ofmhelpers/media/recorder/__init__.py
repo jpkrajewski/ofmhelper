@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 from functools import lru_cache
-from importlib import resources
+from pathlib import Path
 
 from ofmhelpers.media.recorder.models import DeviceProfile
 
@@ -9,7 +9,7 @@ __all__ = ["DeviceProfile", "available", "load_profile"]
 
 
 def available() -> list[str]:
-    root = resources.files(__package__)
+    root = Path(__file__).parent
     return sorted(
         p.name for p in root.iterdir() if p.is_dir() and (p / "profile.json").is_file()
     )
@@ -20,5 +20,5 @@ def load_profile(name: str) -> DeviceProfile:
     if name not in available():
         msg = f"no iPhone profile named {name!r}"
         raise ValueError(msg)
-    raw = resources.files(__package__).joinpath(name, "profile.json").read_text()
+    raw = (Path(__file__).parent / name / "profile.json").read_text(encoding="utf-8")
     return DeviceProfile.model_validate_json(raw)

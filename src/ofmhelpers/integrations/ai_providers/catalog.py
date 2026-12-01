@@ -6,15 +6,15 @@ from types import MappingProxyType
 
 from pydantic import TypeAdapter
 
-from ofmhelpers.integrations.ai_providers.base import provider_classes
 from ofmhelpers.integrations.ai_providers.spec import ModelSpec, OutputKind
+lazy from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 
 
 @lru_cache(maxsize=1)
 def catalog() -> MappingProxyType[str, ModelSpec]:
     adapter = TypeAdapter(list[ModelSpec])
     specs: dict[str, ModelSpec] = {}
-    for cls in provider_classes().values():
+    for cls in ProviderFactory().classes().values():
         entries = json.loads(cls.catalog_path().read_text(encoding="utf-8"))
         rows = [{**e, "provider": cls.name} for e in entries]
         for spec in adapter.validate_python(rows):

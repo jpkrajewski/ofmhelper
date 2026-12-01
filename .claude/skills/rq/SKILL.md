@@ -15,7 +15,7 @@ The MUST rules load by themselves from `.claude/rules/jobs.md` when a job file i
 - **Per-task settings**: `background/registry.py`: `RESUMABLE` (task -> its run function, which lives in its feature), `JOB_TIMEOUTS`, `QUEUES`, `RESTARTS` (`web/routers/registry.py` keeps only labels and routers, `TOOLS`). Default timeout in `config/settings.py`.
 - **Recovery**: `background/recovery.py` (`RESTARTS`, `settle_job`, `fail_cut_off`, `run_recovery_once`): after a deploy or crash, a `running` row is restarted, healed from its provider task id, or failed as cut off. Restarted = `RESTARTS`: a /trials Generate plus the local, free-to-repeat tasks of `web/routers/registry.py` `RESTARTS` (`features/jobs/restart.py` `Restart`: run, kwargs from the stored job, queue, time limit; at most 2 restarts). A task that pays a provider is never added there.
 - **Sweeps**: `background/sweeps.py` `sweeps()`: periodic work, each put with `put_once` so a slow round never piles up. Run by their own process (`python -m ofmhelpers.background.sweeps`, compose service `sweeps`), never the web app.
-- **Workers**: `worker.py` (`rq worker-pool`, app preloaded before the fork, heavy libraries in `_LAZY_HEAVY`). One compose service per pool group; `media` and `edit` run one at a time.
+- **Workers**: `worker.py` (`rq worker-pool`, the job modules and heavy libraries are plain top-level imports listed in `_preload_jobs()`, loaded before the fork). One compose service per pool group; `media` and `edit` run one at a time.
 - **Tests**: synchronous mode (`settings.infra.rq_async` off): `put` calls the function directly, so a test sees the job's effect at once.
 
 ## RQ's docs, pinned (`docs/`, RQ `VERSION` in this folder)

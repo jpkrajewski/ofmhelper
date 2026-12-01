@@ -1,7 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
 import base64
-import importlib
 import json
 import os
 import re
@@ -13,6 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
+from guards.pr_comments import COUNT
 from pydantic import BaseModel, JsonValue
 
 REPO = Path(__file__).resolve().parents[3]
@@ -518,11 +518,7 @@ FAKE_GH = (
 
 
 def guard_count() -> str:
-    sys.path.insert(0, str(REPO / ".claude" / "hooks"))
-    try:
-        return importlib.import_module("guards.pr_comments").COUNT
-    finally:
-        sys.path.remove(str(REPO / ".claude" / "hooks"))
+    return COUNT
 
 
 def graphql_answer(

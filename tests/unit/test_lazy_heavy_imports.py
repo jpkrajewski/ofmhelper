@@ -7,8 +7,6 @@ import sys
 import pytest
 from repo_paths import REPO
 
-from ofmhelpers.background.worker import _LAZY_HEAVY
-
 HEAVY = ("google.genai", "googleapiclient", "openpyxl", "yt_dlp", "imagehash")
 
 
@@ -30,8 +28,11 @@ def test_starting_the_web_app_loads_none_of_them():
     assert _loaded_after("import ofmhelpers.web.main") == set()
 
 
+@pytest.mark.slow
 def test_the_worker_preloads_what_jobs_need():
-    assert {"google.genai", "yt_dlp", "numpy"} <= set(_LAZY_HEAVY)
+    loaded = _loaded_after("import ofmhelpers.background.worker")
+
+    assert {"google.genai", "googleapiclient", "yt_dlp"} <= loaded
 
 
 def test_the_image_ships_compiled_bytecode():

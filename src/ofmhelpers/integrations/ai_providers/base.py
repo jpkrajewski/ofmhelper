@@ -1,18 +1,15 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib
 import inspect
 import logging
-import pkgutil
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
-from functools import lru_cache, partial
+from functools import partial
 from pathlib import Path
-from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Literal
 
 import requests
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
 from redis.exceptions import LockError, RedisError
 
 from ofmhelpers.cache.redis import get_redis
@@ -41,7 +38,6 @@ class Provider(ABC):
     name: ClassVar[str]
     label: ClassVar[str]
     needs_key: ClassVar[bool] = True
-    rank: ClassVar[int] = 100
     idempotent_submit: ClassVar[bool] = False
     testing: ClassVar[bool] = False
 
@@ -127,56 +123,6 @@ class Provider(ABC):
             msg = f"{self.label}: could not download {url}"
             raise ProviderUnavailableError(msg) from exc
         return dest
-
-
-class _Registered(BaseModel):
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-
-    classes: dict[str, type[Provider]] = Field(default_factory=dict)
-
-
-@lru_cache(maxsize=1)
-def _registered() -> _Registered:
-    return _Registered()
-
-
-def register_provider[P: type[Provider]](cls: P) -> P:
-    _registered().classes[cls.name] = cls
-    return cls
-
-
-@lru_cache(maxsize=1)
-def _import_providers() -> None:
-    package = importlib.import_module("ofmhelpers.integrations.ai_providers")
-    for module in pkgutil.iter_modules(package.__path__):
-        if module.ispkg:
-            try:
-                importlib.import_module(f"{package.__name__}.{module.name}.provider")
-            except ModuleNotFoundError as exc:
-                if not (exc.name or "").endswith(".provider"):
-                    raise
-
-
-def provider_classes() -> MappingProxyType[str, type[Provider]]:
-    _import_providers()
-    ordered = sorted(_registered().classes.values(), key=lambda c: (c.rank, c.name))
-    return MappingProxyType({cls.name: cls for cls in ordered})
-
-
-def provider_names() -> list[str]:
-    return list(provider_classes())
-
-
-def provider_class(name: str) -> type[Provider]:
-    try:
-        return provider_classes()[name]
-    except KeyError:
-        msg = f"Unknown AI provider: {name}"
-        raise KeyError(msg) from None
-
-
-def get_provider(name: str, api_key: str) -> Provider:
-    return provider_class(name)(api_key)
 
 
 def uploader(provider: Provider, spec: ModelSpec) -> Callable[[Path], str]:

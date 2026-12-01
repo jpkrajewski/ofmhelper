@@ -10,7 +10,8 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, field_validator
 from ofmhelpers.config import settings
 from ofmhelpers.features.trials import media
 from ofmhelpers.features.trials.state import CAPTION_MAX
-from ofmhelpers.integrations.llm import LLMError, LLMUse, MediaKind, Prompt, get_llm
+from ofmhelpers.integrations.llm import LLMError, LLMUse, MediaKind, Prompt
+from ofmhelpers.integrations.llm.registry import LLMFactory
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ def _ask[A: BaseModel](prompt: Prompt, answer: type[A], chain: list[_Step]) -> A
     for step in chain:
         use, entry = step.use, step.entry
         try:
-            llm = get_llm(use, provider=entry)
+            llm = LLMFactory().create(use, provider=entry)
             if prompt.media and MediaKind.VIDEO not in llm.media:
                 continue
             return llm.ask(prompt, answer)

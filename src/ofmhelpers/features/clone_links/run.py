@@ -32,21 +32,18 @@ from ofmhelpers.features.clone_pricing.targets import (
 )
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.integrations.ai_providers import tasks
-from ofmhelpers.integrations.ai_providers.base import (
-    Provider,
-    get_provider,
-    provider_class,
-)
 from ofmhelpers.integrations.ai_providers.errors import (
     InvalidInputError,
     ProviderAuthError,
     ProviderNoCreditsError,
     ProviderUnavailableError,
 )
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 from ofmhelpers.integrations.cookie_jar import cookie_file
 from ofmhelpers.integrations.downloaders.media import downloaded
 from ofmhelpers.media.exports import ExportOptions
 from ofmhelpers.media.video_probe import duration_s
+lazy from ofmhelpers.integrations.ai_providers.base import Provider
 
 logger = logging.getLogger(__name__)
 
@@ -131,8 +128,11 @@ def _refuse_if_halted(job_id: str, batch: str | None, provider: str) -> None:
         return
     logger.info("clone-links %s: batch %s halted (%s)", job_id, batch, halt.kind)
     if halt.kind == "auth":
-        raise ProviderAuthError(provider_class(provider).label)
-    raise ProviderNoCreditsError(halt.message, provider=provider_class(provider).label)
+        raise ProviderAuthError(ProviderFactory().provider_class(provider).label)
+    raise ProviderNoCreditsError(
+        halt.message,
+        provider=ProviderFactory().provider_class(provider).label,
+    )
 
 
 def _why_not(error: str, *, has_cookies: bool) -> str:
@@ -263,7 +263,7 @@ def _saved_here(  # noqa: PLR0913, PLR0917
 ) -> list[ResultFile]:
     if all(r.path is not None or not r.remote_url for r in results):
         return results
-    client = get_provider(provider, api_key)
+    client = ProviderFactory().create(provider, api_key)
     export = export_choice(export_name, capcut)
     options = ExportOptions(mirror=mirror)
     root = Path(assets_root)

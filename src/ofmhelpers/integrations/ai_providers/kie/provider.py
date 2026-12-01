@@ -5,11 +5,8 @@ lazy from pathlib import Path
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.ai_providers import self_heal
-from ofmhelpers.integrations.ai_providers.base import (
-    Provider,
-    TaskState,
-    register_provider,
-)
+from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
+from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
 from ofmhelpers.integrations.ai_providers.kie import callback
 from ofmhelpers.integrations.ai_providers.kie.client import KieAIClient
@@ -17,11 +14,9 @@ from ofmhelpers.integrations.ai_providers.kie.models import FAIL, SUCCESS, KieRe
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 
 
-@register_provider
 class KieProvider(Provider):
-    name = "kie"
+    name = ProviderType.KIE
     label = "kie.ai"
-    rank = 0
 
     def __init__(self, api_key: str) -> None:
         super().__init__(api_key)

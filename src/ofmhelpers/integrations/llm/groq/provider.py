@@ -5,14 +5,13 @@ from typing import Any, ClassVar
 lazy import httpx
 
 from ofmhelpers.config import settings
-from ofmhelpers.integrations.llm.base import register_llm
 from ofmhelpers.integrations.llm.chat_completions import ChatCompletionsLLM
+from ofmhelpers.integrations.llm.models import LLMType
 lazy from ofmhelpers.integrations.llm.groq.fake import fake_groq
 
 
-@register_llm
 class GroqLLM(ChatCompletionsLLM):
-    name = "groq"
+    name = LLMType.GROQ
     label = "Groq"
     base_url = "https://api.groq.com/openai/v1"
     max_images = 3

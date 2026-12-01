@@ -3,14 +3,13 @@
 lazy import httpx
 
 from ofmhelpers.config import settings
-from ofmhelpers.integrations.llm.base import register_llm
 from ofmhelpers.integrations.llm.chat_completions import ChatCompletionsLLM
+from ofmhelpers.integrations.llm.models import LLMType
 lazy from ofmhelpers.integrations.llm.cerebras.fake import fake_cerebras
 
 
-@register_llm
 class CerebrasLLM(ChatCompletionsLLM):
-    name = "cerebras"
+    name = LLMType.CEREBRAS
     label = "Cerebras"
     base_url = "https://api.cerebras.ai/v1"
     max_images = 2

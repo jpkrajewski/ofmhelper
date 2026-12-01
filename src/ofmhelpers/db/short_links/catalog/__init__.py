@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 from functools import lru_cache
-from importlib import resources
+from pathlib import Path
 from types import MappingProxyType
 
 from pydantic import TypeAdapter
@@ -37,7 +37,7 @@ __all__ = [
 
 
 def _read(name: str) -> str:
-    return resources.files(__package__).joinpath(name).read_text(encoding="utf-8")
+    return Path(__file__).with_name(name).read_text(encoding="utf-8")
 
 
 @lru_cache(maxsize=1)

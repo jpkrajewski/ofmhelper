@@ -41,3 +41,27 @@ rules:
       "(BaseModel, frozen=True)" is banned. Use model_config = ConfigDict(frozen=True) for more clarity.
       If the class is a service, define a normal class with __init__ instead.
     pattern-regex: '\bclass[ \t]+\w+\([^)]*\bfrozen[ \t]*=[ \t]*True'
+
+  - id: no-dynamic-import
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: >-
+      Dynamic imports (importlib) are banned: use ordinary top-level imports everywhere. For different
+      providers use base.py with ProviderBase(ABC) that other providers implement; for the registry use
+      registry.py with the factory pattern and explicitly mapped providers. Use pathlib for filesystem paths.
+      The application knows its dependencies at development time, so there is little reason to discover
+      them at runtime. Explicit imports make the architecture easier to understand, test, maintain and refactor.
+    pattern-regex: '\bimportlib\b|\b__import__\s*\('
+
+  - id: no-register-decorator
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: >-
+      Registration decorators (@register_provider, @register_llm) are banned. For different providers use
+      base.py with ProviderBase(ABC) that other providers implement; for the registry use registry.py with
+      the factory pattern and explicitly mapped providers.
+    pattern-regex: '^\s*@register_\w+'

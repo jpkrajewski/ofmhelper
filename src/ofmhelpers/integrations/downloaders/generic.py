@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib.util
 import logging
 import random
 import subprocess
@@ -208,7 +207,7 @@ def reencode_to_h264(path: Path, config: DownloadConfig) -> Path:
     return tmp_dst
 
 
-def download(  # noqa: PLR0911
+def download(
     url: str,
     config: DownloadConfig | None = None,
     cookiefile: str | None = None,
@@ -216,14 +215,6 @@ def download(  # noqa: PLR0911
     config = config or DownloadConfig()
     if settings.infra.fake_externals:
         return fake.video(url, config.output_dir)
-
-    if importlib.util.find_spec("yt_dlp") is None:
-        logger.warning("yt-dlp: not installed")
-        return DownloadResult(
-            url=url,
-            success=False,
-            error="yt-dlp not installed. Run: pip install yt-dlp",
-        )
 
     config.output_dir.mkdir(parents=True, exist_ok=True)
     reading = _Reading(yt_dlp=yt_dlp, url=url, opts=config.ydl_opts(cookiefile))

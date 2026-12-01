@@ -14,6 +14,7 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderGenerationError,
     ProviderNoCreditsError,
 )
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 from ofmhelpers.integrations.apify import ApifyCreditError
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -93,7 +94,7 @@ def test_recovery_tells_a_request_that_failed_for_want_of_credits(sent, monkeypa
         def status(self, _task_id: str) -> TaskState:
             return TaskState(state="failed", error=HIGGSFIELD_EMPTY, no_credits=True)
 
-    monkeypatch.setattr(recovery, "get_provider", lambda *_a: Empty())
+    monkeypatch.setattr(ProviderFactory, "create", lambda *_a: Empty())
     part = tasks.ProviderTask(
         job_id=job_id,
         provider="higgsfield",

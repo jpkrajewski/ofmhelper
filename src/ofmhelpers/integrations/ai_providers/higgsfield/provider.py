@@ -18,11 +18,8 @@ from higgsfield_client.http.transport import HttpTransport
 from higgsfield_client.types_ import NSFW, Cancelled, Failed
 
 from ofmhelpers.config import settings
-from ofmhelpers.integrations.ai_providers.base import (
-    Provider,
-    TaskState,
-    register_provider,
-)
+from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
+from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderAuthError,
     ProviderError,
@@ -188,11 +185,9 @@ def _submit_key(job_key: str, model_id: str, payload: Payload) -> str:
     return f"{job_key}-{hashlib.sha256(body.encode()).hexdigest()[:32]}"
 
 
-@register_provider
 class HiggsfieldProvider(Provider):
-    name = "higgsfield"
+    name = ProviderType.HIGGSFIELD
     label = "Higgsfield"
-    rank = 10
     idempotent_submit = True
 
     def __init__(self, api_key: str) -> None:
