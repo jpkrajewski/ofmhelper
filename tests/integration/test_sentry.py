@@ -426,3 +426,10 @@ def test_two_inits_leave_one_wrapper_and_the_sandbox_undoes_logging(monkeypatch)
         configure_sentry("ascend-test")
         assert _wrapper_depth(logging.Logger.callHandlers) == 1
     assert logging.Logger.callHandlers is original
+
+
+def test_the_sdk_sends_no_personal_data(sent):
+    client = sentry_sdk.get_client()
+
+    assert client.should_send_default_pii() is False
+    assert client.options["data_collection"]["user_info"] is False

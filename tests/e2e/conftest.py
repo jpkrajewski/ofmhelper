@@ -23,6 +23,7 @@ from repo_paths import REPO
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.pool import NullPool
 lazy from cryptography.hazmat.primitives import serialization
 lazy from cryptography.hazmat.primitives.asymmetric import ec
 lazy from rq import Queue
@@ -236,7 +237,7 @@ def _va_password_hash() -> str:
 
 def _seed_users(database_url: str) -> None:
     va_email, _password = ACCOUNTS["VA"]
-    with create_engine(database_url).begin() as conn:
+    with create_engine(database_url, poolclass=NullPool).begin() as conn:
         conn.execute(
             text(
                 "INSERT INTO users (id, email, name, role, active,"
@@ -310,7 +311,7 @@ def auth_states(
 ) -> dict[str, Path]:
     root = tmp_path_factory.mktemp("e2e-auth")
     states = {}
-    with create_engine(e2e_backend.database_url).begin() as conn:
+    with create_engine(e2e_backend.database_url, poolclass=NullPool).begin() as conn:
         conn.execute(text("SET LOCAL session_replication_role = replica"))
         conn.execute(text("TRUNCATE users RESTART IDENTITY CASCADE"))
     _seed_users(e2e_backend.database_url)

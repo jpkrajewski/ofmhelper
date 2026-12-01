@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 os.environ["LOGFIRE_TOKEN"] = ""
+os.environ["LOGFIRE_IGNORE_NO_CONFIG"] = "1"
 os.environ["SENTRY_DSN"] = ""
 os.environ["OFM_DEBUG"] = "0"
 os.environ["OFM_ENV"] = "development"

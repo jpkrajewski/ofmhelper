@@ -15,7 +15,7 @@ from ofmhelpers.features.assets.store import (
     safe_filename,
     validate_image,
 )
-from ofmhelpers.features.kinds import HEIC_EXTENSIONS, FileKind
+from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.refusals import AssetRefusedError
 
 
@@ -56,8 +56,10 @@ class ValidatedSanitizedMediaUpload(UploadFile):
         require_upload_kind(kind, kinds)
         if kind == FileKind.IMAGE:
             path = Path(upload.filename)
-            upload.file = jpeg_from_heic_or_current(upload.file, path)
-            if path.suffix.lower() in HEIC_EXTENSIONS:
+            heic = upload.file
+            upload.file = jpeg_from_heic_or_current(heic, path)
+            if upload.file is not heic:
+                heic.close()
                 upload.filename = path.with_suffix(".jpg").name
             upload.file = validate_image(upload.file)
         return cls(

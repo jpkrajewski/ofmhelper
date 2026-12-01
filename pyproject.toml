@@ -50,7 +50,7 @@ dependencies = [
     "google-auth>=2.40.0",
     # ofmhelpers/llm/gemini: Google's official Gemini SDK (the free tier
     # takes real video). 2.29.0: the newest release at least two weeks old.
-    "google-genai>=2.29.0",
+    "google-genai==2.34.0",
     # Traces, logs and metrics (OpenTelemetry) to Pydantic Logfire
     # (ofmhelpers/monitoring/telemetry.py): web requests, Postgres, Redis, outbound
     # HTTP (kie.ai, Higgsfield, Instagram, Google) and every RQ job.
@@ -291,6 +291,10 @@ addopts = [
     "--disable-socket",
     "--allow-unix-socket",
     "--allow-hosts=127.0.0.1,localhost,::1,postgres-test,redis-test",
+]
+filterwarnings = [
+    "error",
+    "ignore:This process \\(pid=\\d+\\) is multi-threaded, use of fork\\(\\) may lead to deadlocks in the child.:DeprecationWarning",
 ]
 
 # HTML/Jinja templates: `djlint src/ofmhelpers/web/templates --lint`.

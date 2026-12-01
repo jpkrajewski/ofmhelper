@@ -192,6 +192,33 @@ def _replayed(status: int | None, body: JsonValue) -> Response:
     return JSONResponse(body, status_code=code, headers=headers)
 
 
+async def _answered(handle: Handler, request: Request) -> Response:
+    key = request.headers.get(HEADER)
+    if not key or len(key) > KEY_MAX:
+        return await handle(request)
+    asked = await _asked(request, key)
+    claimed = await run_in_threadpool(idempotency.claim, asked)
+    if claimed.held is not None:
+        return await _first(handle, request, claimed.held)
+    logger.info(
+        "idempotency: %s %s for user %s",
+        claimed.outcome,
+        asked.path,
+        asked.user_id,
+    )
+    if claimed.outcome is Outcome.REPLAY:
+        return _replayed(claimed.response_status, claimed.response_body)
+    if claimed.outcome is Outcome.BUSY:
+        return JSONResponse(
+            {"detail": BUSY},
+            status_code=409,
+            headers={"Retry-After": "1"},
+        )
+    if claimed.outcome is Outcome.ABANDONED:
+        return JSONResponse({"detail": ABANDONED}, status_code=409)
+    return JSONResponse({"detail": MISMATCH}, status_code=400)
+
+
 class IdempotentRoute(APIRoute):
     def get_route_handler(self) -> Handler:
         handle = super().get_route_handler()
@@ -199,29 +226,9 @@ class IdempotentRoute(APIRoute):
             return handle
 
         async def once(request: Request) -> Response:
-            key = request.headers.get(HEADER)
-            if not key or len(key) > KEY_MAX:
-                return await handle(request)
-            asked = await _asked(request, key)
-            claimed = await run_in_threadpool(idempotency.claim, asked)
-            if claimed.held is not None:
-                return await _first(handle, request, claimed.held)
-            logger.info(
-                "idempotency: %s %s for user %s",
-                claimed.outcome,
-                asked.path,
-                asked.user_id,
-            )
-            if claimed.outcome is Outcome.REPLAY:
-                return _replayed(claimed.response_status, claimed.response_body)
-            if claimed.outcome is Outcome.BUSY:
-                return JSONResponse(
-                    {"detail": BUSY},
-                    status_code=409,
-                    headers={"Retry-After": "1"},
-                )
-            if claimed.outcome is Outcome.ABANDONED:
-                return JSONResponse({"detail": ABANDONED}, status_code=409)
-            return JSONResponse({"detail": MISMATCH}, status_code=400)
+            try:
+                return await _answered(handle, request)
+            finally:
+                await request.close()
 
         return once

@@ -21,7 +21,6 @@ def configure_sentry(service: str) -> None:
         dsn=dsn.get_secret_value(),
         environment=settings.infra.environment,
         release=settings.telemetry.release,
-        send_default_pii=False,
         include_local_variables=False,
         max_request_body_size="never",
         trace_propagation_targets=[],

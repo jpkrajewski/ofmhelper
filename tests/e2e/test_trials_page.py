@@ -10,6 +10,7 @@ import pytest
 from e2e_session import Session, connect_google, my_root
 from playwright.sync_api import expect
 from sqlalchemy import create_engine, text
+from sqlalchemy.pool import NullPool
 
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.devices.models import DeviceFields, LoginFields
@@ -259,7 +260,7 @@ def test_regenerate_shows_at_once_and_ten_clicks_start_one_job(
     expect(card.locator(".tr-pending")).to_be_visible()
     expect(button).to_be_disabled()
     jobs_idle()
-    with create_engine(e2e_backend.database_url).begin() as conn:
+    with create_engine(e2e_backend.database_url, poolclass=NullPool).begin() as conn:
         started = conn.execute(
             text("SELECT count(*) FROM jobs WHERE task = 'trials'"),
         ).scalar_one()

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageStat
 from redis.exceptions import RedisError
 from signin import make_user, sign_in
 
@@ -102,7 +102,7 @@ def _clip(root: Path) -> str:
     return str((root / f"{'a' * 64}__clip.mp4").resolve())
 
 
-def _cut(client, video: str, start: float, end: float, **picked: object):
+def _cut(client, video: str, start: float, end: float, **picked: str | float | bool):
     body = {"video": video, "start": start, "end": end, **picked}
     return client.post("/edit/cut", json=body)
 
@@ -471,7 +471,7 @@ def _bright(img: Image.Image, box: tuple[float, float, float, float]) -> float:
     part = img.crop(
         (int(box[0] * w), int(box[1] * h), int(box[2] * w), int(box[3] * h)),
     )
-    return sum(part.getdata()) / (part.width * part.height)
+    return ImageStat.Stat(part).mean[0]
 
 
 def test_a_frame_is_turned_then_mirrored_as_the_page_shows_it(client, mine):
@@ -593,7 +593,7 @@ def _streams(path: str) -> list[str]:
     return out.split()
 
 
-def _clips(client, *clips: tuple[str, float, float], **picked: object):
+def _clips(client, *clips: tuple[str, float, float], **picked: str | float | bool):
     body = {
         "clips": [{"video": v, "start": a, "end": b} for v, a, b in clips],
         **picked,

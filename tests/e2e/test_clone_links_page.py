@@ -10,6 +10,7 @@ import pytest
 from e2e_session import Session, connect_google, my_root
 from playwright.sync_api import Locator, Request, Response, expect
 from sqlalchemy import create_engine, text
+from sqlalchemy.pool import NullPool
 
 from ofmhelpers.db.clone_ai_checks.schema import ReviewReason
 from ofmhelpers.features.clone_links.constants import clone_links_constants
@@ -287,7 +288,7 @@ def test_an_open_ai_decision_stays_open_while_its_card_is_polled(
     _open(va, subject_images[0], KIE_FAKE_KEY)
     job_id = _run_good_reel(va, "https://www.instagram.com/reel/E2EOPEN/")
     now = time.time()
-    with create_engine(e2e_backend.database_url).begin() as conn:
+    with create_engine(e2e_backend.database_url, poolclass=NullPool).begin() as conn:
         conn.execute(
             text(
                 "UPDATE clone_from_links SET status = 'uploading', drive_url = NULL,"
