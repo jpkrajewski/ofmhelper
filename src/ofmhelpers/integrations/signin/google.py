@@ -7,6 +7,7 @@ from pydantic import BaseModel, SecretStr
 from ofmhelpers.config import settings
 from ofmhelpers.db.users.schema import Identity
 from ofmhelpers.integrations.signin.base import (
+    Provider,
     SignInError,
     TokenReply,
     checked,
@@ -41,7 +42,7 @@ def _client() -> _OAuthClient:
     )
 
 
-class Google:
+class Google(Provider):
     name = "google"
     label = "Google"
     callback_method = "GET"

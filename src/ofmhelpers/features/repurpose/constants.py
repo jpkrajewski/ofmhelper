@@ -2,6 +2,8 @@
 
 from enum import StrEnum
 
+DEFAULT_COPIES = 4
+
 
 class SpoofRefusal(StrEnum):
     NOT_YOUR_MODEL = "Pick one of your models"

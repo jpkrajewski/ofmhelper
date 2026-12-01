@@ -2,11 +2,15 @@
 
 import re
 from datetime import date, datetime
+from enum import StrEnum
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from ofmhelpers.db.short_links.constants import SlugScope
+
+class SlugScope(StrEnum):
+    PROVIDER = "provider"
+    DOMAIN = "domain"
 
 
 class SlugRules(BaseModel):

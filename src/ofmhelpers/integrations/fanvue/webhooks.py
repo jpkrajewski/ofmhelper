@@ -7,7 +7,7 @@ import logging
 import time
 lazy from collections.abc import Mapping
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.chats.schema import ChatDelivery, ChatEvent, ChatRead, DeliveryKind
@@ -58,7 +58,9 @@ def is_probe(raw: bytes, headers: Mapping[str, str]) -> bool:
     return isinstance(body, Mapping) and body.get("type") == _PROBE
 
 
-class _Signature(BaseModel, frozen=True):
+class _Signature(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     timestamp: str
     macs: list[str]
 

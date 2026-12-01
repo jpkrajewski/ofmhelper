@@ -2,7 +2,7 @@
 
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 SIZE = 256
 CENTRE = 0.75
@@ -32,7 +32,8 @@ def _flat_run(flat: np.ndarray, limit: int) -> int:
     return run
 
 
-class Box(BaseModel, frozen=True):
+class Box(BaseModel):
+    model_config = ConfigDict(frozen=True)
     left: int
     top: int
     right: int

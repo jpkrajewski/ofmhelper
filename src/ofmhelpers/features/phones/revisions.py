@@ -2,8 +2,6 @@
 
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel
-
 from ofmhelpers.config import settings
 from ofmhelpers.db.devices.models import phoneless_rows
 from ofmhelpers.db.phone_revisions import store
@@ -14,16 +12,18 @@ lazy from ofmhelpers.db.phone_revisions.models import RevisionPhones
 lazy from ofmhelpers.db.phone_revisions.schema import PhoneRevision
 
 
-class Revisions(BaseModel, frozen=True):
-    scope: int
+class Revisions:
+    def __init__(self, *, scope: int) -> None:
+        self.scope = scope
 
     def listed(self) -> list[PhoneRevision]:
         return store.page(self.scope, settings.vault.history_limit)
 
 
-class Revision(BaseModel, frozen=True):
-    scope: int
-    revision_id: int
+class Revision:
+    def __init__(self, *, scope: int, revision_id: int) -> None:
+        self.scope = scope
+        self.revision_id = revision_id
 
     def view(self, zone_name: str) -> RevisionPhones:
         found = found_or_refused(

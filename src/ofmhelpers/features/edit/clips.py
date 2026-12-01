@@ -26,10 +26,13 @@ def checked(clips: list[Clip], lengths: list[float]) -> list[Clip]:
     if len(clips) > web.edit_max_clips:
         msg = f"At most {web.edit_max_clips} clips"
         raise EditRefusedError(msg)
-    fitted = [
-        clip.model_copy(update={"end": min(clip.end, seconds)})
-        for clip, seconds in zip(clips, lengths, strict=True)
-    ]
+    fitted: list[Clip] = []
+    for clip, seconds in zip(clips, lengths, strict=True):
+        end = min(clip.end, seconds)
+        if end <= 0:
+            msg = f"Pick at least {web.edit_min_s:g} s"
+            raise EditRefusedError(msg)
+        fitted.append(Clip(video=clip.video, start=clip.start, end=end))
     if any(clip.length < web.edit_min_s for clip in fitted):
         msg = f"Pick at least {web.edit_min_s:g} s"
         raise EditRefusedError(msg)

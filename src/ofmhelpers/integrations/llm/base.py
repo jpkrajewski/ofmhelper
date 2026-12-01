@@ -253,7 +253,9 @@ def _videos_as_sheets(prompt: Prompt, work: Path) -> Prompt:
             " left to right, top to bottom."
         )
         parts += [TextPart(text=note), MediaPart.of(sheet)]
-    return prompt.model_copy(update={"parts": parts})
+    extended = prompt.model_copy()
+    extended.parts = parts
+    return extended
 
 
 class _Registered(BaseModel):

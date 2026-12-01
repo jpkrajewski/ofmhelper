@@ -6,7 +6,7 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from guards.event import ROOT, Guard, HookEvent, Verdict, deny
 from guards.shell import program_name, shell_statements
@@ -65,7 +65,9 @@ UNREADABLE = (
 )
 
 
-class Comments(BaseModel, frozen=True):
+class Comments(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     open: int
     more: bool
 

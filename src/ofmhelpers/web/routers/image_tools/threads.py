@@ -18,14 +18,15 @@ router = APIRouter(
 
 
 def _threads(login_id: int, user: CurrentUser, storage: Storage) -> service.Threads:
-    return service.Threads(uid=user.id, folders=storage.folders, login_id=login_id)
+    folders = storage.uploads.folders
+    return service.Threads(uid=user.id, folders=folders, login_id=login_id)
 
 
 Threads = Annotated[service.Threads, Depends(_threads)]
 
 
 def _index_cards(user: CurrentUser, storage: Storage) -> service.PhoneCards:
-    return service.Threads.phone_cards(user.id, storage.folders)
+    return service.Threads.phone_cards(user.id, storage.uploads.folders)
 
 
 IndexCards = Annotated[service.PhoneCards, Depends(_index_cards)]

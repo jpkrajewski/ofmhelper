@@ -96,7 +96,7 @@ def _posted(drive: FakeDrive, handle: str, owner: str = "Anna") -> str:
 
 def _board() -> DriveBoard:
     owner = users.agency_id()
-    return drive_client.storage_of(owner, interactive=True).folders.board()
+    return drive_client.storage_of(owner, interactive=True).uploads.folders.board()
 
 
 def _stored(handle: str = "ann.ig"):
@@ -502,7 +502,7 @@ def test_uploaded_today_tells_clone_uploads_from_files_put_there_by_hand(drive):
     assert (bob.clone, bob.manual, bob.total) == (0, 0, 0)
     saved = (
         drive_client.storage_of(users.agency_id(), interactive=True)
-        .folders.saved_board()
+        .uploads.folders.saved_board()
         .cards
     )
     assert {c.target.handle: c.uploaded_today for c in saved} == cards
@@ -1428,7 +1428,7 @@ def _start_sync() -> str:
 def _syncing() -> str | None:
     owner = users.agency_id()
     storage = drive_client.storage_of(owner, interactive=True)
-    return storage.folders.saved_board(viewer=owner).syncing_job_id
+    return storage.uploads.folders.saved_board(viewer=owner).syncing_job_id
 
 
 def test_the_board_names_the_running_sync_and_forgets_it_when_it_ends(drive):
@@ -1454,9 +1454,10 @@ def test_a_vas_board_names_the_owners_running_sync(drive):
         interactive=True,
     )
 
-    assert storage.folders.saved_board(viewer=va.id).syncing_job_id == job_id
+    folders = storage.uploads.folders
+    assert folders.saved_board(viewer=va.id).syncing_job_id == job_id
     finish_job(job_id, {})
-    assert storage.folders.saved_board(viewer=va.id).syncing_job_id is None
+    assert folders.saved_board(viewer=va.id).syncing_job_id is None
 
 
 def test_a_failed_sync_is_not_shown_as_running(drive):

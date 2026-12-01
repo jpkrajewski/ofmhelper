@@ -5,7 +5,7 @@ from enum import StrEnum
 lazy from pathlib import Path
 
 from PIL import Image, ImageDraw
-from pydantic import BaseModel, SkipValidation
+from pydantic import BaseModel, ConfigDict, SkipValidation
 
 from ofmhelpers.media.repurpose.transformations.constants import PatternConstants
 
@@ -19,7 +19,8 @@ class Pattern(StrEnum):
     PSYCHE = "psyche"
 
 
-class _Canvas(BaseModel, frozen=True, arbitrary_types_allowed=True):
+class _Canvas(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
     pen: SkipValidation[ImageDraw.ImageDraw]
     w: int
     h: int

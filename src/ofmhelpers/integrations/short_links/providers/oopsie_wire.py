@@ -163,7 +163,9 @@ class OopsieActivity(WireModel):
     time_series: OopsieSlugActivity | None = Field(default=None, alias="timeSeries")
 
 
-class ActivityPoint(BaseModel, frozen=True):
+class ActivityPoint(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     label: str
     views: int
     clicks: int

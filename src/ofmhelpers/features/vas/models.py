@@ -3,7 +3,6 @@
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
-from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 
@@ -14,7 +13,9 @@ def _dollars(amount: Decimal) -> str:
     return f"${amount.quantize(_CENT):,}"
 
 
-class ShownZone(Protocol):
+class TimeZone(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     label: str
     zone: str
 

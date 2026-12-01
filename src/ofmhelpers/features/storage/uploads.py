@@ -4,8 +4,6 @@ import logging
 import mimetypes
 from pathlib import Path
 
-from pydantic import BaseModel, SkipValidation
-
 from ofmhelpers.cache import enqueue
 from ofmhelpers.config.types import AccountFolder
 from ofmhelpers.db.drive_folders import store as drive_folders
@@ -22,12 +20,9 @@ from ofmhelpers.db.tracked_accounts.store import list_accounts
 from ofmhelpers.features.assets.names import download_name
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.refusals import RefusedError, UnavailableError
-from ofmhelpers.features.storage.constants import StorageConstants, StorageTask
-from ofmhelpers.features.storage.folders import StorageServiceFolders
+from ofmhelpers.features.storage.constants import StorageTask
 from ofmhelpers.features.storage.models import ReviewPlace
-from ofmhelpers.features.storage.review import StorageServiceReview
 from ofmhelpers.features.storage.schema import _Creators, _UploadFile
-from ofmhelpers.features.storage.va_folders import StorageServiceVaFolders
 from ofmhelpers.integrations.signin import SignInError
 from ofmhelpers.integrations.socials import get_platform
 from ofmhelpers.integrations.storage import (
@@ -36,7 +31,10 @@ from ofmhelpers.integrations.storage import (
     FolderGoneError,
     StorageClient,
 )
+lazy from ofmhelpers.features.storage.constants import StorageConstants
+lazy from ofmhelpers.features.storage.folders import StorageServiceFolders
 lazy from ofmhelpers.features.storage.jobs import upload_files
+lazy from ofmhelpers.features.storage.review import StorageServiceReview
 
 type Folder = StoredFolder | VaFolder
 
@@ -54,13 +52,21 @@ def _files(job_id: str, readers: Readers) -> list[_UploadFile]:
     ]
 
 
-class StorageServiceUploads(BaseModel, frozen=True, arbitrary_types_allowed=True):
-    client: SkipValidation[StorageClient] | None
-    user_id: int
-    constants: StorageConstants
-    folders: StorageServiceFolders
-    review: StorageServiceReview
-    va_folders: StorageServiceVaFolders
+class StorageServiceUploads:
+    def __init__(
+        self,
+        *,
+        client: StorageClient | None,
+        user_id: int,
+        constants: StorageConstants,
+        folders: StorageServiceFolders,
+        review: StorageServiceReview,
+    ) -> None:
+        self.client = client
+        self.user_id = user_id
+        self.constants = constants
+        self.folders = folders
+        self.review = review
 
     @property
     def actor(self) -> str:
@@ -123,7 +129,7 @@ class StorageServiceUploads(BaseModel, frozen=True, arbitrary_types_allowed=True
         return found
 
     def _va_targets(self, va_ids: list[int]) -> list[VaFolder]:
-        theirs = {f.user_id: f for f in self.va_folders.of_owner()}
+        theirs = {f.user_id: f for f in self.folders.va_folders.of_owner()}
         if not set(va_ids) <= set(theirs):
             msg = self.constants.va_no_folder.format(page=self.constants.drive_page)
             raise RefusedError(msg)
@@ -242,7 +248,8 @@ class StorageServiceUploads(BaseModel, frozen=True, arbitrary_types_allowed=True
             raise UnavailableError(msg) from exc
         store.remove(upload_id)
         logger.info("drive upload %s removed from %s", upload_id, found.folder_name)
-        return found.model_copy(update={"status": "removed"})
+        found.status = "removed"
+        return found
 
     def _destination(
         self,

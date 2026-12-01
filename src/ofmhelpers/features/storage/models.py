@@ -3,7 +3,7 @@
 from typing import Literal, get_args
 lazy from datetime import date
 
-from pydantic import BaseModel, Field, SkipValidation
+from pydantic import BaseModel, ConfigDict, Field, SkipValidation
 
 from ofmhelpers.config.types import AccountFolder
 from ofmhelpers.db.drive_folders.models import DriveBoard, DriveTarget
@@ -84,7 +84,8 @@ class StoragePage(BaseModel):
     parts: list[AccountFolder] = Field(default_factory=bin_parts)
 
 
-class _Place(BaseModel, frozen=True):
+class _Place(BaseModel):
+    model_config = ConfigDict(frozen=True)
     sizes: Sizes
     part: AccountFolder | None = None
     top: bool = False
@@ -97,12 +98,14 @@ class _Place(BaseModel, frozen=True):
         )
 
 
-class BotRoot(BaseModel, frozen=True):
+class BotRoot(BaseModel):
+    model_config = ConfigDict(frozen=True)
     folder_id: str
     email: str
 
 
-class StorageAccess(BaseModel, frozen=True, arbitrary_types_allowed=True):
+class StorageAccess(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
     owner_id: int
     client: SkipValidation[StorageClient] | None
     constants: StorageConstants
@@ -111,7 +114,8 @@ class StorageAccess(BaseModel, frozen=True, arbitrary_types_allowed=True):
     session: str = ""
 
 
-class ReviewPlace(BaseModel, frozen=True, arbitrary_types_allowed=True):
+class ReviewPlace(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
     drive: SkipValidation[StorageClient]
     folder_id: str
 
@@ -141,7 +145,8 @@ class _Read(BaseModel):
     reconnect: bool = False
 
 
-class SheetColumn(BaseModel, frozen=True):
+class SheetColumn(BaseModel):
+    model_config = ConfigDict(frozen=True)
     links: list[str]
     skipped: int = 0
 

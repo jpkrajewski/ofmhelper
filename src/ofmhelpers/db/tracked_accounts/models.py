@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import ClassVar
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.db.tracked_accounts.schema import CreatorName
 from ofmhelpers.db.watched_profiles.schema import ProfileHandle
@@ -35,7 +35,9 @@ class InstagramNames(PlatformNames):
         return f"https://www.instagram.com/{handle}/"
 
 
-class _HandleRule(BaseModel, frozen=True):
+class _HandleRule(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     label: str
     hosts: tuple[str, ...]
     pattern: re.Pattern[str]

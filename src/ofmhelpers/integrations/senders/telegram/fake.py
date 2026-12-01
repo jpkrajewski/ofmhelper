@@ -12,7 +12,7 @@ lazy from collections.abc import Mapping
 from pydantic import BaseModel, JsonValue
 lazy import requests
 
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.integrations.senders.telegram.models import MAX_TEXT
 
 HOST = "api.telegram.org"
@@ -175,8 +175,14 @@ def fake_telegram() -> FakeTelegram:
     return FakeTelegram()
 
 
-def routes() -> list[FakeRoute]:
-    def telegram(request: requests.PreparedRequest, _: Mapping[str, str]) -> FakeReply:
+class TelegramHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
         return fake_telegram().handle(request)
 
-    return [FakeRoute(host=HOST, handler=telegram)]
+
+def routes() -> list[FakeRoute]:
+    return [FakeRoute(host=HOST, handler=TelegramHandler())]

@@ -73,9 +73,10 @@ class FieldSchema(BaseModel):
         branch = next((b for b in self.any_of if b.base_type != "null"), None)
         if branch is None:
             return self
-        return branch.model_copy(
-            update={"title": self.title, "description": self.description},
-        )
+        concrete = branch.model_copy()
+        concrete.title = self.title
+        concrete.description = self.description
+        return concrete
 
     @property
     def base_type(self) -> str | None:

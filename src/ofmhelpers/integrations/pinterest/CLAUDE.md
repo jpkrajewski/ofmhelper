@@ -27,6 +27,7 @@ pinterest.com's own web calls (what its "Create Pin" page sends), made with an a
   - It keeps only the cookies a browser sends to that host, and that host's csrftoken.
   - `only_pinterest` drops every other site's cookies before anything is stored (an export was over 1 MB).
 - **`SSLError` once in 14 uploads to S3.** The upload is tried `OFM_PINTEREST_UPLOAD_TRIES` (3) times; the same signed slot again is safe.
+- **`failure_code` of `/v3/media/uploads/` is only seen as `null`** (recorded in Chrome 2026-11-18 while `status` was `processing`); no failed answer was ever recorded and Pinterest's v5 `MediaUpload` docs list no such field, so `UploadState.failure_code` (`int | str | None`) is untyped from evidence: record the first real failed upload's answer before narrowing it.
 - **No idempotency key:** a pin created just before a killed worker is made again on retry (the sweep fails a post left `publishing` past the job time).
 
 ## Errors

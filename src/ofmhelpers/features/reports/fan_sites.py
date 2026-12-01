@@ -1,8 +1,8 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
+from abc import ABC, abstractmethod
 from datetime import UTC, datetime
-from typing import Protocol
 
 from pydantic import BaseModel
 
@@ -20,15 +20,19 @@ class FanStats(BaseModel):
     cents: int
 
 
-class FanSite(Protocol):
+class FanSite(ABC):
     platform: ChatPlatform
 
-    def models(self) -> list[str]: ...
+    @abstractmethod
+    def models(self) -> list[str]:
+        raise NotImplementedError
 
-    def stats(self, username: str) -> FanStats | None: ...
+    @abstractmethod
+    def stats(self, username: str) -> FanStats | None:
+        raise NotImplementedError
 
 
-class StackedSite:
+class StackedSite(FanSite):
     platform = ChatPlatform.STACKED
 
     def __init__(self, since: float, until: float) -> None:
@@ -59,7 +63,7 @@ class StackedSite:
         )
 
 
-class FanvueSite:
+class FanvueSite(FanSite):
     platform = ChatPlatform.FANVUE
 
     def __init__(self, since: float, until: float) -> None:

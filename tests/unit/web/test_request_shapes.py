@@ -13,9 +13,10 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
 
 from ofmhelpers.config import settings
+from ofmhelpers.features.forms import Files, FormModel, PaidForm, Stripped, Upper
 from ofmhelpers.monitoring.telemetry import _request_attributes
+from ofmhelpers.web.dependencies import PaidFormFields
 from ofmhelpers.web.exceptions import REFUSALS, exception_handlers
-from ofmhelpers.web.forms import Files, FormModel, PaidForm, Stripped, Upper
 from ofmhelpers.web.gallery import GalleryQuery
 from ofmhelpers.web.routers import ROUTERS
 from ofmhelpers.web.routers.inventory import phones
@@ -47,6 +48,10 @@ def _client() -> TestClient:
     def required(sent: Annotated[_Required, Form()]):
         return sent.name
 
+    @app.post("/composed")
+    def composed(paid_form: PaidFormFields, sent: Annotated[_Required, Form()]):
+        return {"paid_form": paid_form.model_dump(), "name": sent.name}
+
     @app.post("/refuse/{index}")
     def refuse(index: int):
         error = list(REFUSALS)[index]
@@ -60,6 +65,30 @@ def test_a_blank_field_takes_its_default_like_a_form_parameter():
 
     assert body["prompt"] == "the default"
     assert body["provider"] == settings.aigen.default_provider
+
+
+def test_one_flat_form_fills_the_paid_part_and_the_submission():
+    body = (
+        _client()
+        .post("/composed", data={"api_key": " k ", "provider": "", "name": "n"})
+        .json()
+    )
+
+    assert body == {
+        "paid_form": {"api_key": "k", "provider": settings.aigen.default_provider},
+        "name": "n",
+    }
+
+
+def test_a_file_sent_as_the_api_key_is_a_422_without_its_input():
+    answer = _client().post(
+        "/composed",
+        data={"name": "n"},
+        files={"api_key": ("key.txt", b"secret-key")},
+    )
+
+    assert answer.status_code == 422
+    assert "secret-key" not in answer.text
 
 
 def test_spaces_are_a_value_not_a_blank_field():

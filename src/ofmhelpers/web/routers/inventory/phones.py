@@ -58,7 +58,8 @@ router = APIRouter(
 
 
 def _phone(device_id: int, scope: Scope, storage: Storage) -> service.Phone:
-    return service.Phone(scope=scope, device_id=device_id, folders=storage.folders)
+    folders = storage.uploads.folders
+    return service.Phone(scope=scope, device_id=device_id, folders=folders)
 
 
 def _login(login_id: int, scope: Scope) -> service.SavedLogin:

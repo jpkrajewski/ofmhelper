@@ -1,8 +1,9 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
+from abc import ABC, abstractmethod
 from functools import partial
-from typing import NamedTuple, Protocol
+from typing import NamedTuple
 lazy from collections.abc import Iterator, Mapping
 lazy from datetime import datetime
 
@@ -19,6 +20,7 @@ from ofmhelpers.db.chats.schema import (
     ReadScope,
     Subscription,
 )
+from ofmhelpers.integrations.chat_source import ChatSource
 from ofmhelpers.integrations.fanvue import webhooks
 from ofmhelpers.integrations.fanvue.client import FanvueClient
 from ofmhelpers.integrations.fanvue.errors import FanvueError, FanvueRefusedError
@@ -31,9 +33,11 @@ _SENT = "SENT"
 _NOT_A_CHAT_MESSAGE = frozenset({"MARKETING_KYC"})
 
 
-class TokenKeeper(Protocol):
+class TokenKeeper(ABC):
+    @abstractmethod
     def accounts(self) -> list[ChatAccount]: ...
 
+    @abstractmethod
     def access_token(self, account_id: str) -> str: ...
 
 
@@ -42,7 +46,7 @@ class _Handle(NamedTuple):
     creator_uuid: str | None
 
 
-class FanvueSource:
+class FanvueSource(ChatSource):
     platform = ChatPlatform.FANVUE
     mass_reaches_chats = False
     bulk_sends_unflagged = False

@@ -2,13 +2,14 @@
 
 lazy import random
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.media.repurpose.transformations.constants import AdjustConstants
 from ofmhelpers.media.repurpose.values import Knobs, Value, draw
 
 
-class AdjustSettings(Knobs, frozen=True):
+class AdjustSettings(Knobs):
+    model_config = ConfigDict(frozen=True)
     constants: AdjustConstants = Field(default=AdjustConstants(), exclude=True)
     temp: Value | None = None
     tint: Value | None = None
@@ -28,7 +29,8 @@ class AdjustSettings(Knobs, frozen=True):
     vignette: Value | None = None
 
 
-class AdjustDraws(BaseModel, frozen=True):
+class AdjustDraws(BaseModel):
+    model_config = ConfigDict(frozen=True)
     temp: float | None
     tint: float | None
     saturation: float | None

@@ -136,6 +136,7 @@ class Audio(_Frozen):
 
 
 class Recording(_Frozen):
+    model_config = ConfigDict(frozen=False)
     end: AwareDatetime
     duration_s: float = Field(ge=0)
     location: GeoPoint | None = None

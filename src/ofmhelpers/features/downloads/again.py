@@ -36,7 +36,8 @@ def _here(files: list[Download]) -> bool:
     return all(f.stored and Path(f.file_path).is_file() for f in files)
 
 
-class Again(BaseModel, frozen=True):
+class Again(BaseModel):
+    model_config = ConfigDict(frozen=True)
     actor: str
 
     @property

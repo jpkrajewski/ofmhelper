@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue
 
 from ofmhelpers.db.downloads import store as downloads
 from ofmhelpers.db.downloads.schema import RemovedFile
@@ -339,7 +339,9 @@ def _signed(job: Job, reader: int | None) -> Job:
     if reader is None or job.user_id is None or job.user_id == reader:
         return job
     maker = get_user(job.user_id)
-    return job.model_copy(update={"made_by": maker.label}) if maker else job
+    if maker:
+        job.made_by = maker.label
+    return job
 
 
 def list_batch(task: str, batch: str, actor: str) -> list[Job]:
@@ -374,7 +376,9 @@ def redone_links(task: str, actor: str, links: list[str], after: float) -> set[s
     return _repository().redone_links(task, user_id, links, after)
 
 
-class ParamHistory(BaseModel, frozen=True):
+class ParamHistory(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     tasks: frozenset[str]
     actor: str | frozenset[str]
     field: str
@@ -428,7 +432,8 @@ def hide_job(job_id: str, actor: Readers, hidden: bool) -> Job | None:  # noqa: 
         return job
     hidden_at = time.time() if hidden else None
     _repository().set_hidden(job_id, hidden_at)
-    return job.model_copy(update={"hidden_at": hidden_at})
+    job.hidden_at = hidden_at
+    return job
 
 
 def job_counts(tasks: set[str]) -> list[JobCount]:
@@ -446,7 +451,11 @@ def _without_missing(job: Job, removed: list[RemovedFile]) -> Job | None:
     kept = _live_entries(job, removed)
     if kept == job.result:
         return job
-    return job.model_copy(update={"result": kept}) if kept else None
+    if not kept:
+        return None
+    healed = job.model_copy()
+    healed.result = kept
+    return healed
 
 
 def _visible(jobs: list[Job]) -> list[Job]:
@@ -490,7 +499,8 @@ def _live_entries(job: Job, removed: list[RemovedFile]) -> list[JsonValue]:
                 live.append(path)
             position += 1
         if live:
-            kept.append(entry.model_copy(update={"output_paths": live}))
+            entry.output_paths = live
+            kept.append(entry)
         elif not entry.success:
             kept.append(entry)
     return [e.model_dump(mode="json") for e in kept]

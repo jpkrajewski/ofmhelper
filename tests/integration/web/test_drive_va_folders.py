@@ -5,13 +5,13 @@ from fastapi.testclient import TestClient
 from signin import make_user, sign_in_admin, sign_in_agency
 
 from ofmhelpers.db.drive_folders import store
+from ofmhelpers.db.drive_folders.schema import VaFolder
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role
 from ofmhelpers.features.storage import jobs as storage_jobs
-from ofmhelpers.features.storage.client import storage_of
+from ofmhelpers.features.storage.client import storage_from, storage_of
 from ofmhelpers.features.storage.constants import StorageConstants
 from ofmhelpers.features.storage.models import StorageAccess
-from ofmhelpers.features.storage.service import StorageService
 from ofmhelpers.integrations.storage.gdrive.fake import FakeDrive, fake_drive
 from ofmhelpers.web.main import app
 
@@ -49,10 +49,15 @@ def _add_va(name: str, owner_id: int, email: str = "va@example.com") -> int:
     return va.id
 
 
+def _va_folders(owner_id: int) -> list[VaFolder]:
+    folders = storage_of(owner_id, interactive=False).uploads.folders
+    return folders.va_folders.of_owner()
+
+
 def test_a_new_va_gets_a_folder_named_after_them_in_the_owners_root(drive):
     va_id = _add_va("Noelyn", users.agency_id())
 
-    (folder,) = storage_of(users.agency_id(), interactive=False).va_folders.of_owner()
+    (folder,) = _va_folders(users.agency_id())
     assert (folder.user_id, folder.name, folder.root_folder_id) == (
         va_id,
         "Noelyn",
@@ -79,7 +84,7 @@ def test_a_folder_made_by_hand_is_adopted(drive):
 
     _add_va("Noelyn", users.agency_id())
 
-    (folder,) = storage_of(users.agency_id(), interactive=False).va_folders.of_owner()
+    (folder,) = _va_folders(users.agency_id())
     assert folder.folder_id == by_hand
     assert drive.named("Noelyn", ROOT) == [by_hand]
 
@@ -90,25 +95,25 @@ def test_an_owner_without_google_drive_gets_nothing_and_no_error(drive):
     _add_va("Noelyn", owner.id)
     report = storage_jobs.sync(owner.id)
 
-    assert storage_of(owner.id, interactive=False).va_folders.of_owner() == []
+    assert _va_folders(owner.id) == []
     assert report.failed == []
     assert report.not_connected == ["owner@example.com"]
 
 
 def test_a_renamed_va_renames_their_folder(drive):
     va_id = _add_va("Noelyn", users.agency_id())
-    (old,) = storage_of(users.agency_id(), interactive=False).va_folders.of_owner()
+    (old,) = _va_folders(users.agency_id())
     va = users.get_user(va_id)
     assert va is not None
-    renamed = va.model_copy(update={"name": "Noelyn R."})
+    va.name = "Noelyn R."
 
     access = StorageAccess(
         owner_id=users.agency_id(),
         client=drive,
         constants=StorageConstants(),
     )
-    vas = StorageService.compose(access).va_folders
-    folder = vas.ensure(ROOT, renamed, old)
+    vas = storage_from(access).uploads.folders.va_folders
+    folder = vas.ensure(ROOT, va, old)
 
     assert folder.folder_id == old.folder_id
     assert drive.named("Noelyn R.", ROOT) == [old.folder_id]

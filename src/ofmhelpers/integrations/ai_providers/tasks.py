@@ -59,15 +59,10 @@ def settle(job_id: str, part: int, state: str, cost_usd: float | None) -> None:
     task = recall(job_id, part)
     if task is None:
         return
-    remember(
-        task.model_copy(
-            update={
-                "state": state,
-                "cost_usd": cost_usd,
-                "seconds": round(task.age_s, 1),
-            },
-        ),
-    )
+    task.state = state
+    task.cost_usd = cost_usd
+    task.seconds = round(task.age_s, 1)
+    remember(task)
 
 
 def of_job(job_id: str) -> list[ProviderTask]:
@@ -152,10 +147,11 @@ def found(job_id: str, part: int, task_id: str) -> ProviderTask | None:
     noted = sent(job_id, part)
     if noted is None:
         return None
-    task = noted.model_copy(update={"task_id": task_id, "created_at": time.time()})
-    remember(task)
+    noted.task_id = task_id
+    noted.created_at = time.time()
+    remember(noted)
     forget_sent(job_id, part)
-    return task
+    return noted
 
 
 def remembered() -> list[ProviderTask]:

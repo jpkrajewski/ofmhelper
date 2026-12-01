@@ -7,7 +7,7 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "ofmhelpers"
@@ -28,25 +28,33 @@ TOP = 10
 MERMAID = "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"
 
 
-class Edge(BaseModel, frozen=True):
+class Edge(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     source: str
     target: str
     lazy: bool
 
 
-class Count(BaseModel, frozen=True):
+class Count(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     source: str
     target: str
     imports: int
     lazy: int
 
 
-class Ranked(BaseModel, frozen=True):
+class Ranked(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     module: str
     imports: int
 
 
-class Pair(BaseModel, frozen=True):
+class Pair(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     first: str
     second: str
 

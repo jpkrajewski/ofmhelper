@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.media.repurpose.transformations.audio import AudioSettings
 from ofmhelpers.media.repurpose.transformations.video import VideoSettings
@@ -11,7 +11,8 @@ from ofmhelpers.media.repurpose.transformations.video import VideoSettings
 _HERE = Path(__file__).parent
 
 
-class Preset(BaseModel, frozen=True):
+class Preset(BaseModel):
+    model_config = ConfigDict(frozen=True)
     label: str = ""
     video: VideoSettings = VideoSettings()
     audio: AudioSettings = AudioSettings()

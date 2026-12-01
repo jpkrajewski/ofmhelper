@@ -7,9 +7,10 @@ from ofmhelpers.db.chats import store as chats
 from ofmhelpers.db.chats.schema import ChatAccount, ChatPlatform
 from ofmhelpers.integrations.fanvue import oauth
 from ofmhelpers.integrations.fanvue.errors import FanvueAuthError
+from ofmhelpers.integrations.fanvue.source import TokenKeeper
 
 
-class FanvueTokens:
+class FanvueTokens(TokenKeeper):
     def accounts(self) -> list[ChatAccount]:
         return chats.accounts(ChatPlatform.FANVUE)
 

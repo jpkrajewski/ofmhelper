@@ -6,7 +6,7 @@ import random
 import subprocess
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 from urllib.parse import urlsplit
 lazy from collections.abc import Callable
 
@@ -30,18 +30,12 @@ from ofmhelpers.integrations.downloaders.models import (
 from ofmhelpers.integrations.outbound import ProxyPool
 from ofmhelpers.media import ffmpeg
 from ofmhelpers.media.video_probe import duration_s
+lazy from ofmhelpers.config.settings import ProxiedSiteSettings
 
 logger = logging.getLogger(__name__)
 
 
-class _ProxySettings(Protocol):
-    @property
-    def proxy_urls(self) -> list[str]: ...
-
-    proxy_retries: int
-
-
-_PROXIED_SITES: dict[str, Callable[[], _ProxySettings]] = {
+_PROXIED_SITES: dict[str, Callable[[], ProxiedSiteSettings]] = {
     "instagram.com": lambda: settings.instagram,
 }
 
@@ -341,7 +335,9 @@ def _hidden_logged_out(error: str) -> bool:
     return any(sign in lowered for sign in _LOGGED_OUT_HIDDEN)
 
 
-class _Reading(BaseModel, frozen=True):
+class _Reading(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     yt_dlp: Any
     url: str
     opts: YtDlpOptions
@@ -367,9 +363,10 @@ class _Reading(BaseModel, frozen=True):
     def peek(self, proxy: str | None) -> YtDlpInfo:
         opts = self.opts
         if proxy is not None:
-            opts = opts.model_copy(
-                update={"cookiefile": None, "cookiesfrombrowser": None, "proxy": proxy},
-            )
+            opts = opts.model_copy()
+            opts.cookiefile = None
+            opts.cookiesfrombrowser = None
+            opts.proxy = proxy
         with self._ydl(opts) as ydl:
             return YtDlpInfo.model_validate(ydl.extract_info(self.url, download=False))
 
@@ -379,10 +376,12 @@ class _Reading(BaseModel, frozen=True):
                 return YtDlpInfo.model_validate(
                     ydl.extract_info(self.url, download=True),
                 )
-        anon = self.opts.model_copy(
-            update={"cookiefile": None, "cookiesfrombrowser": None},
-        )
-        with self._ydl(anon.model_copy(update={"proxy": proxy})) as ydl:
+        anon = self.opts.model_copy()
+        anon.cookiefile = None
+        anon.cookiesfrombrowser = None
+        proxied = anon.model_copy()
+        proxied.proxy = proxy
+        with self._ydl(proxied) as ydl:
             info = ydl.sanitize_info(ydl.extract_info(self.url, download=False))
         with self._ydl(anon) as ydl:
             return YtDlpInfo.model_validate(ydl.process_ie_result(info, download=True))

@@ -8,8 +8,6 @@ from typing import Never
 from zoneinfo import ZoneInfo
 lazy from pathlib import Path
 
-from pydantic import BaseModel, SkipValidation
-
 from ofmhelpers.cache import enqueue
 from ofmhelpers.config import settings
 from ofmhelpers.db.devices import store as devices
@@ -33,7 +31,6 @@ from ofmhelpers.features.previews.render import previews_dir, write_atomic
 from ofmhelpers.features.storage.constants import StorageConstants, StorageTask
 from ofmhelpers.features.storage.models import BotRoot, _Scanned
 from ofmhelpers.features.storage.schema import _AccountFolder, _RootListing
-from ofmhelpers.features.storage.va_folders import StorageServiceVaFolders
 from ofmhelpers.integrations.signin import SignInError
 from ofmhelpers.integrations.storage import (
     DriveAuthError,
@@ -49,6 +46,7 @@ from ofmhelpers.monitoring.telemetry import in_this_trace
 lazy from ofmhelpers.config.types import AccountFolder
 lazy from ofmhelpers.db.drive_folders.schema import StoredFolders
 lazy from ofmhelpers.features.storage import jobs
+lazy from ofmhelpers.features.storage.va_folders import StorageServiceVaFolders
 
 logger = logging.getLogger(__name__)
 
@@ -232,13 +230,21 @@ def _keep_thumb(file_id: str, px: int, content: bytes, media_type: str) -> None:
         logger.warning("drive: could not cache preview of %s", file_id, exc_info=True)
 
 
-class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True):
-    client: SkipValidation[StorageClient] | None
-    owner_id: int
-    read_live: bool
-    constants: StorageConstants
-    bot: BotRoot | None
-    va_folders: StorageServiceVaFolders
+class StorageServiceFolders:
+    def __init__(
+        self,
+        *,
+        client: StorageClient | None,
+        owner_id: int,
+        constants: StorageConstants,
+        bot: BotRoot | None,
+        va_folders: StorageServiceVaFolders,
+    ) -> None:
+        self.client = client
+        self.owner_id = owner_id
+        self.constants = constants
+        self.bot = bot
+        self.va_folders = va_folders
 
     def _drive(self) -> StorageClient:
         if self.client is None:
@@ -269,7 +275,7 @@ class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True
             return self.constants.drive_page
 
     def root_name(self) -> str:
-        live = settings.infra.production or self.read_live
+        live = settings.infra.production or self.va_folders.read_live
         c = self.constants
         return c.root_name if live else f"{c.dev_prefix}{c.root_name}"
 
@@ -280,7 +286,7 @@ class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True
         return self.constants.unknown_owner.format(user_id=self.owner_id)
 
     def _is_root(self, folder: DriveFolder) -> bool:
-        if settings.infra.production or self.read_live:
+        if settings.infra.production or self.va_folders.read_live:
             return True
         return folder.name.strip().casefold() == self.root_name().casefold()
 

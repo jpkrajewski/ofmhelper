@@ -177,7 +177,7 @@ def _transport(timeout_s: float | None) -> httplib2.Http:
     return http
 
 
-class Drive:
+class Drive(StorageClient):
     def __init__(
         self,
         credentials: Credentials,

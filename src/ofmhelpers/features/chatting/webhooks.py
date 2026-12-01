@@ -238,7 +238,8 @@ def _keep(source: ChatSource, delivery: ChatDelivery, webhook: ChatWebhook) -> N
     platform = source.platform
     username = webhook.model_username
     if delivery.kind == DeliveryKind.MESSAGE and delivery.read:
-        read = delivery.read.model_copy(update={"model_username": username})
+        read = delivery.read
+        read.model_username = username
         if not chats.record_events(platform, read):
             logger.warning(
                 "%s delivery signed for %s names another model's chat: ignored",

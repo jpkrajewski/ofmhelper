@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 from functools import lru_cache
+from types import MappingProxyType
 lazy from contextlib import AbstractContextManager
 
 from ofmhelpers.db.devices.store import list_devices, phoneless_logins
@@ -70,12 +71,16 @@ def board_targets(owner: int) -> list[DriveTarget]:
     return targets(owner) + phoneless_targets(owner)
 
 
-def _rooted_users() -> list[User]:
-    return [u for u in list_users() if u.drive_root_id]
+def _root_folder_ids() -> MappingProxyType[int, str]:
+    roots: dict[int, str] = {}
+    for user in list_users():
+        if user.drive_root_id:
+            roots[user.id] = user.drive_root_id
+    return MappingProxyType(roots)
 
 
 def account_folders() -> StoredFolders:
-    roots = {u.id: u.drive_root_id for u in _rooted_users()}
+    roots = _root_folder_ids()
     owners: dict[int, int] = {}
     for on_phone in targets():
         owners[on_phone.login_id] = on_phone.user_id
@@ -94,7 +99,7 @@ def account_folders() -> StoredFolders:
 def va_folders(vas: list[User], *, any_root: bool = False) -> list[VaFolder]:
     if not vas:
         return []
-    roots = {u.id: u.drive_root_id for u in _rooted_users()}
+    roots = _root_folder_ids()
     owner_of = {va.id: va.owner_id for va in vas}
     return [
         f

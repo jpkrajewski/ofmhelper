@@ -6,7 +6,7 @@ import shutil
 import time
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.features.server.models import Folder, Host, Usage
 
@@ -25,7 +25,8 @@ def _read(name: str) -> str:
 _IDLE, _IOWAIT = 3, 4
 
 
-class CpuTicks(BaseModel, frozen=True):
+class CpuTicks(BaseModel):
+    model_config = ConfigDict(frozen=True)
     busy: int
     total: int
 
@@ -37,7 +38,8 @@ class MemInfo(BaseModel):
     swap_free: int | None = Field(None, alias="SwapFree")
 
 
-class FolderSize(BaseModel, frozen=True):
+class FolderSize(BaseModel):
+    model_config = ConfigDict(frozen=True)
     bytes: int
     files: int
 

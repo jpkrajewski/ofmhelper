@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from ofmhelpers.config import settings
 from ofmhelpers.db.users.schema import Identity
 from ofmhelpers.integrations.signin.base import (
+    Provider,
     SignInError,
     TokenReply,
     checked,
@@ -62,7 +63,7 @@ def client_secret(now: float | None = None) -> str:
     return f"{signing_input}.{_b64(raw)}"
 
 
-class Apple:
+class Apple(Provider):
     name = "apple"
     label = "Apple"
     callback_method = "POST"

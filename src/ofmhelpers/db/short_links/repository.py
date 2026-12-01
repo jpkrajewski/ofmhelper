@@ -4,7 +4,7 @@ import time
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
@@ -66,7 +66,9 @@ def _link(
     )
 
 
-class _LinkDay(BaseModel, frozen=True):
+class _LinkDay(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     link_id: int
     stat: DayStat
 

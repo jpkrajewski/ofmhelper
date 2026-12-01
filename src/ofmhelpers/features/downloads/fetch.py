@@ -74,7 +74,8 @@ def fetch(
                 url,
                 new.error,
             )
-            results.append(old.model_copy(update={"again_error": new.error}))
+            old.again_error = new.error
+            results.append(old)
         else:
             results.append(new)
     _keep(job, results, Path(assets_root), set(wanted))

@@ -81,17 +81,17 @@ def sync(owner: int | None = None) -> SyncReport:
     def each_owner(report: SyncReport) -> None:
         for found in _owners(owner):
             storage = storage_of(found.user_id, interactive=False)
-            storage.folders.sync_owner(found.targets, report)
+            storage.uploads.folders.sync_owner(found.targets, report)
 
     return _synced(each_owner)
 
 
 def queue_sync(owner: int) -> None:
-    saved_storage(owner).folders.queue_sync()
+    saved_storage(owner).uploads.folders.queue_sync()
 
 
 def run_scan(user_id: int, job_id: str) -> StorageUsage:
-    usage = storage_of(user_id, interactive=False).bin.scan()
+    usage = storage_of(user_id, interactive=False).recycle_bin.scan()
     logger.info(
         "storage scan %s of %s: %s account folders",
         job_id,
@@ -108,7 +108,8 @@ def run_bin(
     folder_id: str | None = None,
 ) -> Moved:
     move = BinMove.model_validate({"part": part, "folder_id": folder_id})
-    moved = storage_of(user_id, interactive=False).bin.move(move.part, move.folder_id)
+    recycle_bin = storage_of(user_id, interactive=False).recycle_bin
+    moved = recycle_bin.move(move.part, move.folder_id)
     logger.info(
         "storage move %s of %s: %s items, %s bytes of %s to the bin",
         job_id,
@@ -139,7 +140,7 @@ def upload_files(upload_ids: list[int]) -> None:
         if uploader is None:
             logger.warning("drive upload %s has no uploader: skipped", upload_id)
             continue
-        constants = saved_storage(uploader).constants
+        constants = saved_storage(uploader).uploads.constants
         owner_id: int | None = None
         folder: Folder | None = None
         if upload.va_id is not None:

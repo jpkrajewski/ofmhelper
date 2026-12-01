@@ -2,10 +2,12 @@
 
 from functools import lru_cache
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
-class DropboxConstants(BaseModel, frozen=True):
+class DropboxConstants(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     reconnect: str = "Reconnect Dropbox on your Account page"
     not_set_up: str = "Dropbox is not set up (DROPBOX_APP_KEY, DROPBOX_APP_SECRET)"
     no_sheets: str = (

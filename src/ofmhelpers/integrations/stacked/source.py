@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-from typing import Protocol
+from abc import ABC, abstractmethod
 lazy from collections.abc import Iterator, Mapping
 
 from ofmhelpers.db.chats.schema import (
@@ -14,6 +14,7 @@ from ofmhelpers.db.chats.schema import (
     ReadScope,
     Subscription,
 )
+from ofmhelpers.integrations.chat_source import ChatSource
 from ofmhelpers.integrations.stacked import history, webhooks
 from ofmhelpers.integrations.stacked.client import StackedClient, reach
 from ofmhelpers.integrations.stacked.errors import (
@@ -24,11 +25,12 @@ from ofmhelpers.integrations.stacked.errors import (
 logger = logging.getLogger(__name__)
 
 
-class KeyRing(Protocol):
+class KeyRing(ABC):
+    @abstractmethod
     def keys(self) -> list[str]: ...
 
 
-class StackedSource:
+class StackedSource(ChatSource):
     platform = ChatPlatform.STACKED
     mass_reaches_chats = True
     bulk_sends_unflagged = True

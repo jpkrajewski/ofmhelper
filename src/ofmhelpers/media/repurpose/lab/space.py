@@ -3,7 +3,7 @@
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.media.repurpose.presets import Preset
 from ofmhelpers.media.repurpose.transformations.patterns import Pattern
@@ -31,7 +31,8 @@ class Shape(StrEnum):
     AROUND = "around"
 
 
-class Knob(BaseModel, frozen=True):
+class Knob(BaseModel):
+    model_config = ConfigDict(frozen=True)
     name: str
     field: str
     part: Part

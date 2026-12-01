@@ -3,7 +3,7 @@
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class TrialsPhase(StrEnum):
@@ -13,7 +13,8 @@ class TrialsPhase(StrEnum):
     UPLOAD = "Uploading"
 
 
-class TrialsConstants(BaseModel, frozen=True):
+class TrialsConstants(BaseModel):
+    model_config = ConfigDict(frozen=True)
     nothing_new: str = "No new reels in POSTED"
 
 

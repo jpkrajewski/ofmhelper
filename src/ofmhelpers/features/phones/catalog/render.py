@@ -3,7 +3,7 @@
 from functools import lru_cache
 lazy from collections.abc import Callable
 
-from pydantic import BaseModel, SkipValidation
+from pydantic import BaseModel, ConfigDict, SkipValidation
 
 from ofmhelpers.db.devices.catalog.schema import (
     CameraLayout,
@@ -23,7 +23,8 @@ _UNKNOWN = "#4b4b57"
 _LIGHT_LUMA = 150
 
 
-class _Rgb(BaseModel, frozen=True):
+class _Rgb(BaseModel):
+    model_config = ConfigDict(frozen=True)
     r: int
     g: int
     b: int
@@ -89,12 +90,14 @@ class _Pen:
         self.add(f'<circle cx="{cx:.2f}" cy="{cy:.2f}" r="{r:.2f}" fill="#16161b"/>')
 
 
-class _Corner(BaseModel, frozen=True):
+class _Corner(BaseModel):
+    model_config = ConfigDict(frozen=True)
     x: float
     y: float
 
 
-class _Camera(BaseModel, frozen=True, arbitrary_types_allowed=True):
+class _Camera(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
     pen: SkipValidation[_Pen]
     x: float
     y: float

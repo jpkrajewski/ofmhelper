@@ -60,7 +60,7 @@ def drive_page(
 
 @router.get("/live")
 def drive_live(request: Request, storage: Storage, user: CurrentUser) -> Response:
-    board = storage.folders.board(viewer=user.id, phoneless=True)
+    board = storage.uploads.folders.board(viewer=user.id, phoneless=True)
     return render(request, "_drive_board.html", {"board": board})
 
 
@@ -77,7 +77,7 @@ def sync_status(job_id: str, actors: Actors) -> JobStatusPayload:
 @router.get("/folders/{folder_id}", status_code=status.HTTP_303_SEE_OTHER)
 def open_folder(folder_id: FolderId, storage: Storage) -> RedirectResponse:
     return RedirectResponse(
-        storage.folders.open_url(folder_id),
+        storage.uploads.folders.open_url(folder_id),
         status_code=status.HTTP_303_SEE_OTHER,
     )
 

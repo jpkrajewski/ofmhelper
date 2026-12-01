@@ -14,7 +14,8 @@ from ofmhelpers.db.users.schema import StorageProvider
 from ofmhelpers.features.storage import client as storage_client
 from ofmhelpers.features.storage import jobs as storage_jobs
 from ofmhelpers.features.storage import storage_choice
-from ofmhelpers.features.storage.client import _Provider
+from ofmhelpers.features.storage.client import _DropboxProvider
+from ofmhelpers.integrations.storage import StorageClient
 from ofmhelpers.integrations.storage.gdrive.fake import FakeDrive, fake_drive
 
 AGENCY = "agency@example.com"
@@ -37,17 +38,14 @@ def drive(fake_externals, monkeypatch, tmp_path, dropbox_top) -> FakeDrive:
     fake.seed_folder("DEV - ALL ACCOUNTS", MY_DRIVE, item_id=ROOT, owner=AGENCY)
     users._repository().signed_in(users.agency_id(), "", f"fake-refresh:{AGENCY}")
     users.set_drive_root(users.agency_id(), ROOT)
-    dropbox = storage_client._providers[StorageProvider.DROPBOX]
 
-    def connect_fake(refresh_token: str, *, interactive: bool) -> FakeDrive:
-        assert refresh_token == "dropbox-refresh"
-        return dropbox_top
+    class FakeDropboxProvider(_DropboxProvider):
+        def connect(self, refresh_token: str, *, interactive: bool) -> StorageClient:
+            assert refresh_token == "dropbox-refresh"
+            assert isinstance(interactive, bool)
+            return dropbox_top
 
-    stub = _Provider(
-        token=dropbox.token,
-        connect=connect_fake,
-        constants=dropbox.constants,
-    )
+    stub = FakeDropboxProvider()
     monkeypatch.setattr(
         storage_client,
         "_providers",

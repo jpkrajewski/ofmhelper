@@ -11,7 +11,7 @@ lazy from collections.abc import Mapping
 lazy import requests
 
 from ofmhelpers.config import settings
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
 
@@ -81,11 +81,7 @@ class FakeKie:
             }
         return FakeReply.json_body({"code": 200, "msg": "success", "data": data})
 
-    def handle_api(
-        self,
-        request: requests.PreparedRequest,
-        _proxies: Mapping[str, str],
-    ) -> FakeReply:
+    def handle(self, request: requests.PreparedRequest) -> FakeReply:
         path = urlsplit(request.url or "").path
         if path.endswith("/createTask") and request.method == "POST":
             return self.create(request)
@@ -95,8 +91,10 @@ class FakeKie:
             return self.upload(request)
         return FakeReply.json_body({"code": 404, "msg": "Not Found"}, status=404)
 
-    @staticmethod
-    def handle_files(
+
+class KieFilesHandler(FakeHandler):
+    def __call__(
+        self,
         request: requests.PreparedRequest,
         _proxies: Mapping[str, str],
     ) -> FakeReply:
@@ -122,11 +120,19 @@ def fake_kie() -> FakeKie:
     return FakeKie()
 
 
+class KieApiHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        return fake_kie().handle(request)
+
+
 def routes() -> list[FakeRoute]:
     s = settings.kieai
-    api = lambda request, proxies: fake_kie().handle_api(request, proxies)  # noqa: E731
     hosts = {urlsplit(s.jobs_base).hostname, urlsplit(s.upload_base).hostname}
     return [
-        *(FakeRoute(host=host, handler=api) for host in hosts if host),
-        FakeRoute(host=RESULT_HOST, handler=FakeKie.handle_files),
+        *(FakeRoute(host=host, handler=KieApiHandler()) for host in hosts if host),
+        FakeRoute(host=RESULT_HOST, handler=KieFilesHandler()),
     ]

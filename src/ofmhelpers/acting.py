@@ -5,7 +5,7 @@ from contextvars import ContextVar
 from enum import StrEnum
 lazy from collections.abc import Iterator
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class Via(StrEnum):
@@ -17,7 +17,9 @@ class Via(StrEnum):
     TELEGRAM = "telegram"
 
 
-class Acting(BaseModel, frozen=True):
+class Acting(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     via: Via
     actor_id: int | None = None
     viewing_id: int | None = None

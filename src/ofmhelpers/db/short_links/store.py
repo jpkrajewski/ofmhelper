@@ -12,7 +12,8 @@ from ofmhelpers.db.short_links.catalog import (
     provider_infos,
     targets,
 )
-from ofmhelpers.db.short_links.constants import LinkProviderKey, SlugScope
+from ofmhelpers.db.short_links.catalog.schema import SlugScope
+from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.models import AccountLinks, ProviderState, ShortLink
 from ofmhelpers.db.short_links.repository import ShortLinkRepository
 from ofmhelpers.db.short_links.schema import PlannedLink, utc_today
@@ -68,15 +69,15 @@ _COUNTED = ("active", "inactive", "creating")
 def _local_usage(usage: Usage | None, links: list[ShortLink]) -> Usage | None:
     if usage is None:
         return None
-    return usage.model_copy(
-        update={
-            "used": sum(1 for x in links if x.status in _COUNTED),
-            "active": (
-                sum(1 for x in links if x.status in ("active", "creating"))
-                if usage.active is not None
-                else None
-            ),
-        },
+    return Usage(
+        used=sum(1 for x in links if x.status in _COUNTED),
+        limit=usage.limit,
+        active=(
+            sum(1 for x in links if x.status in ("active", "creating"))
+            if usage.active is not None
+            else None
+        ),
+        active_limit=usage.active_limit,
     )
 
 

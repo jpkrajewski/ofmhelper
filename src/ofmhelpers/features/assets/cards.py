@@ -33,12 +33,9 @@ def asset_card(  # noqa: PLR0913, PLR0917
         card = _removed_card(name, index, local_url, job_id, source)
         if again_error is None:
             return card
-        return card.model_copy(
-            update={
-                "removed_reason": error_reason(again_error),
-                "removed_error": again_error,
-            },
-        )
+        card.removed_reason = error_reason(again_error)
+        card.removed_error = again_error
+        return card
     previewed = local and kind in (FileKind.IMAGE, FileKind.VIDEO)
     preview_url = f"{local_url}/preview" if previewed else None
     if (

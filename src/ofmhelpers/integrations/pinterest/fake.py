@@ -13,7 +13,7 @@ from pydantic_core import to_jsonable_python
 lazy import requests
 lazy from pydantic import JsonValue
 
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 
 HOST = "www.pinterest.com"
 UPLOAD_HOST = "pinterest-media-upload.s3.amazonaws.com"
@@ -100,9 +100,8 @@ class FakePinterest:
             body = request.body.decode() if isinstance(request.body, bytes) else ""
             raw = parse_qs(body or str(request.body or "")).get("data", ["{}"])[0]
         session = re.search(r"_pinterest_sess=([^;]+)", cookies)
-        self.account = ACCOUNT.model_copy(
-            update={"username": f"pin_{session.group(1) if session else 'x'}"},
-        )
+        self.account = ACCOUNT.model_copy()
+        self.account.username = f"pin_{session.group(1) if session else 'x'}"
         options = json.loads(raw).get("options", {})
         if "/BoardResource/create/" in parts.path:
             return _ok(self._board(options["name"]))
@@ -185,15 +184,17 @@ def fake_pinterest() -> FakePinterest:
     return FakePinterest()
 
 
-def _handle(
-    request: requests.PreparedRequest,
-    _proxies: Mapping[str, str],
-) -> FakeReply:
-    return fake_pinterest().answer(request)
+class PinterestHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        return fake_pinterest().answer(request)
 
 
 def routes() -> list[FakeRoute]:
     return [
-        FakeRoute(host=HOST, handler=_handle),
-        FakeRoute(host=UPLOAD_HOST, handler=_handle),
+        FakeRoute(host=HOST, handler=PinterestHandler()),
+        FakeRoute(host=UPLOAD_HOST, handler=PinterestHandler()),
     ]

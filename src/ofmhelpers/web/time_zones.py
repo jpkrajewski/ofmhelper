@@ -3,13 +3,7 @@
 from functools import lru_cache
 from zoneinfo import available_timezones
 
-from pydantic import BaseModel
-
-
-class TimeZone(BaseModel):
-    label: str
-    zone: str
-
+from ofmhelpers.features.vas.models import TimeZone
 
 TIME_ZONES = (
     TimeZone(label="Warsaw", zone="Europe/Warsaw"),

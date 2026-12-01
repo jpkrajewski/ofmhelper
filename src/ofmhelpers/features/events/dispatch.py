@@ -6,7 +6,6 @@ import time
 from typing import Any
 
 import logfire
-from pydantic import BaseModel, SkipValidation
 from rq import Retry, get_current_job
 
 from ofmhelpers.cache import JobQueue, QueueName, get_redis
@@ -90,10 +89,11 @@ def _digest(target: str) -> str:
     return hashlib.sha256(target.encode()).hexdigest()[:16]
 
 
-class Delivery(BaseModel, frozen=True, arbitrary_types_allowed=True):
-    sender: SkipValidation[Sender]
-    target: str
-    found: Event
+class Delivery:
+    def __init__(self, *, sender: Sender, target: str, found: Event) -> None:
+        self.sender = sender
+        self.target = target
+        self.found = found
 
     def _sent_key(self) -> str | None:
         if self.found.key is None:

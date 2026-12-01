@@ -15,7 +15,8 @@ def read_all() -> None:
     previews = JobQueue(name=QueueName.PREVIEWS)
     for uid, login_id in stored_folders():
         try:
-            if not folder.read_posted(saved_storage(uid).folders, uid, login_id):
+            folders = saved_storage(uid).uploads.folders
+            if not folder.read_posted(folders, uid, login_id):
                 logger.info("trials: POSTED of %s/%s not read, no clean", uid, login_id)
                 continue
             previews.put_once(

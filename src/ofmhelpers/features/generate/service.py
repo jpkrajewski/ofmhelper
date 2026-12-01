@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 lazy from collections.abc import Callable
 
-from pydantic import BaseModel, JsonValue, SkipValidation, ValidationError
+from pydantic import BaseModel, ConfigDict, JsonValue, SkipValidation, ValidationError
 from starlette.datastructures import FormData
 
 from ofmhelpers.cache import enqueue
@@ -88,7 +88,8 @@ def _settings(form: FormData, spec: ModelSpec) -> Fields:
         return spec.parse_form(raw)
 
 
-class _Media(BaseModel, frozen=True):
+class _Media(BaseModel):
+    model_config = ConfigDict(frozen=True)
     by_field: dict[str, list[str]]
 
 

@@ -4,7 +4,7 @@ import logging
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 from redis.exceptions import RedisError
@@ -33,6 +33,8 @@ from ofmhelpers.features.clone_links.constants import (
 from ofmhelpers.features.clone_links.links import read_pasted
 from ofmhelpers.features.clone_links.models import (
     CheckRefused,
+    CloneLinksForm,
+    CloneLinksSubmission,
     LinkPreview,
     RecreateLinks,
 )
@@ -61,7 +63,7 @@ from ofmhelpers.features.refusals import (
 from ofmhelpers.integrations.ai_providers import tasks
 from ofmhelpers.media.exports import exports
 lazy from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink
-lazy from ofmhelpers.features.assets.models import ImageUpload
+lazy from ofmhelpers.features.forms import PaidForm
 
 logger = logging.getLogger(__name__)
 
@@ -175,21 +177,8 @@ def _forget_send(actor: str, batch: str) -> None:
         logger.warning("could not clear batch %s", batch, exc_info=True)
 
 
-class Submitted(Protocol):
-    provider: str
-    api_key: str
-    export: str
-    resolution: str
-    prompt: str
-    audio: bool
-    mirror: bool
-    image: list[ImageUpload]
-    image_manifest: str
-    links: list[str]
-    batch: str | None
-
-
-class _Shared(BaseModel, frozen=True):
+class _Shared(BaseModel):
+    model_config = ConfigDict(frozen=True)
     provider: str
     model: str
     prompt: str
@@ -235,37 +224,39 @@ class Generate(BaseModel):
             raise
         return job_id
 
-    def _key(self, form: Submitted) -> str:
+    def _key(self, paid_form: PaidForm) -> str:
         return Keys.of(self.owner_id).for_run(
-            form.provider,
-            _target(form.provider).model,
-            form.api_key,
+            paid_form.provider,
+            _target(paid_form.provider).model,
+            paid_form.api_key,
         )
 
-    def _checked(self, form: Submitted) -> _Shared:
-        target = _target(form.provider)
-        if not self._key(form):
+    def _checked(self, form: CloneLinksForm) -> _Shared:
+        provider = form.paid_form.provider
+        submitted = form.submitted
+        target = _target(provider)
+        if not self._key(form.paid_form):
             msg = "API key is required"
             raise RefusedError(msg)
-        if form.export not in exports():
+        if submitted.export not in exports():
             msg = "Unknown export"
             raise RefusedError(msg)
-        resolution = _resolution(form.resolution)
+        resolution = _resolution(submitted.resolution)
         _require_drive(self.user_id)
         return _Shared(
-            provider=form.provider,
+            provider=provider,
             model=target.model,
-            prompt=form.prompt,
+            prompt=submitted.prompt,
             resolution=resolution,
-            audio=form.audio,
-            export=form.export,
-            mirror=form.mirror,
+            audio=submitted.audio,
+            export=submitted.export,
+            mirror=submitted.mirror,
         )
 
-    def _subject(self, form: Submitted) -> list[str]:
+    def _subject(self, submitted: CloneLinksSubmission) -> list[str]:
         paths = build_ordered_paths(
-            form.image_manifest,
-            form.image,
+            submitted.image_manifest,
+            submitted.image,
             self.assets_root,
             user_id=self.owner_id,
         )
@@ -276,11 +267,11 @@ class Generate(BaseModel):
         require_kind(paths, FileKind.IMAGE, "The subject")
         return paths
 
-    def start(self, form: Submitted) -> Sent:
+    def start(self, form: CloneLinksForm) -> Sent:
         shared = self._checked(form).model_dump()
-        urls = read("\n".join(form.links))
-        images = self._subject(form)
-        batch = form.batch
+        urls = read("\n".join(form.submitted.links))
+        images = self._subject(form.submitted)
+        batch = form.submitted.batch
         sent: list[Job] = []
         if batch is not None:
             first = _first_send(self.actor, batch)
@@ -291,7 +282,7 @@ class Generate(BaseModel):
         shared = {**shared, "reference_images": images, "batch": batch}
         not_queued = clone_links_constants().not_queued
         queued = {job.params.get("link") for job in sent if job.error != not_queued}
-        api_key = self._key(form)
+        api_key = self._key(form.paid_form)
         try:
             job_ids = [
                 self._queue(api_key, {**shared, "link": url})

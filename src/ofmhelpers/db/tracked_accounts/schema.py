@@ -383,8 +383,9 @@ class AccountQuery(BaseModel):
         path: str = "/accounts",
         changes: dict[str, object] | None = None,
     ) -> str:
-        update = {"page": 1, **(changes or {})}
-        data = self.model_copy(update=update).model_dump(mode="json")
+        data = self.model_dump(mode="json")
+        data["page"] = 1
+        data.update(changes or {})
         defaults = AccountQuery().model_dump(mode="json")
         params = {
             k: v for k, v in data.items() if v not in (None, "") and v != defaults[k]
@@ -630,7 +631,9 @@ def _steps() -> Iterator[int]:
         yield from (int(m * 10**magnitude) for m in (1, 2, 2.5, 5))
 
 
-class _YAxis(BaseModel, frozen=True):
+class _YAxis(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     low: int
     high: int
     step: int

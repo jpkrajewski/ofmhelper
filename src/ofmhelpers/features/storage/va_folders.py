@@ -2,8 +2,6 @@
 
 import logging
 
-from pydantic import BaseModel, SkipValidation
-
 from ofmhelpers.db.drive_folders import store
 from ofmhelpers.db.drive_folders.schema import SyncReport, VaFolder
 from ofmhelpers.db.users import store as users
@@ -19,10 +17,17 @@ lazy from ofmhelpers.db.users.schema import User
 logger = logging.getLogger(__name__)
 
 
-class StorageServiceVaFolders(BaseModel, frozen=True, arbitrary_types_allowed=True):
-    client: SkipValidation[StorageClient] | None
-    owner_id: int
-    read_live: bool
+class StorageServiceVaFolders:
+    def __init__(
+        self,
+        *,
+        client: StorageClient | None,
+        owner_id: int,
+        read_live: bool,
+    ) -> None:
+        self.client = client
+        self.owner_id = owner_id
+        self.read_live = read_live
 
     def _drive(self) -> StorageClient:
         if self.client is None:

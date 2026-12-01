@@ -12,7 +12,7 @@ lazy from collections.abc import Mapping
 from pydantic import BaseModel, ConfigDict, Field
 lazy import requests
 
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 
 HOST = "api.stacked.com"
 _PREFIX = "/external-service/v1/"
@@ -314,8 +314,14 @@ def fake_stacked() -> FakeStacked:
     return FakeStacked()
 
 
-def routes() -> list[FakeRoute]:
-    def stacked(request: requests.PreparedRequest, _: Mapping[str, str]) -> FakeReply:
+class StackedHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
         return fake_stacked().handle(request)
 
-    return [FakeRoute(host=HOST, handler=stacked)]
+
+def routes() -> list[FakeRoute]:
+    return [FakeRoute(host=HOST, handler=StackedHandler())]

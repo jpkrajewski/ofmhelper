@@ -117,7 +117,7 @@ def open_api(refresh_token: str, *, interactive: bool) -> Dropbox:
     )
 
 
-class DropboxDrive:
+class DropboxDrive(StorageClient):
     def __init__(self, refresh_token: str, *, interactive: bool = False) -> None:
         self._api = open_api(refresh_token, interactive=interactive)
 

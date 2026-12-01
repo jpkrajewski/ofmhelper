@@ -13,7 +13,16 @@ logger = logging.getLogger(__name__)
 def _absolute(event: Event) -> Event:
     base = settings.web.base_url.rstrip("/")
     if event.url and event.url.startswith("/") and base:
-        return event.model_copy(update={"url": f"{base}{event.url}"})
+        return Event(
+            name=event.name,
+            title=event.title,
+            text=event.text,
+            url=f"{base}{event.url}",
+            key=event.key,
+            replaces=event.replaces,
+            at=event.at,
+            owner_id=event.owner_id,
+        )
     return event
 
 

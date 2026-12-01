@@ -209,7 +209,7 @@ def test_a_set_whose_folder_was_deleted_by_hand_makes_another(drive, photos):
 def test_the_index_shows_generated_next_to_posted(drive, photos):
     login_id = _login(drive, ("VID_1.mp4", "video/mp4"))
     uid = users.agency_id()
-    folders = storage_of(uid, interactive=True).folders
+    folders = storage_of(uid, interactive=True).uploads.folders
     threads = service.Threads(uid=uid, folders=folders, login_id=login_id)
     threads.start(_key(drive, "VID_1.mp4"))
 
@@ -239,7 +239,7 @@ def test_the_index_shows_what_is_generating(drive, photos, real_queue):
 def test_a_set_that_ends_is_on_its_persons_open_notifications_at_once(drive, photos):
     login_id = _login(drive, ("VID_1.mp4", "video/mp4"))
     uid = users.agency_id()
-    folders = storage_of(uid, interactive=True).folders
+    folders = storage_of(uid, interactive=True).uploads.folders
     threads = service.Threads(uid=uid, folders=folders, login_id=login_id)
     with _client().websocket_connect(SOCKET) as socket:
         assert next_sent(socket) == []

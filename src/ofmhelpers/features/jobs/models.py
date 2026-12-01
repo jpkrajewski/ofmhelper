@@ -144,15 +144,13 @@ class TaskCard(JobCard):
     def per_file(self) -> list[Self]:
         if not self.assets:
             return [self]
-        return [
-            self.model_copy(
-                update={
-                    "assets": [asset],
-                    "failed_sources": self.failed_sources if i == 0 else [],
-                },
-            )
-            for i, asset in enumerate(self.assets)
-        ]
+        cards: list[Self] = []
+        for position, asset in enumerate(self.assets):
+            card = self.model_copy()
+            card.assets = [asset]
+            card.failed_sources = self.failed_sources if position == 0 else []
+            cards.append(card)
+        return cards
 
 
 class CloneCard(TaskCard):

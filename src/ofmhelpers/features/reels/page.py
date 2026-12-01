@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import requests
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.watched_profiles.schema import (
@@ -80,11 +80,9 @@ class Filters(BaseModel):
         )
 
     def url(self, path: str, changes: dict[str, str | int | None] | None = None) -> str:
-        query = {
-            k: v
-            for k, v in self.model_copy(update=changes or {}).model_dump().items()
-            if v
-        }
+        values = self.model_dump()
+        values.update(changes or {})
+        query = {k: v for k, v in values.items() if v}
         return path + (f"?{urlencode(query)}" if query else "")
 
 
@@ -98,7 +96,8 @@ class WatchRows(BaseModel):
     groups: list[str]
 
 
-class FilterLink(BaseModel, frozen=True):
+class FilterLink(BaseModel):
+    model_config = ConfigDict(frozen=True)
     label: str
     href: str
     current: bool

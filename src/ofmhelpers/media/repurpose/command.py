@@ -5,7 +5,7 @@ from fractions import Fraction
 lazy import random
 lazy from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.media.ffmpeg import binary
 from ofmhelpers.media.repurpose.transformations.audio import (
@@ -25,7 +25,8 @@ _ISO = "%Y-%m-%dT%H:%M:%S.000000Z"
 _ROOM_TONE_SLACK_S = 1.0
 
 
-class EncodeDraws(BaseModel, frozen=True):
+class EncodeDraws(BaseModel):
+    model_config = ConfigDict(frozen=True)
     x264_preset: str
     crf: int | None
     bitrate_kbps: int | None

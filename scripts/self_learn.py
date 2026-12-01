@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 lazy from collections.abc import Iterable, Iterator
 
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "reports" / "self-learn"
@@ -149,7 +149,7 @@ def _entries(path: Path, since: datetime) -> Iterator[dict[str, Any]]:
                 yield entry
 
 
-def _text(content: object) -> str:
+def _text(content: JsonValue) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -169,7 +169,7 @@ def _first_line(text: str) -> str:
     return text.strip()[:WHAT_MAX]
 
 
-def _tool_results(content: object) -> list[dict[str, Any]]:
+def _tool_results(content: JsonValue) -> list[dict[str, Any]]:
     if not isinstance(content, list):
         return []
     return [
@@ -458,29 +458,19 @@ def read_session(path: Path, since: datetime, *, owner: bool) -> SessionLog | No
 
 
 def _with_subagents(main: SessionLog, runs: list[SessionLog]) -> SessionLog:
-    cost = main.cost.model_copy(
-        update={
-            "subagents": len(runs),
-            "output_tokens": main.cost.output_tokens
-            + sum(r.cost.output_tokens for r in runs),
-            "fresh_input_tokens": main.cost.fresh_input_tokens
-            + sum(r.cost.fresh_input_tokens for r in runs),
-            "cache_read_tokens": main.cost.cache_read_tokens
-            + sum(r.cost.cache_read_tokens for r in runs),
-            "rereads": main.cost.rereads + [x for r in runs for x in r.cost.rereads],
-        },
-    )
-    return main.model_copy(
-        update={
-            "cost": cost,
-            "rejected": main.rejected + sum(r.rejected for r in runs),
-            "errors": main.errors + [e for r in runs for e in r.errors],
-            "test_runs": main.test_runs + [t for r in runs for t in r.test_runs],
-            "reviews": _merged([*main.reviews, *(x for r in runs for x in r.reviews)]),
-            "task_stops": main.task_stops + sum(r.task_stops for r in runs),
-            "refused_pushes": main.refused_pushes + sum(r.refused_pushes for r in runs),
-        },
-    )
+    main.cost.subagents = len(runs)
+    for run in runs:
+        main.cost.output_tokens += run.cost.output_tokens
+        main.cost.fresh_input_tokens += run.cost.fresh_input_tokens
+        main.cost.cache_read_tokens += run.cost.cache_read_tokens
+        main.cost.rereads.extend(run.cost.rereads)
+        main.rejected += run.rejected
+        main.errors.extend(run.errors)
+        main.test_runs.extend(run.test_runs)
+        main.task_stops += run.task_stops
+        main.refused_pushes += run.refused_pushes
+    main.reviews = _merged([*main.reviews, *(x for r in runs for x in r.reviews)])
+    return main
 
 
 def sessions(logs: Path, since: datetime) -> list[SessionLog]:

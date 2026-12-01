@@ -90,7 +90,8 @@ TOOLS = frozendict(
 def task_card(job: Job) -> TaskCard:
     tool = TOOLS[job.task]
     if tool.form_params:
-        job = job.model_copy(update={"params": tool.form_params(job).params})
+        job = job.model_copy()
+        job.params = tool.form_params(job).params
     found = job_assets(job, tool.files_prefix)
     return TaskCard.from_job(
         job,

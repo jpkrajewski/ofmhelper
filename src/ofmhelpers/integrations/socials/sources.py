@@ -59,7 +59,8 @@ class _Saver:
         self._saved = saved
 
     def __call__(self, key: str, stats: AccountStats) -> None:
-        read = stats.model_copy(update={"source": self._source})
+        read = stats.model_copy()
+        read.source = self._source
         self._found.stats[key] = read
         self._saved.add(key)
         try:

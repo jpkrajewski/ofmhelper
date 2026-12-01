@@ -47,11 +47,17 @@ STOP_VIEWING_PATH = "/viewing/delete"
 _WAYS_OUT = frozenset({STOP_VIEWING_PATH, "/logout", SESSION_PATH})
 
 
-def _request(request: Request) -> Acting:
+def _request(
+    request: Request,
+    actor_id: int | None = None,
+    viewing_id: int | None = None,
+) -> Acting:
     context = trace.get_current_span().get_span_context()
     trace_id = format(context.trace_id, "032x") if context.is_valid else ""
     return Acting(
         via=Via.REQUEST,
+        actor_id=actor_id,
+        viewing_id=viewing_id,
         ref=f"{request.method} {request.url.path}",
         trace_id=trace_id,
     )
@@ -113,11 +119,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
             and request.url.path not in _WAYS_OUT
         ):
             return self._look_only(request, viewer)
-        who = _request(request).model_copy(
-            update={
-                "actor_id": (viewer.by or viewer.user).id,
-                "viewing_id": viewer.user.id if viewer.by else None,
-            },
+        who = _request(
+            request,
+            actor_id=(viewer.by or viewer.user).id,
+            viewing_id=viewer.user.id if viewer.by else None,
         )
         with acting(who):
             return await call_next(request)

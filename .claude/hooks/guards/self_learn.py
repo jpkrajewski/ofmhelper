@@ -52,7 +52,7 @@ def learned_at() -> float:
 
 
 def check(event: HookEvent) -> Verdict | None:
-    markers = Markers.of(event.model_copy(update={"agent_id": ""}))
+    markers = Markers.main(event)
     if event.hook_event_name == "PostToolUse":
         if any(deploys(statement) for statement in shell_statements(event)):
             markers.set("deployed")

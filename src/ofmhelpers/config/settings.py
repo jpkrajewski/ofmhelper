@@ -2,6 +2,7 @@
 
 import datetime as dt
 import os
+from abc import ABC, abstractmethod
 from enum import IntEnum, StrEnum
 from types import MappingProxyType
 from typing import Literal
@@ -836,7 +837,15 @@ class DownloadersSettings(BaseSettings):
         return production if self.sweep_enabled is None else self.sweep_enabled
 
 
-class InstagramSettings(BaseSettings):
+class ProxiedSiteSettings(BaseSettings, ABC):
+    proxy_retries: int
+
+    @property
+    @abstractmethod
+    def proxy_urls(self) -> list[str]: ...
+
+
+class InstagramSettings(ProxiedSiteSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_id: str = Field(default="936619743392459", validation_alias="OFM_IG_APP_ID")
@@ -1214,7 +1223,7 @@ class TelemetrySettings(BaseSettings):
 
     @field_validator("token", mode="before")
     @classmethod
-    def _blank_is_none(cls, value: object) -> object:
+    def _blank_is_none(cls, value: str | None) -> str | None:
         return None if isinstance(value, str) and not value.strip() else value
 
 
@@ -1225,7 +1234,7 @@ class SentrySettings(BaseSettings):
 
     @field_validator("dsn", mode="before")
     @classmethod
-    def _blank_is_none(cls, value: object) -> object:
+    def _blank_is_none(cls, value: str | None) -> str | None:
         return None if isinstance(value, str) and not value.strip() else value
 
 
@@ -1269,7 +1278,7 @@ class LinksSettings(BaseSettings):
 
     @field_validator("background_sync", mode="before")
     @classmethod
-    def _blank_is_none(cls, value: object) -> object:
+    def _blank_is_none(cls, value: str | None) -> str | None:
         return None if isinstance(value, str) and not value.strip() else value
 
     def syncing_in_background(self, production: bool) -> bool:  # noqa: FBT001

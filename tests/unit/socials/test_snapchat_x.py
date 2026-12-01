@@ -1,10 +1,12 @@
 # Copyright (C) 2026 jpkrajewski
 
+lazy from collections.abc import Mapping
+
 import pytest
 import requests
 
 from ofmhelpers.integrations import outbound
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.integrations.snapchat import fake as snapchat_fake
 from ofmhelpers.integrations.snapchat.fake import routes as snapchat_routes
 from ofmhelpers.integrations.socials import (
@@ -18,6 +20,18 @@ from ofmhelpers.integrations.x.client import embedded_answers
 from ofmhelpers.integrations.x.fake import routes as x_routes
 
 
+class FixedReplyHandler(FakeHandler):
+    def __init__(self, reply: FakeReply) -> None:
+        self._reply = reply
+
+    def __call__(
+        self,
+        _request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        return self._reply
+
+
 @pytest.fixture
 def wire(monkeypatch):
     monkeypatch.setenv("OFM_FAKE_EXTERNALS", "1")
@@ -25,7 +39,7 @@ def wire(monkeypatch):
 
     def answer(host: str, reply: FakeReply) -> None:
         outbound.register_fakes(
-            [FakeRoute(host=host, handler=lambda _request, _proxies: reply)],
+            [FakeRoute(host=host, handler=FixedReplyHandler(reply))],
         )
 
     yield answer
@@ -108,7 +122,15 @@ def test_a_public_snapchat_profile_gives_subscribers_and_spotlight_views(wire):
 
 
 def test_every_spotlight_shown_hides_none(wire, monkeypatch):
-    shown = snapchat_fake.PROFILES[0].model_copy(update={"hidden": 0})
+    original = snapchat_fake.PROFILES[0]
+    shown = snapchat_fake.FakeSnapProfile(
+        username=original.username,
+        title=original.title,
+        subscribers=original.subscribers,
+        spotlights=original.spotlights,
+        hidden=0,
+        public=original.public,
+    )
     monkeypatch.setattr(snapchat_fake, "PROFILES", (shown,))
     stats = get_platform("snapchat").fetch("fake_snap", None)
     assert len(stats.posts) == 3

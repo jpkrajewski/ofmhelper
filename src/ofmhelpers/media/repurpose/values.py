@@ -3,7 +3,7 @@
 from typing import Self
 lazy import random
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.media.repurpose.transformations.constants import KnobConstants
 
@@ -15,7 +15,8 @@ def _further(value: float, factor: float, neutral: float) -> float:
     return neutral + (value - neutral) * factor
 
 
-class Knobs(BaseModel, frozen=True):
+class Knobs(BaseModel):
+    model_config = ConfigDict(frozen=True)
     constants: KnobConstants = Field(default=KnobConstants(), exclude=True)
 
     def stronger(self, factor: float) -> Self:
@@ -36,7 +37,14 @@ class Knobs(BaseModel, frozen=True):
                     if isinstance(value, tuple)
                     else _further(value, factor, neutral)
                 )
-        return self.model_copy(update=update)
+        data = self.model_dump()
+        data.update(update)
+        data["constants"] = self.constants
+        return type(self).model_validate(data)
+
+
+def chosen[T](extra: Knobs, name: str, mine: T, theirs: T) -> T:
+    return theirs if name in extra.model_fields_set else mine
 
 
 def draw(value: Value | None, rng: random.Random) -> float | None:

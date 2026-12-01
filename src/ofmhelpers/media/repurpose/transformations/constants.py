@@ -2,14 +2,16 @@
 
 from collections.abc import Mapping
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
-class KnobConstants(BaseModel, frozen=True):
+class KnobConstants(BaseModel):
+    model_config = ConfigDict(frozen=True)
     neutral: Mapping[str, float] = frozendict()
 
 
-class AdjustConstants(KnobConstants, frozen=True):
+class AdjustConstants(KnobConstants):
+    model_config = ConfigDict(frozen=True)
     exposure_stops_per_unit: float = 1 / 150
     contrast_gamma_per_unit: float = 1 / 200
     contrast_saturation_per_unit: float = 1 / 90
@@ -31,7 +33,8 @@ class AdjustConstants(KnobConstants, frozen=True):
     min_step: float = 0.01
 
 
-class AudioConstants(KnobConstants, frozen=True):
+class AudioConstants(KnobConstants):
+    model_config = ConfigDict(frozen=True)
     neutral: Mapping[str, float] = frozendict({"volume": 1.0, "limit": 1.0})
     pitch_min: float = 0.01
     phaser_delay_per_unit: float = 0.4
@@ -48,7 +51,8 @@ class AudioConstants(KnobConstants, frozen=True):
     )
 
 
-class HandheldConstants(BaseModel, frozen=True):
+class HandheldConstants(BaseModel):
+    model_config = ConfigDict(frozen=True)
     shake_bands: tuple[tuple[float, float, float], ...] = (
         (0.15, 0.45, 0.55),
         (1.2, 2.6, 0.3),
@@ -60,7 +64,8 @@ class HandheldConstants(BaseModel, frozen=True):
     warp_eps: float = 1e-4
 
 
-class PatternConstants(BaseModel, frozen=True):
+class PatternConstants(BaseModel):
+    model_config = ConfigDict(frozen=True)
     stripe_period: int = 12
     stripe_width: int = 6
     grid_spacing: int = 10
@@ -87,7 +92,8 @@ class PatternConstants(BaseModel, frozen=True):
     )
 
 
-class VideoConstants(KnobConstants, frozen=True):
+class VideoConstants(KnobConstants):
+    model_config = ConfigDict(frozen=True)
     neutral: Mapping[str, float] = frozendict(
         {
             "speed": 1.0,

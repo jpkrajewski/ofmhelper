@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 lazy import random
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config.types import Place
 from ofmhelpers.media.repurpose.values import Value, even
@@ -31,7 +31,8 @@ _NTSC_TOLERANCE = 0.5
 _FALLBACK_FPS = "30"
 
 
-class VideoEncode(BaseModel, frozen=True):
+class VideoEncode(BaseModel):
+    model_config = ConfigDict(frozen=True)
     codec: str = "libx264"
     profile: str = "high"
     level: str | None = None
@@ -56,6 +57,33 @@ class VideoEncode(BaseModel, frozen=True):
     short_side: int | None = None
     scaler: str = "bicubic"
 
+    def limited(self, max_width: int | None, fps: float | str) -> VideoEncode:
+        return VideoEncode(
+            codec=self.codec,
+            profile=self.profile,
+            level=self.level,
+            preset=self.preset,
+            crf=self.crf,
+            bitrate_kbps=self.bitrate_kbps,
+            maxrate_factor=self.maxrate_factor,
+            bufsize_factor=self.bufsize_factor,
+            gop=self.gop,
+            bframes=self.bframes,
+            x264_params=self.x264_params,
+            tag=self.tag,
+            strip_sei=self.strip_sei,
+            pix_fmt=self.pix_fmt,
+            colorspace=self.colorspace,
+            color_primaries=self.color_primaries,
+            color_trc=self.color_trc,
+            color_range=self.color_range,
+            timescale=self.timescale,
+            fps=fps,
+            max_width=max_width,
+            short_side=self.short_side,
+            scaler=self.scaler,
+        )
+
     def frame_rate(self, src: Source, rng: random.Random) -> str | None:
         if self.fps == "source":
             return None
@@ -64,7 +92,8 @@ class VideoEncode(BaseModel, frozen=True):
         return str(self.fps)
 
 
-class AudioEncode(BaseModel, frozen=True):
+class AudioEncode(BaseModel):
+    model_config = ConfigDict(frozen=True)
     codec: str = "aac"
     bitrate_kbps: Value = 192
     sample_rate: int = 44100
@@ -72,13 +101,15 @@ class AudioEncode(BaseModel, frozen=True):
     bitexact: bool = False
 
 
-class Container(BaseModel, frozen=True):
+class Container(BaseModel):
+    model_config = ConfigDict(frozen=True)
     brand: str | None = None
     movflags: list[str] = ["+faststart"]
     bitexact: bool = False
 
 
-class Tags(BaseModel, frozen=True):
+class Tags(BaseModel):
+    model_config = ConfigDict(frozen=True)
     format: dict[str, str] = {}
     video: dict[str, str] = {}
     audio: dict[str, str] = {}
@@ -86,18 +117,21 @@ class Tags(BaseModel, frozen=True):
     recent_days: float = 7.0
 
 
-class Patches(BaseModel, frozen=True):
+class Patches(BaseModel):
+    model_config = ConfigDict(frozen=True)
     rename_keys: dict[str, str] = {}
     blank_compressor_name: bool = False
 
 
-class Recorder(BaseModel, frozen=True):
+class Recorder(BaseModel):
+    model_config = ConfigDict(frozen=True)
     profile: str
     time_zone: str = "America/New_York"
     place: Place | None = None
 
 
-class Device(BaseModel, frozen=True):
+class Device(BaseModel):
+    model_config = ConfigDict(frozen=True)
     label: str
     video: VideoEncode = VideoEncode()
     audio: AudioEncode = AudioEncode()

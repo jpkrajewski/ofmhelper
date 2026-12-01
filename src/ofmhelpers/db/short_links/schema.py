@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 LinkStatus = Literal["creating", "active", "inactive", "failed", "deleting"]
 
@@ -42,12 +42,16 @@ class PlannedLink(BaseModel):
     creator: str = ""
 
 
-class LinkAddress(BaseModel, frozen=True):
+class LinkAddress(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     domain: str
     slug: str
 
 
-class LinkSyncKey(BaseModel, frozen=True):
+class LinkSyncKey(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     user_id: int
     provider: str
 
@@ -112,7 +116,9 @@ class SelfLinkCount(BaseModel):
     clicks: int
 
 
-class DateSpan(BaseModel, frozen=True):
+class DateSpan(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     start: date
     end: date
 

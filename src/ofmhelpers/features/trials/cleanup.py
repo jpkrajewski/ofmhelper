@@ -4,7 +4,7 @@ import logging
 from types import MappingProxyType
 lazy from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.store import get_job
@@ -102,7 +102,8 @@ def clean(uid: int, login_id: int, now: float) -> int:
             return freed
 
 
-class _Batch(BaseModel, frozen=True):
+class _Batch(BaseModel):
+    model_config = ConfigDict(frozen=True)
     freed: int
     cleaned: int
 

@@ -3,8 +3,9 @@
 import io
 import json
 import logging
+from abc import ABC, abstractmethod
 from functools import lru_cache
-from typing import Any, Protocol, runtime_checkable
+from typing import Any
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
@@ -46,8 +47,8 @@ class FakeReply(BaseModel):
         )
 
 
-@runtime_checkable
-class FakeHandler(Protocol):
+class FakeHandler(ABC):
+    @abstractmethod
     def __call__(
         self,
         request: requests.PreparedRequest,

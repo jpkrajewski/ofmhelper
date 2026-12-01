@@ -17,7 +17,7 @@ lazy from ofmhelpers.integrations.storage.models import (
 )
 
 
-class ReadOnlyDrive:
+class ReadOnlyDrive(StorageClient):
     def __init__(self, inner: StorageClient) -> None:
         self._inner = inner
 
@@ -141,7 +141,7 @@ class _Opened(threading.local):
         self.drive: StorageClient | None = None
 
 
-class PerThreadDrive:
+class PerThreadDrive(StorageClient):
     def __init__(self, open_drive: Callable[[], StorageClient]) -> None:
         self._open_drive = open_drive
         self._opened = _Opened()

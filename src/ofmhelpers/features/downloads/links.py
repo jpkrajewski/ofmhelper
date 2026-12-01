@@ -1,27 +1,33 @@
 # Copyright (C) 2026 jpkrajewski
 
-from collections.abc import Callable
-from pathlib import Path
 from typing import Any
-
-from pydantic import BaseModel
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
 from ofmhelpers.cache import enqueue
 from ofmhelpers.db.downloads.schema import DownloadsQueued
 from ofmhelpers.db.jobs.store import create_job
-from ofmhelpers.features.downloads.again import Again
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.refusals import RefusedError, input_refused
 from ofmhelpers.integrations.downloaders.urls import read_links
+lazy from ofmhelpers.features.downloads.again import Again
 
 
-class LinkDownloads(BaseModel, frozen=True):
-    task: str
-    run: Callable[..., Any]
-    actor: str
-    owner_id: int
-    assets_root: Path
-    again: Again
+class LinkDownloads:
+    def __init__(
+        self,
+        *,
+        task: str,
+        run: Callable[..., Any],
+        owner_id: int,
+        assets_root: Path,
+        again: Again,
+    ) -> None:
+        self.task = task
+        self.run = run
+        self.owner_id = owner_id
+        self.assets_root = assets_root
+        self.again = again
 
     def start(self, pasted: str) -> DownloadsQueued:
         with input_refused():
@@ -39,7 +45,7 @@ class LinkDownloads(BaseModel, frozen=True):
         job_id = create_job(
             self.task,
             {"urls": links, **(noted or {})},
-            actor=self.actor,
+            actor=self.again.actor,
         )
         enqueue(
             run_job,

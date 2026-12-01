@@ -21,7 +21,7 @@ FolderId = Annotated[str | None, Form(pattern=r"^[A-Za-z0-9_-]{10,128}$")]
 
 @router.get("", summary="Storage used per account folder")
 def storage_page(request: Request, storage: Storage) -> Response:
-    return render(request, "storage.html", {"view": storage.bin.page()})
+    return render(request, "storage.html", {"view": storage.recycle_bin.page()})
 
 
 @router.post(
@@ -34,4 +34,4 @@ def move_to_bin(
     part: Annotated[BinPart, Form()],
     folder_id: FolderId = None,
 ) -> MoveStarted:
-    return storage.bin.start_move(part, folder_id)
+    return storage.recycle_bin.start_move(part, folder_id)

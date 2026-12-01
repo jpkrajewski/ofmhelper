@@ -149,7 +149,7 @@ class Markers(BaseModel):
 
     @classmethod
     def main(cls, event: HookEvent) -> Markers:
-        return cls.of(event.model_copy(update={"agent_id": ""}))
+        return cls(folder=STATE / "state" / f"{event.session_id}-main")
 
     def set(self, name: str, value: str = "") -> None:
         self.folder.mkdir(parents=True, exist_ok=True)

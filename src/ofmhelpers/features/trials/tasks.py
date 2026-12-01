@@ -8,7 +8,7 @@ from pathlib import Path
 lazy from collections.abc import Callable
 
 import logfire
-from pydantic import BaseModel, SkipValidation
+from pydantic import BaseModel, ConfigDict, SkipValidation
 
 from ofmhelpers.cache import JobQueue, QueueName
 from ofmhelpers.config.types import AccountFolder
@@ -16,7 +16,6 @@ from ofmhelpers.db.drive_folders.schema import DriveFile
 from ofmhelpers.features.jobs.runner import Requeued
 from ofmhelpers.features.previews.render import PREVIEW_ERRORS
 from ofmhelpers.features.storage.client import storage_of
-from ofmhelpers.features.storage.service import StorageServiceReview
 from ofmhelpers.features.trials import media
 from ofmhelpers.features.trials.captions import captions_for, understand
 from ofmhelpers.features.trials.constants import trials_constants
@@ -41,6 +40,7 @@ from ofmhelpers.integrations.storage import (
 from ofmhelpers.media.repurpose.pipelines.pipeline import Pipeline
 from ofmhelpers.media.repurpose.transformations.video import VideoSettings
 lazy from ofmhelpers.features.storage.models import ReviewPlace
+lazy from ofmhelpers.features.storage.service import StorageServiceReview
 lazy from ofmhelpers.media.repurpose.pipelines.models import RepurposeResult
 
 logger = logging.getLogger(__name__)
@@ -173,16 +173,24 @@ def _trash(drive: StorageClient, file_ids: list[str]) -> bool:
     return fine
 
 
-class _Trials(BaseModel, frozen=True, arbitrary_types_allowed=True):
+class _Trials(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
     drive: SkipValidation[StorageClient]
     folder_id: str
     files: list[DriveFile]
 
 
-class Folder(BaseModel, frozen=True):
-    user_id: int
-    login_id: int
-    review: StorageServiceReview
+class Folder:
+    def __init__(
+        self,
+        *,
+        user_id: int,
+        login_id: int,
+        review: StorageServiceReview,
+    ) -> None:
+        self.user_id = user_id
+        self.login_id = login_id
+        self.review = review
 
     def _on_disk(self, reel: ReelState) -> bool:
         path = at(self.user_id, self.login_id, reel.local)
@@ -325,9 +333,7 @@ class Folder(BaseModel, frozen=True):
                 )
             if not restore:
                 drew = _draws(ran)
-                recipe = recipe.model_copy(
-                    update={"draws": drew.model_dump() if drew else None},
-                )
+                recipe.draws = drew.model_dump() if drew else None
             making.replace(out)
             with logfire.span("trials page media {key}", key=key):
                 _page_media(out)
@@ -451,7 +457,7 @@ class Folder(BaseModel, frozen=True):
 
 
 def _folder(user_id: int, login_id: int) -> Folder:
-    review = storage_of(user_id, interactive=False).review
+    review = storage_of(user_id, interactive=False).uploads.review
     return Folder(user_id=user_id, login_id=login_id, review=review)
 
 

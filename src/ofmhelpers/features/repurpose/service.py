@@ -3,7 +3,6 @@
 import logging
 import secrets
 from pathlib import Path
-from typing import Protocol
 
 from ofmhelpers.cache import QueueName, enqueue_to
 from ofmhelpers.config import settings
@@ -23,9 +22,17 @@ from ofmhelpers.features.clone.service import DrivePicker, drive_picker
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.jobs.schema import JobsQueued
 from ofmhelpers.features.refusals import NotFoundError, RefusedError
-from ofmhelpers.features.repurpose.constants import MirrorChoice, SpoofRefusal
+from ofmhelpers.features.repurpose.constants import (
+    DEFAULT_COPIES,
+    MirrorChoice,
+    SpoofRefusal,
+)
 from ofmhelpers.features.repurpose.executions import JobExecutions
-from ofmhelpers.features.repurpose.models import RepurposeCard
+from ofmhelpers.features.repurpose.models import (
+    RepurposeCard,
+    RepurposeSubmission,
+    SpoofQuery,
+)
 from ofmhelpers.features.storage.constants import StorageTask
 from ofmhelpers.media.repurpose.pipelines.models import RepurposeResult
 from ofmhelpers.media.repurpose.pipelines.pipeline import Pipeline
@@ -34,7 +41,6 @@ lazy from ofmhelpers.db.drive_folders.schema import DriveUpload
 lazy from ofmhelpers.db.jobs.schema import Job
 lazy from ofmhelpers.db.tracked_accounts.schema import Creator
 lazy from ofmhelpers.db.users.schema import SessionUser
-lazy from ofmhelpers.features.assets.models import VideoUpload
 lazy from ofmhelpers.features.storage.service import StorageServiceUploads
 
 logger = logging.getLogger(__name__)
@@ -44,7 +50,6 @@ PREFIX = "/spoof"
 FILES_PREFIX = f"{PREFIX}/files"
 DEVICE_LABEL = "iPhone 16 Pro Max"
 PIPELINE = "spoof"
-DEFAULT_COPIES = 4
 NO_VIDEO = "Pick one video"
 NOT_FOUND = "Job not found"
 
@@ -156,13 +161,8 @@ class PageView(CardsView):
     picked_creator: Creator | None
 
 
-class Shown(Protocol):
-    video: list[str]
-    creator: int | None
-
-
 def page_view(
-    shown: Shown,
+    shown: SpoofQuery,
     user: SessionUser,
     uploads: StorageServiceUploads,
     assets_root: Path,
@@ -186,15 +186,12 @@ def page_view(
     )
 
 
-class Submitted(Protocol):
-    video: list[VideoUpload]
-    video_manifest: str
-    copies: int
-    mirror: MirrorChoice
-    creator: int | None
-
-
-def start(form: Submitted, actor: str, owner_id: int, assets_root: Path) -> JobsQueued:
+def start(
+    form: RepurposeSubmission,
+    actor: str,
+    owner_id: int,
+    assets_root: Path,
+) -> JobsQueued:
     if form.creator is not None and (
         _creator(creators_of(owner_id), form.creator) is None
     ):

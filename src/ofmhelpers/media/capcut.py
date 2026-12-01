@@ -6,7 +6,7 @@ import mmap
 import random
 lazy from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.media.ffmpeg import binary, run
 from ofmhelpers.media.size import Size
@@ -45,7 +45,8 @@ def _even(v: float) -> int:
     return int(v / 2) * 2
 
 
-class SourceInfo(BaseModel, frozen=True):
+class SourceInfo(BaseModel):
+    model_config = ConfigDict(frozen=True)
     duration: float
     width: int
     height: int
@@ -75,7 +76,8 @@ class SourceInfo(BaseModel, frozen=True):
         )
 
 
-class Jitter(BaseModel, frozen=True):
+class Jitter(BaseModel):
+    model_config = ConfigDict(frozen=True)
     saturation: float
     contrast: float
     brightness: float
@@ -95,7 +97,8 @@ class Jitter(BaseModel, frozen=True):
         )
 
 
-class CapcutPreset(BaseModel, frozen=True):
+class CapcutPreset(BaseModel):
+    model_config = ConfigDict(frozen=True)
     scale: float = Field(100.0, ge=100.0, le=400.0)
     move_down: float = Field(0.0, ge=-50.0, le=50.0)
     exposure: float = Field(0.0, ge=-50.0, le=50.0)
@@ -110,6 +113,20 @@ class CapcutPreset(BaseModel, frozen=True):
     @property
     def tempo(self) -> float:
         return 1.0 + self.speed / 100.0
+
+    def mirrored(self, *, mirror: bool) -> CapcutPreset:
+        return CapcutPreset(
+            scale=self.scale,
+            move_down=self.move_down,
+            exposure=self.exposure,
+            contrast=self.contrast,
+            sharpen=self.sharpen,
+            particles=self.particles,
+            speed=self.speed,
+            trim_head=self.trim_head,
+            trim_tail=self.trim_tail,
+            mirror=mirror,
+        )
 
     def crop(self, src: SourceInfo, zoom: float) -> str:
         z = self.scale / 100.0 * zoom

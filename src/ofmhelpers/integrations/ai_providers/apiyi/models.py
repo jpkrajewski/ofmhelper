@@ -7,6 +7,7 @@ from pydantic import (
     AliasChoices,
     BaseModel,
     BeforeValidator,
+    ConfigDict,
     Field,
     JsonValue,
     model_validator,
@@ -80,7 +81,9 @@ class ApiyiErrorBody(Lenient):
         return ApiyiError(message=self.error or self.message, code=self.code)
 
 
-class ReadError(BaseModel, frozen=True):
+class ReadError(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     message: str
     said: str
 

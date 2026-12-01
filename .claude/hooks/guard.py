@@ -8,7 +8,7 @@ import traceback
 
 from guards import GUARDS
 from guards.event import STATE, HookEvent, Verdict, deny
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from pydantic.alias_generators import to_camel
 
 AUDIT = STATE / "audit.jsonl"
@@ -45,7 +45,7 @@ def target(event: HookEvent) -> str:
     return str(raw).replace("\n", " ")[:TARGET_LIMIT]
 
 
-def background_shape(tasks: object) -> object:
+def background_shape(tasks: JsonValue) -> str | list[dict[str, str]]:
     if isinstance(tasks, list) and all(isinstance(task, dict) for task in tasks):
         return [
             {key: type(value).__name__ for key, value in sorted(task.items())}

@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.cache import enqueue
 from ofmhelpers.config import settings
@@ -33,7 +33,8 @@ logger = logging.getLogger(__name__)
 UNREACHED = "No source could read it now -- retried at the next scan"
 
 
-class TrackedHandle(BaseModel, frozen=True):
+class TrackedHandle(BaseModel):
+    model_config = ConfigDict(frozen=True)
     platform: str
     handle: str
 
@@ -129,7 +130,8 @@ def scan_accounts(platform_key: str, account_ids: list[int], start: int = 0) -> 
     )
 
 
-class _Batch(BaseModel, frozen=True):
+class _Batch(BaseModel):
+    model_config = ConfigDict(frozen=True)
     platform: str
     ids: list[int]
 

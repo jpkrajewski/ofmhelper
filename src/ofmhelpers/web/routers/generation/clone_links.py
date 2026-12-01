@@ -2,11 +2,10 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from ofmhelpers.config import settings
 from ofmhelpers.features.clone_links import service
 from ofmhelpers.features.clone_links.constants import (
     CloneLinksTask,
@@ -15,12 +14,17 @@ from ofmhelpers.features.clone_links.constants import (
 from ofmhelpers.features.clone_links.job import run_clone_link
 from ofmhelpers.features.clone_links.models import (
     CheckedLinks,
+    CloneLinksForm,
+    CloneLinksSubmission,
     PreviewsRequest,
     RecreateLinks,
 )
 from ofmhelpers.features.clone_links.page import form_view
-from ofmhelpers.features.clone_links.service import BatchStopped, Generate, Sent
-from ofmhelpers.features.clone_pricing.targets import DEFAULT_RESOLUTION
+from ofmhelpers.features.clone_links.service import (
+    BatchStopped,
+    Generate,
+    Sent,
+)
 from ofmhelpers.features.jobs.schema import CloneQueued
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import (
@@ -30,14 +34,13 @@ from ofmhelpers.web.dependencies import (
     AssetsRoot,
     CurrentUser,
     OwnerId,
+    PaidFormFields,
     Scope,
     Storage,
     Viewing,
 )
-from ofmhelpers.web.forms import ImageFiles, PaidForm
 from ofmhelpers.web.gallery import Gallery, GalleryParams
 from ofmhelpers.web.responses import PRIVATE_FOR_A_DAY
-from ofmhelpers.web.routers.generation.clone import default_prompt
 from ofmhelpers.web.routers.task_helpers import add_job_routes
 from ofmhelpers.web.templates_config import render, render_partial, render_polled
 
@@ -54,16 +57,14 @@ _UNBUFFERED = {"X-Accel-Buffering": "no"}
 gallery = Gallery({CloneLinksTask.RUN})
 
 
-class CloneLinksForm(PaidForm):
-    prompt: str = Field(default_factory=default_prompt, min_length=1)
-    resolution: str = DEFAULT_RESOLUTION
-    audio: bool = False
-    export: str = Field(default_factory=lambda: settings.exports.default)
-    mirror: bool = False
-    image: ImageFiles
-    image_manifest: str = "[]"
-    links: list[str] = Field(default_factory=list)
-    batch: str | None = Field(None, pattern=clone_links_constants().batch_pattern)
+def _clone_links_form(
+    paid_form: PaidFormFields,
+    submitted: Annotated[CloneLinksSubmission, Form()],
+) -> CloneLinksForm:
+    return CloneLinksForm(paid_form=paid_form, submitted=submitted)
+
+
+CloneLinksFormFields = Annotated[CloneLinksForm, Depends(_clone_links_form)]
 
 
 class ReviewState(BaseModel):
@@ -116,7 +117,7 @@ def _queued(sent: Sent, user_id: int) -> CloneQueued:
 
 @router.post("/run", status_code=202)
 def run(
-    form: Annotated[CloneLinksForm, Form()],
+    form: CloneLinksFormFields,
     user: CurrentUser,
     actor: Actor,
     owner_id: OwnerId,

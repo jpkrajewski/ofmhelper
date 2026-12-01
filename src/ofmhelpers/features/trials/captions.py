@@ -5,7 +5,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import BaseModel, TypeAdapter, field_validator
+from pydantic import BaseModel, ConfigDict, TypeAdapter, field_validator
 
 from ofmhelpers.config import settings
 from ofmhelpers.features.trials import media
@@ -69,7 +69,8 @@ class Captions(BaseModel):
         return list(unique.values())[:CHOICES]
 
 
-class _Step(BaseModel, frozen=True):
+class _Step(BaseModel):
+    model_config = ConfigDict(frozen=True)
     use: LLMUse
     entry: str
 

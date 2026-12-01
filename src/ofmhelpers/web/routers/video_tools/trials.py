@@ -5,11 +5,12 @@ lazy from collections.abc import Callable
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import FileResponse, Response
+lazy from rq.job import Job as RqJob
 
 from ofmhelpers.cache import JobQueue, QueueName
 from ofmhelpers.features.trials import folder
 from ofmhelpers.web.access import Area
-from ofmhelpers.web.dependencies import Access, CurrentUser, Scope, Storage
+from ofmhelpers.web.dependencies import Access, CurrentUser, Storage
 from ofmhelpers.web.templates_config import render
 
 router = APIRouter(
@@ -19,20 +20,18 @@ router = APIRouter(
 )
 
 
-def _encodes() -> Callable[..., object]:
+def _encodes() -> Callable[..., RqJob | None]:
     return JobQueue(name=QueueName.MEDIA).put
 
 
 def _trials(
     login_id: int,
     user: CurrentUser,
-    scope: Scope,
     storage: Storage,
 ) -> folder.Trials:
     trials = folder.Trials(
         uid=user.id,
-        scope=scope,
-        folders=storage.folders,
+        folders=storage.uploads.folders,
         login_id=login_id,
         encode=_encodes(),
         enqueue=JobQueue(name=QueueName.DEFAULT).put,
@@ -53,7 +52,7 @@ Reel = Annotated[folder.Reel, Depends(_reel)]
 
 @router.get("")
 def trials_page(request: Request, user: CurrentUser, storage: Storage) -> Response:
-    cards = folder.phone_cards(user.id, storage.folders)
+    cards = folder.phone_cards(user.id, storage.uploads.folders)
     return render(
         request,
         "trials.html",

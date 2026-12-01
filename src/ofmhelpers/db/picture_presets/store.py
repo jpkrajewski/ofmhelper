@@ -16,7 +16,8 @@ def _repository() -> PicturePresetRepository:
 
 
 def _preset(row: PicturePreset, viewer: int) -> PicturePreset:
-    return row.model_copy(update={"mine": row.owner_id == viewer})
+    row.mine = row.owner_id == viewer
+    return row
 
 
 def visible(viewer: int) -> list[PicturePreset]:

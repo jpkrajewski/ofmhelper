@@ -3,7 +3,7 @@
 import math
 lazy import random
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 lazy from ofmhelpers.media.repurpose.transformations.constants import HandheldConstants
 lazy from ofmhelpers.media.repurpose.values import Value
@@ -11,7 +11,8 @@ lazy from ofmhelpers.media.repurpose.values import Value
 Range = tuple[float, float]
 
 
-class Wave(BaseModel, frozen=True):
+class Wave(BaseModel):
+    model_config = ConfigDict(frozen=True)
     amp: float
     freq: float
     phase: float
@@ -48,7 +49,8 @@ def _motion(
     return [w for w in waves if w.amp > 0]
 
 
-class Handheld(BaseModel, frozen=True):
+class Handheld(BaseModel):
+    model_config = ConfigDict(frozen=True)
     tilt_deg: float = 0.0
     corners: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
     x: tuple[Wave, ...] = ()

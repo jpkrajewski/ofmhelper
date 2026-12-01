@@ -16,13 +16,13 @@ from ofmhelpers.db.jobs.store import list_batch
 from ofmhelpers.db.users.store import refresh_token
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.refusals import NotFoundError, RefusedError
-from ofmhelpers.features.storage.service import StorageServiceFolders
 from ofmhelpers.features.threads.tasks import (
     TASK,
     Pictures,
     PicturesRun,
     make_pictures,
 )
+lazy from ofmhelpers.features.storage.service import StorageServiceFolders
 
 NO_FOLDER = "No such account folder"
 NO_REEL = "No such reel"
@@ -83,10 +83,17 @@ class PhoneCards(BaseModel):
     progress: dict[int, ThreadsProgress]
 
 
-class Threads(BaseModel, frozen=True):
-    uid: int
-    folders: StorageServiceFolders
-    login_id: int
+class Threads:
+    def __init__(
+        self,
+        *,
+        uid: int,
+        folders: StorageServiceFolders,
+        login_id: int,
+    ) -> None:
+        self.uid = uid
+        self.folders = folders
+        self.login_id = login_id
 
     @classmethod
     def phone_cards(cls, uid: int, folders: StorageServiceFolders) -> PhoneCards:

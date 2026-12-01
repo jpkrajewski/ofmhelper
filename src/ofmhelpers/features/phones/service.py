@@ -39,8 +39,8 @@ from ofmhelpers.features.refusals import (
     duplicate_refused,
 )
 from ofmhelpers.features.storage import jobs as storage_jobs
-from ofmhelpers.features.storage.service import StorageServiceFolders
 lazy from ofmhelpers.db.devices.models import DeviceFields
+lazy from ofmhelpers.features.storage.service import StorageServiceFolders
 
 
 class SecretsUnreadableError(RuntimeError): ...
@@ -175,10 +175,17 @@ def _track(login_id: int, body: LoginFields, *, revive: bool) -> None:
         track_login(body.service, body.username, user_id=owner, revive=revive)
 
 
-class Phone(BaseModel, frozen=True):
-    scope: int
-    device_id: int
-    folders: StorageServiceFolders
+class Phone:
+    def __init__(
+        self,
+        *,
+        scope: int,
+        device_id: int,
+        folders: StorageServiceFolders,
+    ) -> None:
+        self.scope = scope
+        self.device_id = device_id
+        self.folders = folders
 
     def _make_drive_folder(self, login_id: int, service: str) -> None:
         found = services().get(service)
@@ -295,9 +302,10 @@ def _making_room(phone: Device, new: Assigning, *, replace: bool) -> list[int]:
     return leaving
 
 
-class SavedLogin(BaseModel, frozen=True):
-    scope: int
-    login_id: int
+class SavedLogin:
+    def __init__(self, *, scope: int, login_id: int) -> None:
+        self.scope = scope
+        self.login_id = login_id
 
     @reading_secrets()
     def secret(self) -> LoginSecrets:

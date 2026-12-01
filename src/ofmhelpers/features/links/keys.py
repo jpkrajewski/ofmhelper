@@ -1,6 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.db.self_links import store as self_links
 from ofmhelpers.db.short_links import store
@@ -13,7 +13,9 @@ lazy from ofmhelpers.db.short_links.models import ProviderState
 lazy from ofmhelpers.integrations.short_links.providers import LinkProvider
 
 
-class KeyedProvider(BaseModel, frozen=True):
+class KeyedProvider(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     user_id: int
     provider: str
 

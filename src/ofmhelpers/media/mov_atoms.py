@@ -3,7 +3,7 @@
 import struct
 lazy from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 CONTAINERS = {b"moov", b"trak", b"mdia", b"minf", b"stbl", b"edts"}
 _HEADER = 8
@@ -51,7 +51,8 @@ def parse(data: bytes) -> list[Atom]:
     return atoms
 
 
-class AtomSpan(BaseModel, frozen=True):
+class AtomSpan(BaseModel):
+    model_config = ConfigDict(frozen=True)
     kind: bytes
     offset: int
     size: int

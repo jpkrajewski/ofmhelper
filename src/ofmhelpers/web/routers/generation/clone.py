@@ -2,11 +2,9 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import FileResponse, Response
-from pydantic import Field
 
-from ofmhelpers.config import settings
 from ofmhelpers.db.clone_examples.schema import ExamplePart
 from ofmhelpers.db.drive_folders.schema import DriveUpload, UploadRequest, UploadsQueued
 from ofmhelpers.features.assets import send as sending
@@ -15,6 +13,7 @@ from ofmhelpers.features.clone.export import (
     EXPORT_FAILURES,
     ExportFailedError,
 )
+from ofmhelpers.features.clone.models import CloneForm, CloneSubmission, default_prompt
 from ofmhelpers.features.clone.page import form_view
 from ofmhelpers.features.clone.run import run_clone as _run_clone
 from ofmhelpers.features.clone.service import (
@@ -31,7 +30,6 @@ from ofmhelpers.features.clone.service import (
 from ofmhelpers.features.clone.service import card as _card
 from ofmhelpers.features.clone_pricing.pricing import clip_duration
 from ofmhelpers.features.clone_pricing.targets import (
-    DEFAULT_RESOLUTION,
     CloneTarget,
     clone_targets,
 )
@@ -49,10 +47,10 @@ from ofmhelpers.web.dependencies import (
     AssetsRoot,
     Can,
     OwnerId,
+    PaidFormFields,
     Storage,
     Viewing,
 )
-from ofmhelpers.web.forms import ImageFiles, PaidForm, VideoFiles
 from ofmhelpers.web.gallery import Gallery, GalleryParams
 from ofmhelpers.web.idempotency import Idempotent, IdempotentRoute
 from ofmhelpers.web.responses import NO_STORE
@@ -82,25 +80,19 @@ router = APIRouter(
 )
 
 
-def default_prompt() -> str:
-    return settings.web.clone_default_prompt
-
-
 CLONE_TARGETS = clone_targets()
 
 gallery = Gallery({TASK})
 
 
-class CloneForm(PaidForm):
-    prompt: str = Field(default_factory=default_prompt, min_length=1)
-    resolution: str = DEFAULT_RESOLUTION
-    audio: bool = False
-    export: str = ""
-    mirror: bool = False
-    image: ImageFiles
-    image_manifest: str = "[]"
-    videos: VideoFiles
-    videos_manifest: str = "[]"
+def _clone_form(
+    paid_form: PaidFormFields,
+    submitted: Annotated[CloneSubmission, Form()],
+) -> CloneForm:
+    return CloneForm(paid_form=paid_form, submitted=submitted)
+
+
+CloneFormFields = Annotated[CloneForm, Depends(_clone_form)]
 
 
 def _video_seconds(path: str) -> float:
@@ -227,7 +219,7 @@ def drive_upload_states(
 @router.post("/run", status_code=202, dependencies=[Idempotent])
 def run(  # noqa: PLR0913, PLR0917
     request: Request,
-    form: Annotated[CloneForm, Form()],
+    form: CloneFormFields,
     actor: Actor,
     owner: OwnerId,
     storage: Storage,

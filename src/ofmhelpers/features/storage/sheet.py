@@ -6,14 +6,11 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import logfire
-from pydantic import BaseModel, SkipValidation
 lazy from openpyxl import Workbook
 
 from ofmhelpers.cache.lock import lock_held
 from ofmhelpers.config import settings
 from ofmhelpers.features.refusals import RefusedError, UnavailableError
-from ofmhelpers.features.storage.constants import StorageConstants
-from ofmhelpers.features.storage.folders import StorageServiceFolders
 from ofmhelpers.features.storage.models import Sheet
 from ofmhelpers.integrations.storage import (
     DriveAuthError,
@@ -21,15 +18,25 @@ from ofmhelpers.integrations.storage import (
     StorageClient,
 )
 lazy from ofmhelpers.db.drive_folders.schema import DriveFile
+lazy from ofmhelpers.features.storage.constants import StorageConstants
+lazy from ofmhelpers.features.storage.folders import StorageServiceFolders
 
 logger = logging.getLogger(__name__)
 
 
-class StorageServiceSheet(BaseModel, frozen=True, arbitrary_types_allowed=True):
-    client: SkipValidation[StorageClient] | None
-    owner_id: int
-    constants: StorageConstants
-    folders: StorageServiceFolders
+class StorageServiceSheet:
+    def __init__(
+        self,
+        *,
+        client: StorageClient | None,
+        owner_id: int,
+        constants: StorageConstants,
+        folders: StorageServiceFolders,
+    ) -> None:
+        self.client = client
+        self.owner_id = owner_id
+        self.constants = constants
+        self.folders = folders
 
     def _blank(self, title: str) -> bytes:
         book = Workbook()
