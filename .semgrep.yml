@@ -1,0 +1,43 @@
+rules:
+  - id: no-model-copy-update
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: >-
+      model_copy(update=...) is banned. Use object.x = value instead, it is more clear to the reader.
+      If you get a frozen error, ask yourself: why do we modify an object that is frozen? Should it be frozen?
+      If not, maybe we should return a single value? Maybe it should be mutable: what is the blast radius?
+      Choose the correct data type.
+    pattern-regex: '\.model_copy\((?:[^()]|\([^()]*\))*?\bupdate\s*='
+
+  - id: no-object-type
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: >-
+      ": object" is a banned type. The application must use explicit types. The app has been running for
+      half a year: check the logs, read the documentation, probe the external services. Typing is required.
+    pattern-regex: '(?::|->)[ \t]*object\b'
+
+  - id: no-protocol
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: >-
+      "Protocol" is banned. Use ABC and define a base class that is inherited, for more clarity.
+      We always use ABC for repo consistency and to define a clear interface that must be shared
+      by all services/providers.
+    pattern-regex: '\bclass[ \t]+\w+\([^)]*\bProtocol\b|\bimport\b[^\n]*\bProtocol\b'
+
+  - id: no-frozen-class-keyword
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: >-
+      "(BaseModel, frozen=True)" is banned. Use model_config = ConfigDict(frozen=True) for more clarity.
+      If the class is a service, define a normal class with __init__ instead.
+    pattern-regex: '\bclass[ \t]+\w+\([^)]*\bfrozen[ \t]*=[ \t]*True'
