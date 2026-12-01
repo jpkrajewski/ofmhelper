@@ -444,7 +444,8 @@ class FakeInstagram:
                 return self._crawler_page(username, banned=banned)
             case [username]:
                 return self._profile_page(username, banned=banned, logged_in=logged_in)
-        return FakeReply.text("Page not found", 404)
+            case _:
+                return FakeReply.text("Page not found", 404)
 
 
 def cdn_reply(url: str) -> FakeReply:
