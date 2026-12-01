@@ -1,9 +1,14 @@
 # Copyright (C) 2026 jpkrajewski
 
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from fastapi.testclient import TestClient
+from redis.exceptions import RedisError
 from signin import sign_in_agency
 
+from ofmhelpers.cache import lock as lock_module
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.devices.models import DeviceFields
 from ofmhelpers.db.tracked_accounts.store import list_accounts
@@ -269,6 +274,55 @@ def test_a_ghost_account_placed_half_way_finishes_when_assigned_again(
     assert again.status_code == 200, again.text
     assert _on(phone) == ["yuki_kanasiva"]
     assert len(drive.named("yuki_kanasiva - Anna", ROOT)) == 1
+
+
+def test_two_accounts_placed_on_one_phone_at_once_leave_one_and_refuse_the_other(
+    client,
+    monkeypatch,
+):
+    phone, other = _phone("Phone 07"), _phone("Phone 08")
+    first = _phoneless(client, other, "yuki_kanasiva")
+    second = _phoneless(client, other, "sheep_love33")
+    real_link = phones_service.store.link_login
+
+    def slow_link(device_id: int, login_id: int, owner: int):
+        time.sleep(0.3)
+        return real_link(device_id, login_id, owner)
+
+    monkeypatch.setattr(phones_service.store, "link_login", slow_link)
+
+    def placed(login: int) -> int:
+        return client.put(f"/phones/{phone}/logins/{login}", json={}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        answers = sorted(pool.map(placed, [first, second]))
+
+    assert answers == [200, 409]
+    assert len(_on(phone)) == 1
+
+
+def test_a_phone_that_cannot_be_locked_refuses_the_account_and_stays_as_it_was(
+    client,
+    monkeypatch,
+):
+    phone, other = _phone("Phone 07"), _phone("Phone 08")
+    login = _phoneless(client, other, "yuki_kanasiva")
+
+    class _LockOnRedisDown:
+        def acquire(self) -> bool:
+            raise RedisError
+
+    class _RedisDown:
+        def lock(self, *_args, **_kwargs) -> _LockOnRedisDown:
+            return _LockOnRedisDown()
+
+    monkeypatch.setattr(lock_module, "get_redis", _RedisDown)
+
+    refused = client.put(f"/phones/{phone}/logins/{login}", json={})
+
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == "This phone is being changed: try again"
+    assert _on(phone) == []
 
 
 def test_removing_a_ghost_account_on_accounts_archives_it_and_keeps_its_folder(

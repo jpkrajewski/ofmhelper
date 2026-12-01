@@ -998,6 +998,11 @@ class AccountsSettings(BaseSettings):
         ge=10,
         validation_alias="OFM_ACCOUNTS_RESCAN_CHECK_INTERVAL_S",
     )
+    phone_lock_s: int = Field(
+        default=10,
+        ge=1,
+        validation_alias="OFM_ACCOUNTS_PHONE_LOCK_S",
+    )
     claim_ttl_s: int = Field(
         default=2 * 60 * 60,
         ge=60,

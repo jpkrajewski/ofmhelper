@@ -7,6 +7,8 @@ lazy from collections.abc import Iterator
 
 from pydantic import BaseModel, ConfigDict
 
+from ofmhelpers.cache.lock import lock_held
+from ofmhelpers.config import settings
 from ofmhelpers.db.devices import store
 from ofmhelpers.db.devices.catalog import (
     catalog,
@@ -36,6 +38,7 @@ from ofmhelpers.features.phones.catalog.render import render as draw
 from ofmhelpers.features.refusals import (
     ConflictError,
     NotFoundError,
+    TryAgainError,
     duplicate_refused,
 )
 from ofmhelpers.features.storage import jobs as storage_jobs
@@ -226,51 +229,67 @@ class Phone:
         return LoginAdded(id=added.id, linked=added.existed)
 
     def assign(self, body: AssignAccount) -> LoginAdded:
-        found = _assigning(body.account_id, self.scope)
-        phone = store.get_device(self.device_id, self.scope)
-        if found is None or phone is None:
-            msg = "Account or phone not found"
-            raise NotFoundError(msg)
-        if phone.retired:
-            msg = f"{phone.label} is retired: restore it first"
-            raise ConflictError(msg)
-        new = LoginFields(service=found.service, username=found.handle)
-        already = phone.accounts_of(found.service).get(new.username)
-        leaving = _making_room(phone, found, replace=body.replace)
-        added = LoginAdded(id=already.id, linked=True) if already else self._saved(new)
-        for login_id in leaving:
-            store.remove_login(self.device_id, login_id, self.scope)
-        self._make_drive_folder(added.id, found.service)
-        return added
+        with lock_held(
+            f"phones:{self.device_id}",
+            settings.accounts.phone_lock_s,
+        ) as held:
+            if not held:
+                msg = "This phone is being changed: try again"
+                raise TryAgainError(msg)
+            found = _assigning(body.account_id, self.scope)
+            phone = store.get_device(self.device_id, self.scope)
+            if found is None or phone is None:
+                msg = "Account or phone not found"
+                raise NotFoundError(msg)
+            if phone.retired:
+                msg = f"{phone.label} is retired: restore it first"
+                raise ConflictError(msg)
+            new = LoginFields(service=found.service, username=found.handle)
+            already = phone.accounts_of(found.service).get(new.username)
+            leaving = _making_room(phone, found, replace=body.replace)
+            added = (
+                LoginAdded(id=already.id, linked=True) if already else self._saved(new)
+            )
+            for login_id in leaving:
+                store.remove_login(self.device_id, login_id, self.scope)
+            self._make_drive_folder(added.id, found.service)
+            return added
 
     def remove_login(self, login_id: int) -> None:
         _require(store.remove_login(self.device_id, login_id, self.scope), "Login")
 
     def place(self, login_id: int, body: PlaceLogin) -> None:
-        phone = store.get_device(self.device_id, self.scope)
-        if phone is None:
-            msg = "Account or phone not found"
-            raise NotFoundError(msg)
-        if phone.retired:
-            msg = f"{phone.label} is retired: restore it first"
-            raise ConflictError(msg)
-        already = _placing(login_id, phone.logins)
-        if already is not None:
-            self._finish_placing(phone, already, login_id, body)
-            return
-        found = _placing(login_id, store.phoneless_logins(self.scope))
-        if found is None:
-            msg = "Account or phone not found"
-            raise NotFoundError(msg)
-        leaving = _making_room(phone, found, replace=body.replace)
-        linked = store.link_login(self.device_id, login_id, self.scope)
-        if linked is None:
-            msg = "Account or phone not found"
-            raise NotFoundError(msg)
-        for old in leaving:
-            store.remove_login(self.device_id, old, self.scope)
-        if linked.inserted:
-            self._make_drive_folder(login_id, linked.service)
+        with lock_held(
+            f"phones:{self.device_id}",
+            settings.accounts.phone_lock_s,
+        ) as held:
+            if not held:
+                msg = "This phone is being changed: try again"
+                raise TryAgainError(msg)
+            phone = store.get_device(self.device_id, self.scope)
+            if phone is None:
+                msg = "Account or phone not found"
+                raise NotFoundError(msg)
+            if phone.retired:
+                msg = f"{phone.label} is retired: restore it first"
+                raise ConflictError(msg)
+            already = _placing(login_id, phone.logins)
+            if already is not None:
+                self._finish_placing(phone, already, login_id, body)
+                return
+            found = _placing(login_id, store.phoneless_logins(self.scope))
+            if found is None:
+                msg = "Account or phone not found"
+                raise NotFoundError(msg)
+            leaving = _making_room(phone, found, replace=body.replace)
+            linked = store.link_login(self.device_id, login_id, self.scope)
+            if linked is None:
+                msg = "Account or phone not found"
+                raise NotFoundError(msg)
+            for old in leaving:
+                store.remove_login(self.device_id, old, self.scope)
+            if linked.inserted:
+                self._make_drive_folder(login_id, linked.service)
 
     def _finish_placing(
         self,
