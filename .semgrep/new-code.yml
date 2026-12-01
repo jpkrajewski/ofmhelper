@@ -242,3 +242,84 @@ rules:
         - https://typescript-eslint.io/rules/ban-ts-comment/
         - https://doc.rust-lang.org/reference/attributes/diagnostics.html#the-expect-attribute
     pattern-regex: '#\s*(?:noqa\b|type:\s*ignore\b)'
+
+  - id: runtime-type-name
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A name is worked out at run time from the object's class (type(x).__name__, x.__class__.__name__): renaming a class changes log lines, stored values and branches without any type error.
+      Why: BRAIN 2026-11-27 (owner: "we should just include relevant info"); logic or messages keyed on class names are reflection.
+      Typed-language standard: no reflection for behaviour; each implementation declares its name as a typed member (Rust trait const NAME, Java abstract method name()).
+      Do instead: log what the caller passes (the reason, the id), or give the ABC an abstract name property / StrEnum member each implementation sets.
+      Bad:  logger.warning("%s failed", type(provider).__name__)
+      Good: logger.warning("%s failed", provider.kind)   with   kind: ProviderType on the ABC
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: declared name member on the interface
+      references:
+        - https://docs.python.org/3/library/abc.html
+    pattern-either:
+      - pattern: type($X).__name__
+      - pattern: $X.__class__.__name__
+
+  - id: dynamic-attribute
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      An attribute is reached through a string (setattr, getattr with a default, __table__.c[name], globals(), locals()): the type checker cannot follow it, renames break it at run time.
+      Why: BRAIN 2026-11-22 (owner: "do you see your antipatterns"): every string-keyed lookup is the same bug as getattr.
+      Typed-language standard: no reflection; Java/C# code that uses reflection for business logic fails review.
+      Do instead: assign the field (obj.field = value), pass the ORM column itself (JobRow.status), or a typed method per field.
+      Bad:  setattr(row, name, value)   /   JobRow.__table__.c[column]
+      Good: row.status = status   /   select(JobRow.status)
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: no reflection
+      references:
+        - https://docs.sqlalchemy.org/en/20/orm/queryguide/select.html
+    pattern-either:
+      - pattern: setattr($O, $N, $V)
+      - pattern: getattr($O, $N, $D)
+      - pattern: $X.__table__.c[$N]
+      - pattern: globals()
+      - pattern: locals()
+
+  - id: module-mutable-state
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A module-level list or dict is filled at run time: hidden global state, shared by every request and job in the process, order-dependent, impossible to reset in tests.
+      Why: code-rules "runtime registration, global mutable state ... are forbidden"; Effective Java Item 5 "Prefer dependency injection to hardwiring resources".
+      Typed-language standard: Rust forbids mutable statics without unsafe/Mutex; DI containers build registries once in the composition root.
+      Do instead: an explicit registry class built in one place (registry.py with a factory and explicitly mapped entries), read-only (MappingProxyType), injected through __init__.
+      Bad:  _PROVIDERS: dict[str, type[Provider]] = {}
+      Good: class ProviderFactory: def __init__(self) -> None: self._classes = MappingProxyType({ProviderType.KIE: KieProvider})
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: immutable registry built in the composition root
+      references:
+        - https://blog.ploeh.dk/2010/02/03/ServiceLocatorisanAnti-Pattern
+    patterns:
+      - pattern-either:
+          - pattern: "$X: dict[$K, $V] = {}"
+          - pattern: "$X: list[$T] = []"
+          - pattern: "$X = {}"
+          - pattern: "$X = []"
+      - pattern-not-inside: |
+          def $F(...):
+              ...
+      - pattern-not-inside: |
+          class $C(...):
+              ...

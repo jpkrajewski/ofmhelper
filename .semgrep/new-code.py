@@ -104,3 +104,39 @@ def start_job(user_id, task, params, queue, timeout, retry):  # noqa: PLR0913
 # ok: lint-suppression
 def start(request: JobRequest) -> JobQueued:
     return request.queue()
+
+
+def names(provider, logger):
+    # ruleid: runtime-type-name
+    logger.warning("%s failed", type(provider).__name__)
+    # ruleid: runtime-type-name
+    label = provider.__class__.__name__
+    # ok: runtime-type-name
+    logger.warning("%s failed", provider.kind)
+    return label
+
+
+def dynamic(row, name, value):
+    # ruleid: dynamic-attribute
+    setattr(row, name, value)
+    # ruleid: dynamic-attribute
+    column = JobRow.__table__.c[name]
+    # ok: dynamic-attribute
+    row.status = value
+    return column
+
+
+# ruleid: module-mutable-state
+_PROVIDERS: dict[str, type] = {}
+
+# ruleid: module-mutable-state
+_SEEN = []
+
+# ok: module-mutable-state
+_KINDS = ("image", "video")
+
+
+def local_state():
+    # ok: module-mutable-state
+    found = []
+    return found

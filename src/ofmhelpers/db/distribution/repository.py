@@ -406,8 +406,16 @@ class DistributionRepository:
                 .where(_P.channel_id == channel_id)
                 .group_by(_P.status),
             )
-            for status, n, today in rows:
-                setattr(found, status, n)
+            for status, count, today in rows:
+                match PostStatus(status):
+                    case PostStatus.queued:
+                        found.queued = count
+                    case PostStatus.publishing:
+                        found.publishing = count
+                    case PostStatus.published:
+                        found.published = count
+                    case PostStatus.failed:
+                        found.failed = count
                 found.today += today
         return found
 
