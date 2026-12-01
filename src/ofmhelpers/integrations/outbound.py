@@ -5,7 +5,7 @@ import json
 import logging
 from abc import ABC, abstractmethod
 from functools import lru_cache
-from typing import Any
+from typing import Any, override
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
@@ -80,13 +80,14 @@ def register_fakes(routes: list[FakeRoute]) -> None:
 
 
 class FakeAdapter(BaseAdapter):
-    def send(  # noqa: PLR0913, PLR0917
+    @override
+    def send(
         self,
         request: requests.PreparedRequest,
-        stream: bool = False,  # noqa: ARG002, FBT001, FBT002
-        timeout: float | tuple[float | None, float | None] | None = None,  # noqa: ARG002
-        verify: bool | str = True,  # noqa: ARG002, FBT001, FBT002
-        cert: str | tuple[str, str] | None = None,  # noqa: ARG002
+        stream: bool = False,
+        timeout: float | tuple[float | None, float | None] | None = None,
+        verify: bool | str = True,
+        cert: str | tuple[str, str] | None = None,
         proxies: Mapping[str, str] | None = None,
     ) -> requests.Response:
         host = urlsplit(request.url or "").hostname or ""

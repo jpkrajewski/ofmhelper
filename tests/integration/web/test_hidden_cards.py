@@ -5,7 +5,7 @@ lazy from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from signin import sign_in
 
 from ofmhelpers.db.jobs.store import create_job, get_job
@@ -18,7 +18,9 @@ ANN = "ann@example.com"
 BOB = "bob@example.com"
 
 
-class Gallery(BaseModel, frozen=True):
+class Gallery(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     page: str
     fragment: str
     task: str
@@ -77,7 +79,7 @@ def _failed(task: str, actor: str) -> str:
     return job_id
 
 
-def _hide(client: TestClient, job_id: str, hidden: bool = True):  # noqa: FBT001
+def _hide(client: TestClient, job_id: str, *, hidden: bool = True):
     return client.post(f"/jobs/{job_id}/hidden", json={"hidden": hidden})
 
 

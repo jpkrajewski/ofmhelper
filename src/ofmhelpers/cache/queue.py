@@ -77,7 +77,8 @@ class JobQueue:
         job_timeout: int | None = None,
         retry: Retry | None = None,
         failure_ttl: int | None = None,
-        at_front: bool = False,  # noqa: FBT001, FBT002
+        *,
+        at_front: bool = False,
     ) -> Job | None:
         kwargs = kwargs or {}
         if not settings.infra.rq_async:
@@ -255,13 +256,14 @@ def enqueue(
     )
 
 
-def enqueue_to(  # noqa: PLR0913, PLR0917
+def enqueue_to(  # noqa: PLR0913
     queue: QueueName,
     fn: Callable[..., Any],
     args: tuple[Any, ...] = (),
     kwargs: dict[str, Any] | None = None,
     job_timeout: int | None = None,
-    at_front: bool = False,  # noqa: FBT001, FBT002
+    *,
+    at_front: bool = False,
 ) -> Job | None:
     return JobQueue(name=queue).put(
         fn,

@@ -34,7 +34,7 @@ class PendingLink(BaseModel):
 def enabled() -> bool:
     return (
         settings.telegram.bot_token is not None
-        and settings.events.sending(settings.infra.production)
+        and settings.events.sending(production=settings.infra.production)
         and SENDER not in settings.events.senders_off_list()
     )
 

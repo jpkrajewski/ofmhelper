@@ -22,7 +22,7 @@ def scaled_to(side: int) -> str:
 _TURNS = {90: "transpose=clock", 180: "hflip,vflip", 270: "transpose=cclock"}
 
 
-def turn_filter(turn: int, mirror: bool) -> str | None:  # noqa: FBT001
+def turn_filter(turn: int, *, mirror: bool) -> str | None:
     return _filters([_TURNS.get(turn), "hflip" if mirror else None]) or None
 
 

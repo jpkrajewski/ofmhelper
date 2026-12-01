@@ -186,7 +186,7 @@ class ResearchNote(BaseModel):
                 return True
         return False
 
-    def problems(self, searched_web: bool) -> list[str]:  # noqa: FBT001
+    def problems(self, *, searched_web: bool) -> list[str]:
         values = self.model_dump(exclude={"path"})
         found = [
             f"the line `{label}:`" for label, name in LABELS if not filled(values[name])
@@ -350,11 +350,11 @@ def fresh_notes(started: float) -> list[ResearchNote]:
     ]
 
 
-def note_problems(started: float, searched: bool) -> list[str]:  # noqa: FBT001
+def note_problems(started: float, *, searched_web: bool) -> list[str]:
     notes = fresh_notes(started)
     if not notes:
         return ["a note reports/research/<slug>.md written since this task started"]
-    found = [note.problems(searched) for note in notes]
+    found = [note.problems(searched_web=searched_web) for note in notes]
     if any(not problems for problems in found):
         return []
     return [f"in {notes[0].path.name}: " + ", ".join(found[0])]
@@ -373,7 +373,7 @@ def missing_research(event: HookEvent) -> list[str]:
         missing.append("codegraph_explore for the pattern")
     if not done("searched-skills"):
         missing.append("the skills search")
-    return missing + note_problems(started, done("searched-web"))
+    return missing + note_problems(started, searched_web=done("searched-web"))
 
 
 def judge(event: HookEvent) -> Verdict | None:

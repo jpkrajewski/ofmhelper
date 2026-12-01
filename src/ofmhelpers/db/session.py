@@ -3,13 +3,12 @@
 from contextlib import contextmanager
 from functools import lru_cache
 from threading import Lock
-from typing import Any
-lazy from collections.abc import Iterator, Mapping, Sequence
+lazy from collections.abc import Iterator
 
 import sqlalchemy
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
-lazy from sqlalchemy.engine.interfaces import DBAPICursor, ExecutionContext
+lazy from sqlalchemy.engine.interfaces import DBAPICursor
 
 from ofmhelpers import acting
 from ofmhelpers.config import settings
@@ -43,7 +42,13 @@ class _EngineManager:
                 hide_parameters=True,
             )
             event.listen(engine, "begin", _new_transaction)
-            event.listen(engine, "before_cursor_execute", _say_who_acts)
+            event.listen(
+                engine,
+                "before_cursor_execute",
+                lambda conn, cursor, statement, _parameters, _context, _executemany: (
+                    _say_who_acts(conn, cursor, statement)
+                ),
+            )
             previous = self._engine
             self._engine = engine
             self._url = url
@@ -74,9 +79,6 @@ def _say_who_acts(
     conn: sqlalchemy.Connection,
     cursor: DBAPICursor,
     statement: str,
-    _parameters: Mapping[str, Any] | Sequence[Any],
-    _context: ExecutionContext,
-    _executemany: bool,  # noqa: FBT001
 ) -> None:
     if conn.info.get(_STAMPED) or not statement.lstrip()[:6].upper().startswith(
         _WRITES,

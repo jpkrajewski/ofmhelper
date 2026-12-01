@@ -261,14 +261,15 @@ def _saved_here(  # noqa: PLR0913, PLR0917
     provider: str,
     results: list[ResultFile],
     export_name: str | None,
-    capcut: bool,  # noqa: FBT001
-    mirror: bool,  # noqa: FBT001
+    *,
+    capcut: bool,
+    mirror: bool,
     export_failures: int,
 ) -> list[ResultFile]:
     if all(r.path is not None or not r.remote_url for r in results):
         return results
     client = ProviderFactory().create(provider, api_key)
-    export = export_choice(export_name, capcut)
+    export = export_choice(export_name, capcut=capcut)
     options = ExportOptions(mirror=mirror)
     root = Path(assets_root)
     saved = []
@@ -302,10 +303,11 @@ def run_clone_link(  # noqa: PLR0913, PLR0917
     prompt: str,
     resolution: str,
     reference_images: list[str],
-    audio: bool = False,  # noqa: FBT001, FBT002
+    *,
+    audio: bool = False,
     export: str | None = None,
-    mirror: bool = False,  # noqa: FBT001, FBT002
-    capcut: bool = False,  # noqa: FBT001, FBT002
+    mirror: bool = False,
+    capcut: bool = False,
     model: str | None = None,
     batch: str | None = None,
     source_video: str | None = None,
@@ -313,7 +315,6 @@ def run_clone_link(  # noqa: PLR0913, PLR0917
     export_failures: int = 0,
     reference_videos: list[str] | None = None,  # noqa: ARG001
     duration: int | None = None,
-    *,
     run_clone: Callable[..., list[ResultFile]],
 ) -> list[ResultFile]:
     saved = _saved_source(source_video, source_seconds)
@@ -333,9 +334,9 @@ def run_clone_link(  # noqa: PLR0913, PLR0917
             prompt,
             resolution,
             duration,
-            audio,
-            reference_images,
-            video,
+            audio=audio,
+            images=reference_images,
+            video=video,
         ).model_dump(),
     )
     _refuse_if_stopped(job_id, batch)
@@ -369,9 +370,9 @@ def run_clone_link(  # noqa: PLR0913, PLR0917
         provider,
         results,
         export,
-        capcut,
-        mirror,
-        export_failures,
+        capcut=capcut,
+        mirror=mirror,
+        export_failures=export_failures,
     )
     start_reviews(job_id, owner, [r.path for r in results])
     return results

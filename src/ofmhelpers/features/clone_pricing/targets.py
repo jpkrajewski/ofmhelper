@@ -104,12 +104,13 @@ class CloneValues(BaseModel):
         return values
 
 
-def clone_values(  # noqa: PLR0913, PLR0917
+def clone_values(  # noqa: PLR0913
     target: CloneTarget,
     prompt: str,
     resolution: str,
     duration: int,
-    audio: bool,  # noqa: FBT001
+    *,
+    audio: bool,
     images: list[str],
     video: str,
 ) -> CloneValues:

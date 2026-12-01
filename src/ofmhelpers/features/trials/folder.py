@@ -594,8 +594,8 @@ class Reel:
             return Started(started=False)
         return self.remake(text)
 
-    def select(self, selected: bool) -> Selected:  # noqa: FBT001
-        self._change(lambda r: r.select(selected))
+    def select(self, *, selected: bool) -> Selected:
+        self._change(lambda r: r.select(selected=selected))
         return Selected(selected=selected)
 
     def _copy(self) -> Path:

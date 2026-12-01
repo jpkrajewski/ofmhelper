@@ -16,15 +16,16 @@ class JobAssets(BaseModel):
     failed_sources: list[FailedSource] = []
 
 
-def asset_card(  # noqa: PLR0913, PLR0917
+def asset_card(  # noqa: PLR0913
     name: str,
     index: int,
     files_prefix: str,
     source: str | None = None,
     remote_url: str | None = None,
-    local: bool = True,  # noqa: FBT001, FBT002
+    *,
+    local: bool = True,
     job_id: str = "",
-    removed: bool = False,  # noqa: FBT001, FBT002
+    removed: bool = False,
     again_error: str | None = None,
 ) -> AssetCard:
     local_url = f"{files_prefix}/{index}"

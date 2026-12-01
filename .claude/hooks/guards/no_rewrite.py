@@ -66,7 +66,7 @@ SHELL_REWRITE = (
 )
 
 
-def py_targets(command: str, redirects_only: bool = False) -> set[str]:  # noqa: FBT001, FBT002
+def py_targets(command: str, *, redirects_only: bool = False) -> set[str]:
     spots = [] if redirects_only else [f[0] for f in WRITE_LINE.finditer(command)]
     spots += [found.group(1) for found in REDIRECT_TO_PY.finditer(command)]
     return {token for spot in spots for token in PY_TOKEN.findall(spot)}
@@ -87,7 +87,7 @@ def heredoc_targets(event: HookEvent) -> set[str]:
         start = event.command.rfind("\n", 0, found.start()) + 1
         lead = statements(
             event.command[start : found.end(1)],
-            event.tool_name != "PowerShell",
+            posix=event.tool_name != "PowerShell",
         )
         programs = {s.program for s in lead}
         if not programs or programs & INTERPRETERS:

@@ -41,7 +41,7 @@ def periods(now: datetime) -> list[SpendPeriod]:
     ]
 
 
-def _vas(reader: int, user_ids: Collection[int], everyone: bool) -> list[User]:  # noqa: FBT001
+def _vas(reader: int, user_ids: Collection[int], *, everyone: bool) -> list[User]:
     found = [
         user
         for user in users.list_users()
@@ -155,7 +155,7 @@ def page_view(
     now: datetime | None = None,
 ) -> VasView:
     at = (now or datetime.now(UTC)).astimezone(ZoneInfo(zone.zone))
-    vas = _vas(reader, user_ids, everyone)
+    vas = _vas(reader, user_ids, everyone=everyone)
     spans = periods(at)
     sums = spend([va.id for va in vas], spans)
     rows = [_row(va, sums) for va in vas]

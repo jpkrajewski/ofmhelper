@@ -118,7 +118,7 @@ def fail_cut_off(
     remembered: set[str],
 ) -> MappingProxyType[str, str]:
     outcomes: dict[str, str] = {}
-    restarting = settings.web.restarting(settings.infra.production)
+    restarting = settings.web.restarting(production=settings.infra.production)
     for job in running_jobs():
         if (
             job.id in remembered

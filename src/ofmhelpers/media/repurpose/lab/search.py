@@ -232,7 +232,12 @@ class Runner:
         )
         self.inflight[future] = job
 
-    def collect(self, on_done: Callable[[Job, Measurement], None], block: bool) -> None:  # noqa: FBT001
+    def collect(
+        self,
+        on_done: Callable[[Job, Measurement], None],
+        *,
+        block: bool,
+    ) -> None:
         if not self.inflight:
             return
         finished, _ = wait(

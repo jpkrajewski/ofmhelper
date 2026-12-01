@@ -26,7 +26,7 @@ def gallery_jobs(ask: GalleryAsk) -> GalleryJobs:
         ask.offset,
         ask.limit,
         ask.readers,
-        ask.hidden,
+        hidden=ask.hidden,
         reader=ask.reader,
         by_use=ask.by_use,
         created=ask.created,

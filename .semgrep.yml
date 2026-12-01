@@ -86,3 +86,15 @@ rules:
       StrEnum in the lowest module that owns the set and use its members at every call site; a
       single-value Literal tag of a discriminated union stays.
     pattern-regex: '\bLiteral\[\s*(?:"[^"\n]*"|''[^''\n]*'')\s*,\s*(?:"|'')'
+
+  - id: no-boolean-trap-noqa
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: >-
+      Positional boolean parameters are banned: make the flag keyword-only (`*, flag: bool`).
+      Silencing FBT001/FBT002/FBT003 is not allowed.
+      https://docs.astral.sh/ruff/rules/boolean-type-hint-positional-argument/
+      https://docs.astral.sh/ruff/rules/boolean-default-value-positional-argument/
+    pattern-regex: '(?i)#\s*(?:ruff:\s*)?noqa\s*:[^\n]*\bFBT00[123]\b'

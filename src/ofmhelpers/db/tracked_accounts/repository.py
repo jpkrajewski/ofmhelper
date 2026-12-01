@@ -339,7 +339,8 @@ class TrackedAccountRepository(CachedRepository):
         handle: str,
         creator: str | None,
         user_id: int,
-        revive: bool = True,  # noqa: FBT001, FBT002
+        *,
+        revive: bool = True,
     ) -> bool:
         acc = TrackedAccountRow
         same = (acc.user_id == user_id, acc.platform == platform, acc.handle == handle)

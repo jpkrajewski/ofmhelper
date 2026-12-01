@@ -93,7 +93,8 @@ def _kept_thumbnail(job: Job | None, index: int, kind: FileKind) -> FileResponse
 def serve_job_file(
     job: Job | None,
     index: int,
-    as_attachment: bool = True,  # noqa: FBT001, FBT002
+    *,
+    as_attachment: bool = True,
 ) -> FileResponse:
     path = job_file_path(job, index)
     if as_attachment:

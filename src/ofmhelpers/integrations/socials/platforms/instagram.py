@@ -54,7 +54,8 @@ def _reels(
     username: str,
     user_id: str,
     cap: int,
-    logged_in: bool,  # noqa: FBT001
+    *,
+    logged_in: bool,
 ) -> _Reels:
     if logged_in:
         try:
@@ -112,7 +113,13 @@ class InstagramPlatform(InstagramNames, Platform):
         found = (
             _Reels(summaries=[], limited=False)
             if profile.is_private
-            else _reels(client, profile.username, profile.user_id, cap, logged_in)
+            else _reels(
+                client,
+                profile.username,
+                profile.user_id,
+                cap,
+                logged_in=logged_in,
+            )
         )
         reels = found.summaries
         return AccountStats(

@@ -38,8 +38,9 @@ class SkillRule(BaseModel):
     def needed(
         self,
         relative: str,
-        is_new: bool,  # noqa: FBT001
-        adds_names: bool,  # noqa: FBT001
+        *,
+        is_new: bool,
+        adds_names: bool,
         written: str,
     ) -> bool:
         if not self.path.search(relative):
@@ -98,14 +99,20 @@ def skill_marker(name: str) -> str:
 
 def required(
     relative: str,
-    is_new: bool,  # noqa: FBT001
-    adds_names: bool,  # noqa: FBT001
+    *,
+    is_new: bool,
+    adds_names: bool,
     written: str = "",
 ) -> list[str]:
     return [
         skill
         for rule in RULES
-        if rule.needed(relative, is_new, adds_names, written)
+        if rule.needed(
+            relative,
+            is_new=is_new,
+            adds_names=adds_names,
+            written=written,
+        )
         for skill in rule.skills
     ]
 
@@ -138,9 +145,9 @@ def check(event: HookEvent) -> Verdict | None:
     around = "" if is_new else target.read_text(encoding="utf-8", errors="replace")
     needed = required(
         event.relative,
-        is_new,
-        bool(event.added_names()),
-        f"{event.written_text}\n{around}",
+        is_new=is_new,
+        adds_names=bool(event.added_names()),
+        written=f"{event.written_text}\n{around}",
     )
     missing = [s for s in needed if not loaded(event, s)]
     if not missing:

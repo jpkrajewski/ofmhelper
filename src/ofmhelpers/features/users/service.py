@@ -173,7 +173,7 @@ def set_owner(user: User, owner_id: int | None) -> None:
         _make_va_folder(moved)
 
 
-def set_active(user: User, active: bool) -> None:  # noqa: FBT001
+def set_active(user: User, *, active: bool) -> None:
     users.set_active(user.id, active=active)
 
 

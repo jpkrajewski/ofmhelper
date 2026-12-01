@@ -90,14 +90,16 @@ def sweeps() -> list[Sweep]:
             name="account tracker",
             run=account_tracker.queue_due_scans,
             interval_s=lambda: settings.accounts.rescan_check_interval_s,
-            enabled=lambda: settings.accounts.scheduled(settings.infra.production),
+            enabled=lambda: settings.accounts.scheduled(
+                production=settings.infra.production,
+            ),
         ),
         Sweep(
             name="link sync",
             run=link_sync.queue_due_syncs,
             interval_s=lambda: settings.links.sync_check_interval_s,
             enabled=lambda: settings.links.syncing_in_background(
-                settings.infra.production,
+                production=settings.infra.production,
             ),
         ),
         Sweep(
@@ -111,7 +113,7 @@ def sweeps() -> list[Sweep]:
             interval_s=lambda: settings.gdrive.check_interval_s,
             enabled=lambda: (
                 storage_jobs.enabled()
-                and settings.gdrive.sweeping(settings.infra.production)
+                and settings.gdrive.sweeping(production=settings.infra.production)
             ),
         ),
         Sweep(
@@ -167,7 +169,9 @@ def sweeps() -> list[Sweep]:
             name="downloads cleanup",
             run=downloads_cleanup.remove_old,
             interval_s=lambda: settings.downloaders.sweep_s,
-            enabled=lambda: settings.downloaders.sweeping(settings.infra.production),
+            enabled=lambda: settings.downloaders.sweeping(
+                production=settings.infra.production,
+            ),
             queue=QueueName.PREVIEWS,
         ),
         Sweep(

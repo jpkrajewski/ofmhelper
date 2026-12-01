@@ -16,5 +16,18 @@ def last_run(name: str) -> ReportRun | None:
     return _repository().last(name)
 
 
-def claim(name: str, day: date, ran_at: float, sent: bool, marks: ReportMarks) -> bool:  # noqa: FBT001
-    return _repository().claim(name, day, ran_at, sent, marks.model_dump(mode="json"))
+def claim(
+    name: str,
+    day: date,
+    ran_at: float,
+    *,
+    sent: bool,
+    marks: ReportMarks,
+) -> bool:
+    return _repository().claim(
+        name,
+        day,
+        ran_at,
+        sent=sent,
+        marks=marks.model_dump(mode="json"),
+    )

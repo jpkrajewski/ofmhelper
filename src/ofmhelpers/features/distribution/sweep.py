@@ -39,11 +39,11 @@ def run_round() -> None:
         if cut:
             logger.warning("distribution: %s pin(s) cut off by a restart, retried", cut)
     channels = sorted(store.repository().running(), key=lambda c: c.user_id)
-    if settings.gdrive.sweeping(settings.infra.production):
+    if settings.gdrive.sweeping(production=settings.infra.production):
         for user_id, mine in groupby(channels, key=lambda c: c.user_id):
             storage = storage_of(user_id, interactive=False)
             _fill(_sources(user_id, storage), list(mine))
-    if not s.scheduled(settings.infra.production):
+    if not s.scheduled(production=settings.infra.production):
         return
     started = limited = 0
     for channel in channels:

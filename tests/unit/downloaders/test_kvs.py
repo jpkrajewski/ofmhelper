@@ -73,7 +73,7 @@ def test_download_saves_the_best_quality_with_the_page_as_referer(
 ):
     asked = []
 
-    def get(url, headers=None, timeout=None, stream=False, allow_redirects=True):
+    def get(url, *, headers=None, timeout=None, stream=False, allow_redirects=True):
         asked.append((url, headers.get("Referer")))
         if url == URL:
             return _Reply(text=PAGE.read_text())
@@ -92,7 +92,7 @@ def test_download_saves_the_best_quality_with_the_page_as_referer(
 
 
 def test_a_failed_video_stream_leaves_no_file(monkeypatch, tmp_path):
-    def get(url, headers=None, timeout=None, stream=False, allow_redirects=True):
+    def get(url, *, headers=None, timeout=None, stream=False, allow_redirects=True):
         if url == URL:
             return _Reply(text=PAGE.read_text())
         return _Reply(status=403)

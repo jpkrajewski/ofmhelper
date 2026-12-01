@@ -68,7 +68,7 @@ def _periods() -> list[Period]:
     return [Period(days=d) for d in settings.accounts.periods_days]
 
 
-def _ask_for_cookies(limited: bool, user_id: int) -> bool:  # noqa: FBT001
+def _ask_for_cookies(user_id: int, *, limited: bool) -> bool:
     return limited and cookie_jar.saved(user_id) is None
 
 
@@ -87,7 +87,7 @@ def list_view(query: AccountQuery, scope: int) -> ListView:
         links={x.account_id: x.links for x in links_by_account(scope)},
         link_period=LinkPeriod(days=period.days),
         summary=summary,
-        ask_for_cookies=_ask_for_cookies(summary.limited > 0, scope),
+        ask_for_cookies=_ask_for_cookies(scope, limited=summary.limited > 0),
         syncing=any(a.syncing for a in mine),
         period=period,
         periods=_periods(),
@@ -112,8 +112,8 @@ def analytics_view(account_id: int, query: AccountQuery, scope: int) -> Analytic
         chart=history.follower_chart(period.days, s.rescan_interval_s),
         top=account.top_posts(period.days, s.top_posts),
         ask_for_cookies=_ask_for_cookies(
-            bool(account.metrics and account.metrics.limited),
             scope,
+            limited=bool(account.metrics and account.metrics.limited),
         ),
         period=period,
         periods=_periods(),

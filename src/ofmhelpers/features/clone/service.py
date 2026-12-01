@@ -145,11 +145,12 @@ def _require_max_length(paths: list[str], seconds: list[float], limit: int) -> N
             raise CloneRefusedError(msg)
 
 
-def plan_runs(  # noqa: PLR0913, PLR0917
+def plan_runs(  # noqa: PLR0913
     choices: RunChoices,
     prompt: str,
-    audio: bool,  # noqa: FBT001
-    mirror: bool,  # noqa: FBT001
+    *,
+    audio: bool,
+    mirror: bool,
     images: list[str],
     videos: list[str],
     probe: Callable[[str], float],
@@ -170,9 +171,9 @@ def plan_runs(  # noqa: PLR0913, PLR0917
                     prompt,
                     choices.resolution,
                     duration,
-                    audio,
-                    images,
-                    video,
+                    audio=audio,
+                    images=images,
+                    video=video,
                 ).model_dump(),
             )
     except InvalidInputError as exc:
@@ -233,17 +234,17 @@ class Submit(BaseModel):
         runs = plan_runs(
             choices,
             submitted.prompt,
-            submitted.audio,
-            submitted.mirror,
-            self._picked(submitted.image_manifest, submitted.image),
-            self._picked(submitted.videos_manifest, submitted.videos),
-            self.probe,
+            audio=submitted.audio,
+            mirror=submitted.mirror,
+            images=self._picked(submitted.image_manifest, submitted.image),
+            videos=self._picked(submitted.videos_manifest, submitted.videos),
+            probe=self.probe,
         )
         return [self._queue(run, choices.api_key) for run in runs]
 
 
 def export_label(params: dict[str, Any]) -> str:
-    name = export_choice(params.get("export"), bool(params.get("capcut")))
+    name = export_choice(params.get("export"), capcut=bool(params.get("capcut")))
     choice = exports().get(name)
     return choice.label if choice else name
 

@@ -405,7 +405,7 @@ def test_a_symlink_loop_does_not_break_the_listing(client, tmp_path):
 
 
 def test_a_path_that_cannot_be_resolved_is_outside_the_roots(tmp_path, monkeypatch):
-    def fail(self, strict=False):
+    def fail(self, *, strict=False):
         raise OSError
 
     monkeypatch.setattr(Path, "resolve", fail)

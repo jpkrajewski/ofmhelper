@@ -430,7 +430,7 @@ def _picture(framing: Framing) -> str | None:
         if cropped
         else None
     )
-    parts = [trim.turn_filter(framing.turn, framing.mirror), crop]
+    parts = [trim.turn_filter(framing.turn, mirror=framing.mirror), crop]
     return ",".join(p for p in parts if p) or None
 
 
@@ -595,13 +595,14 @@ def _make_join(clips: list[Clip], framing: Framing, speed: float, root: Path) ->
     return stored
 
 
-def run_cut(  # noqa: PLR0913, PLR0917
+def run_cut(  # noqa: PLR0913
     video: str,
     start: float,
     end: float,
     assets_root: str,
     turn: int = 0,
-    mirror: bool = False,  # noqa: FBT001, FBT002
+    *,
+    mirror: bool = False,
     aspect: str = "original",
     size: str = "1080",
     scale: float = 1.0,

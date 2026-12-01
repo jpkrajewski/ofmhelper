@@ -23,7 +23,7 @@ class ExportFailedError(ResumableError):
         super().__init__(f"Export failed ({export}): run it again")
 
 
-def export_choice(export: str | None, capcut: bool = False) -> str:  # noqa: FBT001, FBT002
+def export_choice(export: str | None, *, capcut: bool = False) -> str:
     return export or ("capcut" if capcut else "original")
 
 

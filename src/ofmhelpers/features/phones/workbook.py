@@ -49,7 +49,12 @@ def _name(login: DeviceLogin) -> str:
     return login.username
 
 
-def _row(sheet: WriteOnlyWorksheet, values: list[str], header: bool = False) -> None:  # noqa: FBT001, FBT002
+def _row(
+    sheet: WriteOnlyWorksheet,
+    values: list[str],
+    *,
+    header: bool = False,
+) -> None:
     cells = []
     for value in values:
         cell = WriteOnlyCell(sheet, value=value)

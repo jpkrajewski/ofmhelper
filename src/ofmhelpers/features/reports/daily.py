@@ -279,7 +279,7 @@ def _fresh_links(owner: int) -> list[ShortLink]:
         for p in link_providers()
         if link_keys.api_key(owner, p)
     ]
-    if settings.links.syncing_in_background(settings.infra.production):
+    if settings.links.syncing_in_background(production=settings.infra.production):
         link_store.mark_due(owner)
         for key in link_store.claim_due(keyed):
             sync_links(key.user_id, key.provider)

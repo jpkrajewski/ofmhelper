@@ -116,8 +116,12 @@ def write_captions(reel: Reel) -> folder.Started:
 
 
 @router.post("/{login_id}/reel/{key}/select")
-def select(reel: Reel, selected: Annotated[bool, Form()] = False) -> folder.Selected:  # noqa: FBT002
-    return reel.select(selected)
+def select(
+    reel: Reel,
+    *,
+    selected: Annotated[bool, Form()] = False,
+) -> folder.Selected:
+    return reel.select(selected=selected)
 
 
 @router.post("/{login_id}/upload")

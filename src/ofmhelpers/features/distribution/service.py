@@ -109,7 +109,7 @@ def _health(channels: list[Channel], counts: dict[int, PostCounts]) -> Health:
         f" ({bad.error[:120]})"
         for bad in store.repository().failing(list(by_id), _FAILING_S)
     )
-    if not settings.distribution.scheduled(settings.infra.production):
+    if not settings.distribution.scheduled(production=settings.infra.production):
         problems.append("Pins go out by themselves on the live server only, not here")
     last = store.repository().last_published([c.id for c in channels])
     if not running:

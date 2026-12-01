@@ -114,16 +114,16 @@ def without_inner_quotes(token: str) -> str:
     return paired if paired != plain else plain.strip("\"'")
 
 
-def tokens(command: str, posix: bool) -> list[str]:  # noqa: FBT001
+def tokens(command: str, *, posix: bool) -> list[str]:
     joined = LINE_CONTINUATION.sub(" ", without_heredoc_bodies(command))
     if not posix:
         joined = POWERSHELL_CONTINUATION.sub(" ", joined)
     text = REDIRECT_TO_STREAM.sub(" ", joined).replace("\n", " ; ")
     plain = decoded_ansi_quotes(text) if posix else POWERSHELL_ESCAPE.sub("", text)
-    return lexed(plain, posix)
+    return lexed(plain, posix=posix)
 
 
-def lexed(text: str, posix: bool) -> list[str]:  # noqa: FBT001
+def lexed(text: str, *, posix: bool) -> list[str]:
     lexer = shlex.shlex(text, posix=posix, punctuation_chars=PUNCTUATION)
     lexer.whitespace_split = True
     lexer.commenters = ""
@@ -198,11 +198,11 @@ def shell_statements(event: HookEvent) -> list[Statement]:
     return statements(event.command, posix=event.tool_name != "PowerShell")
 
 
-def heredoc_scripts(command: str, posix: bool) -> list[str]:  # noqa: FBT001
+def heredoc_scripts(command: str, *, posix: bool) -> list[str]:
     scripts = []
     for found in HEREDOC.finditer(command):
         line_start = command.rfind("\n", 0, found.start()) + 1
-        lead = _flat_statements(command[line_start : found.end(1)], posix)
+        lead = _flat_statements(command[line_start : found.end(1)], posix=posix)
         programs = {
             program_name(words[0])
             for statement in lead
@@ -214,8 +214,13 @@ def heredoc_scripts(command: str, posix: bool) -> list[str]:  # noqa: FBT001
     return scripts
 
 
-def statements(command: str, posix: bool = True, depth: int = 0) -> list[Statement]:  # noqa: FBT001, FBT002
-    flat = _flat_statements(command, posix)
+def statements(
+    command: str,
+    *,
+    posix: bool = True,
+    depth: int = 0,
+) -> list[Statement]:
+    flat = _flat_statements(command, posix=posix)
     nested = [
         found.group(1) or found.group(2)
         for found in SUBSTITUTION.finditer(without_heredoc_bodies(command))
@@ -225,19 +230,21 @@ def statements(command: str, posix: bool = True, depth: int = 0) -> list[Stateme
         for statement in flat
         for words in (statement.words, *statement.piped_to)
     ]
-    nested += heredoc_scripts(command, posix)
+    nested += heredoc_scripts(command, posix=posix)
     texts = list(dict.fromkeys(text for text in nested if text.strip()))
     if depth >= MAX_NESTING:
         return flat + ([Statement(words=[UNREADABLE])] if texts else [])
     return flat + [
-        inner for text in texts for inner in statements(text, posix, depth + 1)
+        inner
+        for text in texts
+        for inner in statements(text, posix=posix, depth=depth + 1)
     ]
 
 
-def _flat_statements(command: str, posix: bool) -> list[Statement]:  # noqa: FBT001
+def _flat_statements(command: str, *, posix: bool) -> list[Statement]:
     found: list[Statement] = []
     segments: list[list[str]] = [[]]
-    for token in [*tokens(command, posix), ";"]:
+    for token in [*tokens(command, posix=posix), ";"]:
         if token and set(token) <= set(PUNCTUATION):
             if token in PIPES:
                 segments.append([])

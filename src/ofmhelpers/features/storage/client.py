@@ -95,7 +95,7 @@ def _session(token: str) -> str:
 
 
 def read_live() -> bool:
-    return settings.gdrive.live_read(settings.infra.production)
+    return settings.gdrive.live_read(production=settings.infra.production)
 
 
 def storage_owner(user_id: int) -> int:
@@ -119,7 +119,7 @@ def _bot_root(user_id: int) -> BotRoot | None:
     return BotRoot(folder_id=s.root_folder_id, email=email)
 
 
-def access(user_id: int, interactive: bool) -> StorageAccess:  # noqa: FBT001
+def access(user_id: int, *, interactive: bool) -> StorageAccess:
     provider = _provider_of(user_id)
     entry = _providers[provider]
     live, constants = read_live(), entry.constants()
@@ -208,7 +208,7 @@ def storage_from(storage_access: StorageAccess) -> StorageService:
     )
 
 
-def storage_of(user_id: int, interactive: bool) -> StorageService:  # noqa: FBT001
+def storage_of(user_id: int, *, interactive: bool) -> StorageService:
     return storage_from(access(user_id, interactive=interactive))
 
 

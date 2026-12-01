@@ -820,7 +820,8 @@ class StorageServiceFolders:
         cards: list[DriveCard],
         known: set[str],
         seen_at: float,
-        others: bool,  # noqa: FBT001
+        *,
+        others: bool,
     ) -> None:
         if self.client is None:
             for card in cards:

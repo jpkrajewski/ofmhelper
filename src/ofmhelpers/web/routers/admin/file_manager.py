@@ -97,7 +97,7 @@ def files_page(
 
 
 @router.get("/assets/{user_id}")
-def asset_file(found: Asset, download: bool = False) -> Response:  # noqa: FBT001, FBT002
+def asset_file(found: Asset, *, download: bool = False) -> Response:
     name = strip_asset_hash_prefix(found.name)
     return _attachment(found, name) if download else media_response(found, name)
 
@@ -123,7 +123,7 @@ def asset_upload(
 
 
 @router.get("/runs/{job_id}/{index}")
-def run_file(job_id: str, index: int, download: bool = False) -> Response:  # noqa: FBT001, FBT002
+def run_file(job_id: str, index: int, *, download: bool = False) -> Response:
     found = library.run_file(job_id, index)
     return _attachment(found, found.name) if download else media_response(found)
 

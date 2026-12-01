@@ -7,6 +7,7 @@ import os
 import signal
 import sys
 from multiprocessing.connection import wait
+from typing import override
 lazy from collections.abc import Sequence
 lazy from multiprocessing.process import BaseProcess
 lazy from types import FrameType, ModuleType
@@ -69,15 +70,16 @@ logger = logging.getLogger("ofmhelpers.background.worker")
 
 
 class ConfiguredWorker(Worker):
-    def work(  # noqa: PLR0913, PLR0917
+    @override
+    def work(
         self,
-        burst: bool = False,  # noqa: FBT001, FBT002
+        burst: bool = False,
         logging_level: str | None = None,
         date_format: str = "%H:%M:%S",
         log_format: str = "%(asctime)s %(message)s",
         max_jobs: int | None = None,
         max_idle_time: int | None = None,
-        with_scheduler: bool = False,  # noqa: FBT001, FBT002
+        with_scheduler: bool = False,
         dequeue_strategy: DequeueStrategy = DequeueStrategy.DEFAULT,
     ) -> bool:
         configure_telemetry("ascend-worker")

@@ -190,7 +190,7 @@ ignore-variadic-names = true
     "S105", "S106", "S107", "S108",  # dummy creds and fake /tmp paths
     "N806",              # `MockClient = ...` locals hold classes
     "PT011", "PT019", "RUF043",
-    "BLE001", "PTH123", "RUF012", "S603", "S607", "SIM117", "FBT002",
+    "BLE001", "PTH123", "RUF012", "S603", "S607", "SIM117",
     "ANN",               # return types are a rule for src/, not for tests
 ]
 # FastAPI reads route signatures when the route is declared: these imports are

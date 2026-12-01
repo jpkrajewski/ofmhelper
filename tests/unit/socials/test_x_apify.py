@@ -58,7 +58,8 @@ class _Client:
         self,
         items: dict[str, list[dict[str, Any]]],
         fail: frozenset[str] = frozenset(),
-        broke: bool = False,  # noqa: FBT001
+        *,
+        broke: bool = False,
         status: RunStatus = RunStatus.SUCCEEDED,
     ):
         self.inputs: list[dict[str, Any]] = []

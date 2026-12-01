@@ -60,7 +60,7 @@ def track(
     revive: bool = True,
 ) -> bool:
     owner = agency_id() if user_id is None else user_id
-    return _repository().add(platform, handle, creator, owner, revive)
+    return _repository().add(platform, handle, creator, owner, revive=revive)
 
 
 def assign_creator(

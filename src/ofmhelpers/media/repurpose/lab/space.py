@@ -59,14 +59,15 @@ class Knob(BaseModel):
         return [round(lo, 5), round(hi, 5)]
 
 
-def _v(  # noqa: PLR0913, PLR0917
+def _v(  # noqa: PLR0913
     name: str,
     role: Role,
     shape: Shape,
     cap: float,
+    *,
     field: str | None = None,
     base: float = 0.0,
-    integer: bool = False,  # noqa: FBT001, FBT002
+    integer: bool = False,
     extra: dict[str, Any] | None = None,
 ) -> Knob:
     return Knob(

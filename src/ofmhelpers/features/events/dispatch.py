@@ -23,7 +23,7 @@ _SLOT_S = 48 * 3600
 
 
 def _off() -> set[str]:
-    if not settings.events.sending(settings.infra.production):
+    if not settings.events.sending(production=settings.infra.production):
         return set(senders().keys())
     off = set(settings.events.senders_off_list())
     unknown = off - set(senders().keys())

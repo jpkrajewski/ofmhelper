@@ -166,7 +166,7 @@ def add(body: DeviceFields, owner_id: int) -> int:
         return store.add_device(body, owner_id)
 
 
-def _require(found: bool, what: str) -> None:  # noqa: FBT001
+def _require(what: str, *, found: bool) -> None:
     if not found:
         msg = f"{what} not found"
         raise NotFoundError(msg)
@@ -202,16 +202,16 @@ class Phone:
     def edit(self, body: DeviceFields) -> None:
         with duplicate_refused():
             found = store.update_device(self.device_id, body, self.scope)
-        _require(found, "Phone")
+        _require("Phone", found=found)
 
     def retire(self) -> None:
-        _require(store.retire_device(self.device_id, self.scope), "Phone")
+        _require("Phone", found=store.retire_device(self.device_id, self.scope))
 
     def restore(self) -> None:
-        _require(store.restore_device(self.device_id, self.scope), "Phone")
+        _require("Phone", found=store.restore_device(self.device_id, self.scope))
 
     def delete(self) -> None:
-        _require(store.delete_device(self.device_id, self.scope), "Phone")
+        _require("Phone", found=store.delete_device(self.device_id, self.scope))
 
     def add_login(self, body: LoginFields) -> LoginAdded:
         added = self._saved(body)
@@ -256,7 +256,10 @@ class Phone:
             return added
 
     def remove_login(self, login_id: int) -> None:
-        _require(store.remove_login(self.device_id, login_id, self.scope), "Login")
+        _require(
+            "Login",
+            found=store.remove_login(self.device_id, login_id, self.scope),
+        )
 
     def place(self, login_id: int, body: PlaceLogin) -> None:
         with lock_held(
@@ -338,7 +341,7 @@ class SavedLogin:
     def edit(self, body: LoginFields) -> None:
         with duplicate_refused():
             found = store.update_login(self.login_id, body, self.scope)
-        _require(found, "Login")
+        _require("Login", found=found)
         _track(self.login_id, body, revive=False)
 
     def restore(self) -> None:

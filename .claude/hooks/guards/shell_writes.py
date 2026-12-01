@@ -62,12 +62,22 @@ class ChangedFile(BaseModel):
 
     def skills(self) -> list[str]:
         text = (ROOT / self.path).read_text(encoding="utf-8", errors="replace")
-        plain = required(self.path, self.is_new, adds_names=False, written=text)
-        if plain == required(self.path, self.is_new, adds_names=True, written=text):
+        plain = required(
+            self.path,
+            is_new=self.is_new,
+            adds_names=False,
+            written=text,
+        )
+        if plain == required(
+            self.path,
+            is_new=self.is_new,
+            adds_names=True,
+            written=text,
+        ):
             return plain
         return required(
             self.path,
-            self.is_new,
+            is_new=self.is_new,
             adds_names=bool(self.added_names()),
             written=text,
         )

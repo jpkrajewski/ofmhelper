@@ -26,8 +26,8 @@ def test_recovery_restarts_and_senders_follow_the_same_rule(monkeypatch):
     monkeypatch.delenv("OFM_RECOVERY_RESTARTS")
     monkeypatch.delenv("OFM_EVENTS_SENDERS_OFF")
 
-    assert not settings.web.restarting(settings.infra.production)
-    assert not settings.events.sending(settings.infra.production)
+    assert not settings.web.restarting(production=settings.infra.production)
+    assert not settings.events.sending(production=settings.infra.production)
     assert settings.web.restarting(production=True)
     assert settings.events.sending(production=True)
 

@@ -90,7 +90,7 @@ def view_as(request: Request, user_id: int, me: CurrentUser) -> Response:
 
 @router.post("/{user_id}/active")
 def change_active(user: OtherUser, active: Annotated[bool, Form()]) -> Response:
-    service.set_active(user, active)
+    service.set_active(user, active=active)
     return see_other("/users")
 
 

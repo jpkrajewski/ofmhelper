@@ -111,13 +111,14 @@ class FakeDrive(StorageClient):
                 fh.write(state.model_dump_json())
 
     @staticmethod
-    def _new(  # noqa: PLR0913, PLR0917
+    def _new(  # noqa: PLR0913
         state: FakeDriveState,
         name: str,
         parents: list[str],
         owner: str,
         mime_type: str = FOLDER_MIME,
-        has_thumbnail: bool = False,  # noqa: FBT001, FBT002
+        *,
+        has_thumbnail: bool = False,
         created_time: datetime | None = None,
         size: int | None = None,
         sheet: DriveSheet | None = None,

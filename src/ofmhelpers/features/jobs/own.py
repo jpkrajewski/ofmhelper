@@ -19,8 +19,8 @@ def own(job_id: str, actors: Readers) -> Job:
     return job
 
 
-def set_hidden(job_id: str, actors: Readers, hidden: bool) -> JobVisibility:  # noqa: FBT001
-    job = hide_job(job_id, actors, hidden)
+def set_hidden(job_id: str, actors: Readers, *, hidden: bool) -> JobVisibility:
+    job = hide_job(job_id, actors, hidden=hidden)
     if job is None:
         raise NotFoundError(NO_JOB)
     return JobVisibility(hidden=job.hidden_at is not None)
