@@ -227,3 +227,33 @@ rules:
       - pattern-either:
           - pattern: "$F: $T = []"
           - pattern: "$F: $T = {}"
+
+  - id: dict-bag-return
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A function returns a dict of named values: callers then dig with ["key"] and .get("key", default), each guessing the schema.
+      Why: the return type is the contract; dict[str, Any] says nothing (layers.md: functions return a model or a plain value).
+      Typed-language standard: return a struct/record (Rust struct, Java record, TS interface).
+      Do instead: return a Pydantic model; a lookup table known only at run time is MappingProxyType[str, Model].
+      Bad:  def stats(self) -> dict[str, Any]: return {"done": done, "failed": failed}
+      Good: class JobStats(BaseModel): done: int; failed: int  /  def stats(self) -> JobStats: return JobStats(done=done, failed=failed)
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: struct / record return type
+      references:
+        - https://docs.pydantic.dev/latest/concepts/models/
+    patterns:
+      - pattern-either:
+          - pattern: "def $F(...) -> dict[str, Any]: ..."
+          - pattern: "def $F(...) -> dict[str, object]: ..."
+      - pattern-not: |
+          @model_serializer
+          def $F(...) -> $R: ...
+      - pattern-not: |
+          @model_serializer(...)
+          def $F(...) -> $R: ...

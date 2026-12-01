@@ -109,3 +109,27 @@ class Made(BaseModel):
     sizes: tuple[int, ...] = ()
     # ok: mutable-literal-default
     extra_body: ClassVar[Mapping[str, str]] = MappingProxyType({})
+
+
+# ruleid: dict-bag-return
+def stats(self) -> dict[str, Any]:
+    return {}
+
+
+# ok: dict-bag-return
+def job_stats(self) -> JobStats:
+    return JobStats(done=1, failed=0)
+
+
+class Spec(BaseModel):
+    values: dict[str, Any] = Field(default_factory=dict)
+
+    # ok: dict-bag-return
+    @model_serializer
+    def _as_given(self) -> dict[str, Any]:
+        return dict(self.values)
+
+    # ok: dict-bag-return
+    @model_serializer(mode="wrap")
+    def _wrapped(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        return handler(self)
