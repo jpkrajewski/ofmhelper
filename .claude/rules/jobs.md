@@ -37,4 +37,4 @@ Depth: `rq` skill (RQ's docs for the pinned version, one page at a time, and how
 
 ## Where the code is
 - `features/jobs/runner.py`: `start_job`, `run_job`. `background/registry.py`: `RESUMABLE`, `JOB_TIMEOUTS`, `QUEUES`, `RESTARTS`. A task's run function lives in its feature (`features/<page>/`), never in a router.
-- Jobs waiting in Redis name functions by the dotted path they were queued under. A run function or `run_job` that moves keeps its old path importable for a release: a plain re-import in the router it left (`web/routers/...`: router -> feature is a legal import), and for `run_job` the hand-over in `db/jobs/store.py` (`register_runner`; the store never imports the runner). `tests/unit/web/test_import_surface.py` `QUEUED_PATHS` lists them.
+- Jobs waiting in Redis name functions by the dotted path they were queued under. A run function that moves keeps its old path importable for a release: a plain re-import in the router it left (`web/routers/...`: router -> feature is a legal import). `tests/unit/web/test_import_surface.py` `QUEUED_PATHS` lists them.
