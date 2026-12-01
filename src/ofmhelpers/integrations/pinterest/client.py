@@ -204,17 +204,19 @@ class PinterestClient:
                         files={"file": (path.name, f, mime)},
                         timeout=settings.pinterest.upload_timeout_s,
                     )
-                break
             except requests.RequestException as exc:
                 msg = f"Pinterest upload failed: {type(exc).__name__}"
                 if attempt == tries:
                     raise PinterestError(msg) from exc
                 logger.warning("%s, try %s of %s", msg, attempt, tries, exc_info=True)
                 time.sleep(2 * attempt)
-        if answer.status_code >= HTTPStatus.BAD_REQUEST:
-            msg = f"Pinterest upload answered {answer.status_code}"
-            raise PinterestError(msg)
-        return slot.upload_id
+                continue
+            if answer.status_code >= HTTPStatus.BAD_REQUEST:
+                msg = f"Pinterest upload answered {answer.status_code}"
+                raise PinterestError(msg)
+            return slot.upload_id
+        msg = f"Pinterest upload never tried: OFM_PINTEREST_UPLOAD_TRIES is {tries}"
+        raise PinterestError(msg)
 
     def processed(self, upload_id: str) -> str:
         s = settings.pinterest

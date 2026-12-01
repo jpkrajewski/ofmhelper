@@ -134,8 +134,9 @@ packages = ["src/ofmhelpers"]
 python_version = "3.15"
 strict = true
 # Beyond strict, one code per slop gate: a `# type: ignore` must name the code
-# it silences; a match must name every case of what it matches (or say case _).
-enable_error_code = ["ignore-without-code", "exhaustive-match"]
+# it silences; a match must name every case of what it matches (or say case _);
+# a name read after a loop or branch must be bound on every path.
+enable_error_code = ["ignore-without-code", "exhaustive-match", "possibly-undefined"]
 # The code runs only on Linux (Docker, the server); the pre-commit hook may
 # run mypy on a Windows host, where Linux-only modules (fcntl) do not exist.
 platform = "linux"
