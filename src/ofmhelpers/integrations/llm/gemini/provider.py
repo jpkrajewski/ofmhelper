@@ -110,6 +110,7 @@ class GeminiLLM(LLMProvider):
             raise LLMUnavailableError(msg, detail=str(exc)) from exc
         finally:
             self._forget(client, uploaded)
+            client.close()
         return Reply(text=self._text(response), usage=_usage(response))
 
     def _part(

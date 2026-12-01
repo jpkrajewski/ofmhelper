@@ -6,7 +6,7 @@ import logging
 import math
 import mimetypes
 from contextlib import contextmanager
-from functools import cached_property
+from functools import cached_property, lru_cache
 lazy from collections.abc import Iterator
 lazy from pathlib import Path
 
@@ -86,6 +86,20 @@ class _Client(SyncClient):  # type: ignore[misc]
             headers={"Idempotency-Key": key},
         )
         return HiggsfieldSubmitted.model_validate(response.json()).request_id
+
+
+@lru_cache(maxsize=16)
+def _sdk_client(
+    api_key: str,
+    base_url: str,
+    timeout_s: float,
+    *,
+    fake: bool,
+) -> _Client:
+    client = _Client(base_url=base_url, timeout=timeout_s, api_key=api_key)
+    if fake:
+        install_fake(client)
+    return client
 
 
 def _seconds(value: str) -> float | None:
@@ -193,13 +207,12 @@ class HiggsfieldProvider(Provider):
     def __init__(self, api_key: str) -> None:
         super().__init__(api_key)
         s = settings.higgsfield
-        self.client = _Client(
-            base_url=s.base_url,
-            timeout=s.request_timeout_s,
-            api_key=api_key,
+        self.client = _sdk_client(
+            api_key,
+            s.base_url,
+            s.request_timeout_s,
+            fake=settings.infra.fake_externals,
         )
-        if settings.infra.fake_externals:
-            install_fake(self.client)
 
     @classmethod
     def default_key(cls) -> str | None:
