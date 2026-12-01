@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-from types import MappingProxyType
 lazy from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict
@@ -10,6 +9,7 @@ from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.store import create_job
 from ofmhelpers.db.self_links import store as self_links
 from ofmhelpers.db.short_links import store as short_links
+from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.models import (
     GenerateLinks,
     LinkPage,
@@ -25,7 +25,6 @@ from ofmhelpers.features.links import keys as link_keys
 from ofmhelpers.features.links import sync
 from ofmhelpers.features.refusals import NotFoundError, RefusedError
 from ofmhelpers.integrations.short_links import (
-    ProviderInfo,
     Target,
     provider_infos,
     targets,
@@ -38,7 +37,6 @@ class ListView(BaseModel):
     page: LinkPage
     summary: LinkSummary
     providers: list[ProviderState]
-    infos: MappingProxyType[str, ProviderInfo]
     targets: dict[str, Target]
     accounts: list[TrackedAccount]
     source_label: str
@@ -76,14 +74,6 @@ def _period(query: LinkQuery) -> LinkPeriod:
     return LinkPeriod(days=days)
 
 
-def _infos_with_self_domains(owner: int) -> MappingProxyType[str, ProviderInfo]:
-    infos = dict(provider_infos())
-    if "self" in infos:
-        hosts = self_links.active_hosts(owner)
-        infos["self"] = infos["self"].model_copy(update={"domains": hosts})
-    return MappingProxyType(infos)
-
-
 def list_view(query: LinkQuery, scope: int) -> ListView:
     s = settings.links
     period = _period(query)
@@ -97,7 +87,6 @@ def list_view(query: LinkQuery, scope: int) -> ListView:
         page=page,
         summary=LinkSummary.of(matching, period.days),
         providers=link_keys.provider_states(scope),
-        infos=_infos_with_self_domains(scope),
         targets=dict(targets()),
         accounts=short_links.source_accounts(list_accounts(scope)),
         source_label=short_links.source_label(),
@@ -136,7 +125,10 @@ def _require_provider(body: GenerateLinks, owner_id: int) -> None:
         label = provider_infos()[body.provider].label
         msg = f"Add your {label} API key on /account first"
         raise RefusedError(msg)
-    if body.provider == "self" and body.domain not in self_links.active_hosts(owner_id):
+    if (
+        body.provider == LinkProviderKey.SELF
+        and body.domain not in self_links.active_hosts(owner_id)
+    ):
         msg = "Add this domain on Self links first"
         raise RefusedError(msg)
     [state] = [p for p in link_keys.provider_states(owner_id) if p.key == body.provider]

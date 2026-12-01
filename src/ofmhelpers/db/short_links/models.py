@@ -219,6 +219,7 @@ class LinkSummary(BaseModel):
 class ProviderState(BaseModel):
     key: str
     label: str
+    domains: list[str]
     has_key: bool
     synced_at: float | None = None
     syncing: bool = False

@@ -2,17 +2,20 @@
 
 import re
 from datetime import date, datetime
-from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from ofmhelpers.db.short_links.constants import SlugScope
 
 
 class SlugRules(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     min_length: int = Field(ge=1)
     max_length: int = Field(ge=1)
     invalid: str
-    unique_per: Literal["provider", "domain"]
+    unique_per: SlugScope
 
     def make(self, text: str) -> str:
         slug = re.sub(self.invalid, "-", text.lower())
@@ -28,12 +31,13 @@ class SlugRules(BaseModel):
 
 
 class ProviderInfo(BaseModel):
-    key: str = ""
+    model_config = ConfigDict(frozen=True)
+
     label: str
     base_url: str
     docs_url: str
     key_prefix: str
-    domains: list[str] = Field(default_factory=list)
+    domains: tuple[str, ...] = ()
     slug: SlugRules
     min_interval_s: float = Field(ge=0)
     stats_batch: int = Field(ge=1)
@@ -47,9 +51,10 @@ class ProviderInfo(BaseModel):
 
 
 class Target(BaseModel):
-    key: str = ""
+    model_config = ConfigDict(frozen=True)
+
     label: str
-    hosts: list[str] = Field(min_length=1)
+    hosts: tuple[str, ...] = Field(min_length=1)
     prefix: str
     profile: str
 

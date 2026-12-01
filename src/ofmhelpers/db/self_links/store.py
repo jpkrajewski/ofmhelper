@@ -9,6 +9,7 @@ lazy from sqlalchemy.orm import InstrumentedAttribute
 from ofmhelpers.db.models import SelfLinkClickRow
 from ofmhelpers.db.self_links.repository import SelfLinkRepository
 from ofmhelpers.db.short_links.catalog import LinkDays, LinkHours
+from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.repository import ShortLinkRepository
 from ofmhelpers.db.short_links.schema import SelfChart, SelfLinkStat, SelfStats
 lazy from ofmhelpers.db.short_links.catalog import RemoteLink
@@ -24,7 +25,6 @@ lazy from ofmhelpers.db.short_links.schema import (
 
 _LIVE = ("active", "inactive")
 _COUNTED = ("active", "inactive", "creating")
-PROVIDER = "self"
 
 
 @lru_cache(maxsize=1)
@@ -39,7 +39,8 @@ def _links() -> ShortLinkRepository:
 
 def live_links(user_id: int) -> list[RemoteLink]:
     return [
-        row.as_remote() for row in _links().provider_links(user_id, PROVIDER, _LIVE)
+        row.as_remote()
+        for row in _links().provider_links(user_id, LinkProviderKey.SELF, _LIVE)
     ]
 
 
@@ -47,7 +48,7 @@ def _remote_to_id(user_id: int) -> MappingProxyType[str, int]:
     return MappingProxyType(
         {
             row.remote_id: row.id
-            for row in _links().provider_links(user_id, PROVIDER, _LIVE)
+            for row in _links().provider_links(user_id, LinkProviderKey.SELF, _LIVE)
             if row.remote_id
         },
     )
@@ -77,7 +78,7 @@ def hourly(user_id: int, remote_ids: list[str], day: date) -> list[LinkHours]:
 
 
 def live_count(user_id: int) -> int:
-    return len(_links().provider_links(user_id, PROVIDER, _COUNTED))
+    return len(_links().provider_links(user_id, LinkProviderKey.SELF, _COUNTED))
 
 
 def active_hosts(owner: int | None = None) -> list[str]:
@@ -124,7 +125,7 @@ def stats(owner: int, window: SelfRange, page: str | None = None) -> SelfStats:
     span = window.resolved()
     start, end = span.start, span.end
     by_hour = window.by_hour()
-    rows = _links().provider_links(owner, PROVIDER, _LIVE)
+    rows = _links().provider_links(owner, LinkProviderKey.SELF, _LIVE)
     if page:
         rows = [r for r in rows if r.slug == page]
     ids = [r.id for r in rows]

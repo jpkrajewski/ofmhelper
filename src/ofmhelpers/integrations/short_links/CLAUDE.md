@@ -58,7 +58,8 @@ every method reads/writes our DB -- no HTTP, no API key, no `_call`.
   log, `delete`/`enable_adult` are no-ops (the row is marked "deleting"/already gated;
   the next sync drops it). `usage.limit` = `OFM_LINKS_SELF_LIMIT` (None = unlimited).
 - `providers.json` `self`: empty `domains` (they are ours, added at runtime); the
-  Generate dialog fills them live (`routers/tracking/links._infos_with_self_domains`)
+  Generate dialog reads them from `ProviderState.domains` (set from `self_links.active_hosts`
+  by `features/links/keys.provider_states`; the cached catalog is frozen, never changed per user)
   and the route checks the chosen domain against `self_links.active_hosts(owner)`.
   `GenerateLinks._known` skips the domain check when a provider has no static domains.
 - Deviates from the usual new-provider steps: NO wire fake and NOT in the
