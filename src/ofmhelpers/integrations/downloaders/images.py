@@ -5,7 +5,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.cookie_jar import cookie_file
@@ -33,7 +33,7 @@ class ImageDownloadConfig(BaseModel):
 
     output_dir: Path = Path("downloads")
     filename_template: str = "{category}_{post_shortcode}_{num}.{extension}"
-    extra_args: list[str] = []
+    extra_args: list[str] = Field(default_factory=list)
     max_items: int | None = None
 
     def gallery_dl_cmd(self, url: str, cookiefile: str | None = None) -> list[str]:

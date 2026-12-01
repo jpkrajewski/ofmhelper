@@ -6,7 +6,7 @@ from pathlib import Path
 lazy from collections.abc import Collection
 
 from PIL import Image
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 SUPPORTED_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff")
@@ -14,7 +14,7 @@ MANIFEST_NAME = ".clean_manifest.json"
 
 
 class CleanManifest(BaseModel):
-    entries: dict[str, str] = {}
+    entries: dict[str, str] = Field(default_factory=dict)
 
 
 def _load_manifest(path: Path) -> CleanManifest:

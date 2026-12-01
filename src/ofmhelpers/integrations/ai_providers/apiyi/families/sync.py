@@ -6,7 +6,7 @@ import secrets
 from abc import abstractmethod
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.schema import TaskStatus
@@ -27,8 +27,8 @@ _SUFFIX = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 
 
 class Made(BaseModel):
-    urls: list[str] = []
-    images: list[tuple[str, str]] = []
+    urls: list[str] = Field(default_factory=list)
+    images: list[tuple[str, str]] = Field(default_factory=list)
 
 
 class Recorded(BaseModel):

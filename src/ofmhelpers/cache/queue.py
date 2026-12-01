@@ -6,7 +6,7 @@ from typing import Any, Self, cast
 lazy from collections.abc import Callable
 
 import logfire
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from rq import Queue, Retry, Worker
 from rq.job import Job, JobStatus, get_current_job
 
@@ -55,7 +55,7 @@ class Line(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     running: int = 0
-    waiting: list[str] = []
+    waiting: list[str] = Field(default_factory=list)
 
     def __contains__(self, job_id: str) -> bool:
         return job_id in self.waiting

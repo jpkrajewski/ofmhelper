@@ -35,11 +35,11 @@ class Glitch(BaseModel):
 class CloneAiCheck(BaseModel):
     video: str
     video_seconds: float | None = None
-    stills_at: list[float] = []
+    stills_at: list[float] = Field(default_factory=list)
     frame_px: int
     verdict: Verdict | None = None
     glitch_percent: int | None = None
-    glitches: list[Glitch] = []
+    glitches: list[Glitch] = Field(default_factory=list)
     reasoning: str = ""
     provider: str = ""
     model: str = ""

@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 lazy from collections.abc import Sequence
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.db.jobs.store import get_job, job_counts, list_jobs_page
 from ofmhelpers.db.users.store import list_users
@@ -38,7 +38,7 @@ class Section(BaseModel):
 
 
 class Tiles(BaseModel):
-    tiles: list[FileTile] = []
+    tiles: list[FileTile] = Field(default_factory=list)
     more: bool = False
 
 

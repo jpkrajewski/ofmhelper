@@ -1,6 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ofmhelpers.db.downloads import store as downloads
 from ofmhelpers.features.assets.names import download_name
@@ -12,8 +12,8 @@ lazy from ofmhelpers.db.jobs.schema import Job
 
 
 class JobAssets(BaseModel):
-    assets: list[AssetCard] = []
-    failed_sources: list[FailedSource] = []
+    assets: list[AssetCard] = Field(default_factory=list)
+    failed_sources: list[FailedSource] = Field(default_factory=list)
 
 
 def asset_card(  # noqa: PLR0913

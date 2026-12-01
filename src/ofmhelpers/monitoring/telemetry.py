@@ -14,7 +14,7 @@ import logfire
 from logfire._internal.exporters.otlp import _DISK_RETRYERS, OTLPExporterHttpSession
 from logfire._internal.http_transport import install_connection_policy
 from opentelemetry.sdk.trace import Event, SpanProcessor
-from pydantic import BaseModel, model_serializer
+from pydantic import BaseModel, Field, model_serializer
 lazy from fastapi import FastAPI, Request, WebSocket
 lazy from opentelemetry.context import Context
 lazy from opentelemetry.instrumentation.utils import unwrap
@@ -105,7 +105,7 @@ _HIDDEN = "[hidden]"
 
 
 class SpanAttributes(BaseModel):
-    values: dict[str, Any] = {}
+    values: dict[str, Any] = Field(default_factory=dict)
 
     @model_serializer
     def _as_given(self) -> dict[str, Any]:

@@ -96,3 +96,16 @@ def export(path: Path, overwrite: bool) -> None:  # noqa: FBT001
 # ok: no-boolean-trap-noqa
 def export_to(path: Path, *, overwrite: bool) -> None:
     return None
+
+
+class Made(BaseModel):
+    # ruleid: mutable-literal-default
+    urls: list[str] = []
+    # ruleid: mutable-literal-default
+    headers: dict[str, str] = {}
+    # ok: mutable-literal-default
+    images: list[str] = Field(default_factory=list)
+    # ok: mutable-literal-default
+    sizes: tuple[int, ...] = ()
+    # ok: mutable-literal-default
+    extra_body: ClassVar[Mapping[str, str]] = MappingProxyType({})

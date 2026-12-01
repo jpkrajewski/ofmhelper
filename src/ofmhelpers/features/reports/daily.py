@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 lazy from collections.abc import Callable
 lazy from datetime import date
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.cache import get_text, set_text
 from ofmhelpers.config import settings
@@ -49,7 +49,7 @@ class ModelRow(BaseModel):
     has_links: bool = False
     views: int = 0
     clicks: int = 0
-    links: list[tuple[str, int]] = []
+    links: list[tuple[str, int]] = Field(default_factory=list)
     subs: int | None = None
     cents: int | None = None
 

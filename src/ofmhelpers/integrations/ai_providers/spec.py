@@ -29,7 +29,7 @@ Payload = dict[str, JsonValue]
 
 
 class Fields(BaseModel):
-    values: dict[str, Any] = {}
+    values: dict[str, Any] = Field(default_factory=dict)
 
     @model_serializer
     def _as_given(self) -> dict[str, Any]:
@@ -133,7 +133,7 @@ class ModelSpec(BaseModel):
     family: str
     kind: OutputKind
     input_schema: dict[str, JsonValue]
-    fixed: Payload = {}
+    fixed: Payload = Field(default_factory=dict)
     default_prompt: str | None = None
     max_upload_bytes: int | None = None
 

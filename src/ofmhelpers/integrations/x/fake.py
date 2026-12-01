@@ -5,7 +5,7 @@ import time
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 lazy import requests
 
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
@@ -31,7 +31,7 @@ class FakeXProfile(BaseModel):
     user_id: str
     name: str
     followers: int
-    posts: list[FakePost] = []
+    posts: list[FakePost] = Field(default_factory=list)
 
 
 PROFILES = (

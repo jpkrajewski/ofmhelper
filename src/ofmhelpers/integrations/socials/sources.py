@@ -24,8 +24,8 @@ class Refusal(BaseModel):
 
 
 class Answers(BaseModel):
-    stats: dict[str, AccountStats] = {}
-    refusals: dict[str, Refusal] = {}
+    stats: dict[str, AccountStats] = Field(default_factory=dict)
+    refusals: dict[str, Refusal] = Field(default_factory=dict)
 
 
 type Landed = Callable[[str, AccountStats], None]

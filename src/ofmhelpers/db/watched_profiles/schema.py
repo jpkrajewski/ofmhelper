@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from pydantic import (
     AfterValidator,
     BaseModel,
+    Field,
     ValidationError,
     computed_field,
     field_validator,
@@ -117,7 +118,7 @@ class ProfileReels(BaseModel):
     scanned: int
     reels: list[Reel]
     window_days: float = 0
-    recent: list[ReelStat] = []
+    recent: list[ReelStat] = Field(default_factory=list)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

@@ -5,7 +5,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, TypeAdapter, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer
 
 
 class AiParams(BaseModel):
@@ -38,7 +38,7 @@ class AsAi(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     model: str
-    renames: dict[str, str] = {}
+    renames: dict[str, str] = Field(default_factory=dict)
     pick: ModelPick | None = None
 
     def translate(self, params: dict[str, Any]) -> AiParams:

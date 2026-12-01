@@ -1,6 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 
 class CookieSite(BaseModel):
@@ -23,7 +23,7 @@ class SiteCookies(BaseModel):
     key: str
     label: str
     icon_url: str = ""
-    names: list[str] = []
+    names: list[str] = Field(default_factory=list)
     logged_in: bool = False
     expires_at: float | None = None
 
@@ -31,7 +31,7 @@ class SiteCookies(BaseModel):
 class CookieJarSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    sites: list[SiteCookies] = []
+    sites: list[SiteCookies] = Field(default_factory=list)
     other: int = 0
 
     cookies: int

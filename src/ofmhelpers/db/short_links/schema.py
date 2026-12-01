@@ -233,9 +233,9 @@ class SelfAxisTick(BaseModel):
 
 class SelfChart(BaseModel):
     line: str = ""
-    points: list[SelfChartPoint] = []
-    x_ticks: list[SelfAxisTick] = []
-    y_ticks: list[SelfAxisTick] = []
+    points: list[SelfChartPoint] = Field(default_factory=list)
+    x_ticks: list[SelfAxisTick] = Field(default_factory=list)
+    y_ticks: list[SelfAxisTick] = Field(default_factory=list)
     y_max: int = 0
 
     @classmethod

@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 lazy import random
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.config.types import Place
 from ofmhelpers.media.repurpose.values import Value, even
@@ -115,16 +115,16 @@ class CreationTime(StrEnum):
 
 class Tags(BaseModel):
     model_config = ConfigDict(frozen=True)
-    format: dict[str, str] = {}
-    video: dict[str, str] = {}
-    audio: dict[str, str] = {}
+    format: dict[str, str] = Field(default_factory=dict)
+    video: dict[str, str] = Field(default_factory=dict)
+    audio: dict[str, str] = Field(default_factory=dict)
     creation_time: CreationTime = CreationTime.NOW
     recent_days: float = 7.0
 
 
 class Patches(BaseModel):
     model_config = ConfigDict(frozen=True)
-    rename_keys: dict[str, str] = {}
+    rename_keys: dict[str, str] = Field(default_factory=dict)
     blank_compressor_name: bool = False
 
 

@@ -3,7 +3,7 @@
 import logging
 from datetime import UTC, datetime, timedelta
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ofmhelpers.db.report_runs.schema import DayCount
 from ofmhelpers.features.links import keys as link_keys
@@ -17,8 +17,8 @@ _HOURS = 24
 
 
 class LastDay(BaseModel):
-    counts: dict[int, DayCount] = {}
-    unread: list[str] = []
+    counts: dict[int, DayCount] = Field(default_factory=dict)
+    unread: list[str] = Field(default_factory=list)
 
 
 def window_start(now: float) -> datetime:

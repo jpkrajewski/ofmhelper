@@ -43,7 +43,7 @@ class ShortLink(BaseModel):
     adult: bool | None = None
     error: str | None = None
     created_at: float
-    days: list[DayStat] = []
+    days: list[DayStat] = Field(default_factory=list)
 
     @property
     def provider_label(self) -> str:

@@ -63,7 +63,7 @@ class _Image(_Base):
 
 
 class _ImageVersions(_Base):
-    candidates: list[_Image] = []
+    candidates: list[_Image] = Field(default_factory=list)
 
     @property
     def first(self) -> str:
@@ -125,7 +125,7 @@ class _PageInfo(_Base):
 
 
 class _ClipsConnection(_Base):
-    edges: list[_ClipEdge] = []
+    edges: list[_ClipEdge] = Field(default_factory=list)
     page_info: _PageInfo = _PageInfo()
 
 
@@ -191,7 +191,7 @@ class _TimelineEdge(_Base):
 
 
 class _TimelineConnection(_Base):
-    edges: list[_TimelineEdge] = []
+    edges: list[_TimelineEdge] = Field(default_factory=list)
     page_info: _PageInfo = _PageInfo()
 
 
@@ -207,7 +207,7 @@ class _GraphQLError(_Base):
 
 
 class GraphQLErrors(_Base):
-    errors: list[_GraphQLError] = []
+    errors: list[_GraphQLError] = Field(default_factory=list)
 
     @property
     def rate_limited(self) -> bool:
@@ -232,13 +232,13 @@ class TimelinePage(_Base):
 
 
 class _InfoItem(_Base):
-    video_versions: list[_Image] = []
+    video_versions: list[_Image] = Field(default_factory=list)
     video_duration: float | None = None
     taken_at: int = 0
 
 
 class MediaInfo(_Base):
-    items: list[_InfoItem] = []
+    items: list[_InfoItem] = Field(default_factory=list)
 
 
 class ReelMedia(BaseModel):

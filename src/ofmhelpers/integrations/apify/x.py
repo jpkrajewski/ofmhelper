@@ -41,7 +41,7 @@ class _Media(_Item):
 
 
 class _Entities(_Item):
-    media: list[_Media] = []
+    media: list[_Media] = Field(default_factory=list)
 
 
 class ApifyTweet(_Item):

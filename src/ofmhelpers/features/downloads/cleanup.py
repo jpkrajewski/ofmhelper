@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.downloads import store
@@ -67,7 +67,7 @@ class RuleCount(BaseModel):
 
 class DryCount(BaseModel):
     looked_at: int = 0
-    rules: list[RuleCount] = []
+    rules: list[RuleCount] = Field(default_factory=list)
     missing: int = 0
     busy: int = 0
     gb: float = 0

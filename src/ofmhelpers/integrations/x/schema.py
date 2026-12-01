@@ -79,11 +79,11 @@ class _Entry(_Page):
 
 
 class _Instruction(_Page):
-    entries: list[_Entry] = []
+    entries: list[_Entry] = Field(default_factory=list)
 
 
 class _Timeline(_Page):
-    instructions: list[_Instruction] = []
+    instructions: list[_Instruction] = Field(default_factory=list)
 
 
 class _TimelineHolder(_Page):
@@ -145,5 +145,5 @@ class XProfile(BaseModel):
     is_protected: bool = False
     is_verified: bool = False
     avatar_url: str = ""
-    posts: list[XPost] = []
+    posts: list[XPost] = Field(default_factory=list)
     complete: bool

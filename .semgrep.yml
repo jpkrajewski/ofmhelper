@@ -197,3 +197,33 @@ rules:
         - https://docs.astral.sh/ruff/rules/boolean-type-hint-positional-argument/
         - https://docs.astral.sh/ruff/rules/boolean-default-value-positional-argument/
     pattern-regex: '(?i)#\s*(?:ruff:\s*)?noqa\s*:[^\n]*\bFBT00[123]\b'
+
+  - id: mutable-literal-default
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A model field defaults to a literal [] or {}: the repo rule is Field(default_factory=...), so every default is built the same visible way and a plain class copying the pattern does not share one list between instances.
+      Why: mutable shared defaults are Python's classic aliasing bug; Pydantic happens to copy them, a dataclass or plain class does not, and agents copy the pattern into both.
+      Typed-language standard: Rust Default / Kotlin listOf(): each instance gets its own value from a constructor.
+      Do instead: Field(default_factory=list) / Field(default_factory=dict), or a tuple for a fixed default.
+      Bad:  urls: list[str] = []
+      Good: urls: list[str] = Field(default_factory=list)
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: per-instance default constructor (Rust Default)
+      references:
+        - https://docs.pydantic.dev/latest/concepts/fields/#default-values
+    patterns:
+      - pattern-inside: |
+          class $C(...):
+              ...
+      - pattern-not-inside: |
+          def $M(...):
+              ...
+      - pattern-either:
+          - pattern: "$F: $T = []"
+          - pattern: "$F: $T = {}"

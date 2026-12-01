@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 import logfire
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ofmhelpers.config import settings
 from ofmhelpers.config.types import AccountFolder
@@ -32,7 +32,7 @@ class Taken(BaseModel):
 class Pictures(BaseModel):
     folder_url: str
     names: list[str]
-    taken: list[Taken] = []
+    taken: list[Taken] = Field(default_factory=list)
 
 
 class PicturesRun(BaseModel):

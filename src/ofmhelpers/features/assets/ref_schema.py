@@ -1,6 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ofmhelpers.features.kinds import FileKind
 
@@ -21,7 +21,7 @@ class RestorableRef(BaseModel):
 
 class MissingRefs(BaseModel):
     missing: list[str]
-    restorable: list[RestorableRef] = []
+    restorable: list[RestorableRef] = Field(default_factory=list)
 
 
 class StoredRef(BaseModel):

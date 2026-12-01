@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.media.ffmpeg import binary, run
 from ofmhelpers.media.hdr import sdr_filters
@@ -35,7 +35,7 @@ class _Format(BaseModel):
 class _Probe(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    streams: list[_Stream] = []
+    streams: list[_Stream] = Field(default_factory=list)
     format: _Format = _Format()
 
     @property

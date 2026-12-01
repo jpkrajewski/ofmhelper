@@ -3,7 +3,7 @@
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.media.repurpose.presets import Preset
 from ofmhelpers.media.repurpose.transformations.patterns import Pattern
@@ -41,7 +41,7 @@ class Knob(BaseModel):
     cap: float
     base: float = 0.0
     integer: bool = False
-    extra: dict[str, Any] = {}
+    extra: dict[str, Any] = Field(default_factory=dict)
 
     def value(self, strength: float) -> list[float]:
         s = strength

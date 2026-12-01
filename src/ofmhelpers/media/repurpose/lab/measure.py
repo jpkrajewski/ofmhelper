@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ofmhelpers.config import settings
 from ofmhelpers.media.ffmpeg import binary, run
@@ -43,7 +43,7 @@ class Measurement(BaseModel):
     sample: str
     seed: int
     part: Part
-    video: dict[str, int] = {}
+    video: dict[str, int] = Field(default_factory=dict)
     audio: int | None = None
     tmk_level2: float | None = None
     vmaf: float | None = None

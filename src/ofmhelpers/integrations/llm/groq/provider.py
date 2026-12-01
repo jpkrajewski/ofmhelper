@@ -1,6 +1,8 @@
 # Copyright (C) 2026 jpkrajewski
 
+from types import MappingProxyType
 from typing import Any, ClassVar
+lazy from collections.abc import Mapping
 
 lazy import httpx
 
@@ -15,7 +17,9 @@ class GroqLLM(ChatCompletionsLLM):
     label = "Groq"
     base_url = "https://api.groq.com/openai/v1"
     max_images = 3
-    extra_body: ClassVar[dict[str, Any]] = {"reasoning_effort": "none"}
+    extra_body: ClassVar[Mapping[str, Any]] = MappingProxyType(
+        {"reasoning_effort": "none"},
+    )
 
     @classmethod
     def default_key(cls) -> str | None:

@@ -3,7 +3,7 @@
 import json
 from typing import Any, Self
 
-from pydantic import BaseModel, computed_field
+from pydantic import BaseModel, Field, computed_field
 
 from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink, ReviewReason
 from ofmhelpers.db.drive_folders.schema import DriveUpload
@@ -89,7 +89,7 @@ class JobCard(BaseModel):
     created_at: float
     params: dict[str, Any]
     assets: list[AssetCard]
-    failed_sources: list[FailedSource] = []
+    failed_sources: list[FailedSource] = Field(default_factory=list)
     hidden: bool = False
     made_by: str | None = None
 
@@ -154,7 +154,7 @@ class TaskCard(JobCard):
 
 
 class CloneCard(TaskCard):
-    drive_uploads: list[DriveUpload] = []
+    drive_uploads: list[DriveUpload] = Field(default_factory=list)
     source: CloneSource | None = None
 
 

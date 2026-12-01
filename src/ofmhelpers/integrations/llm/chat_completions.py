@@ -6,7 +6,9 @@ import json
 import tempfile
 from http import HTTPStatus
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, ClassVar
+lazy from collections.abc import Mapping
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -137,7 +139,7 @@ class _Usage(BaseModel):
 
 class _Completion(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    choices: list[_Choice] = []
+    choices: list[_Choice] = Field(default_factory=list)
     usage: _Usage | None = None
 
 
@@ -145,7 +147,7 @@ class ChatCompletionsLLM(LLMProvider):
     base_url: ClassVar[str]
     media = frozenset({MediaKind.IMAGE})
     temperature: ClassVar[float | None] = 0.0
-    extra_body: ClassVar[dict[str, Any]] = {}
+    extra_body: ClassVar[Mapping[str, Any]] = MappingProxyType({})
 
     @classmethod
     def fake_transport(cls) -> httpx.BaseTransport:

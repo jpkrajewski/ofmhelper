@@ -77,7 +77,7 @@ class AccountMetrics(BaseModel):
 
 class AccountStats(BaseModel):
     profile: AccountProfile
-    posts: list[PostStat] = []
+    posts: list[PostStat] = Field(default_factory=list)
     hidden_posts: int = 0
     complete: bool = True
     since: float | None = None
@@ -203,12 +203,12 @@ class TrackedAccount(BaseModel):
     error: str | None = None
     profile: AccountProfile | None = None
     metrics: AccountMetrics | None = None
-    baselines: list[Baseline] = []
+    baselines: list[Baseline] = Field(default_factory=list)
     first: Baseline | None = None
     last_scan_at: float | None
-    post_views: list[PostViews] = []
+    post_views: list[PostViews] = Field(default_factory=list)
     covered_since: float | None = None
-    posts: list[PostStat] = []
+    posts: list[PostStat] = Field(default_factory=list)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -508,12 +508,12 @@ class XTick(BaseModel):
 
 class FollowerChart(BaseModel):
     daily: bool
-    points: list[ChartPoint] = []
-    lines: list[str] = []
-    gaps: list[str] = []
-    dots: list[ChartPoint] = []
-    y_ticks: list[YTick] = []
-    x_ticks: list[XTick] = []
+    points: list[ChartPoint] = Field(default_factory=list)
+    lines: list[str] = Field(default_factory=list)
+    gaps: list[str] = Field(default_factory=list)
+    dots: list[ChartPoint] = Field(default_factory=list)
+    y_ticks: list[YTick] = Field(default_factory=list)
+    x_ticks: list[XTick] = Field(default_factory=list)
 
     @property
     def ready(self) -> bool:

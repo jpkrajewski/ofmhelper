@@ -4,7 +4,7 @@ import logging
 from typing import Any
 
 from PIL import Image, ImageOps, UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict, create_model
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.ai_providers.catalog import get_spec
@@ -20,7 +20,7 @@ class PictureTarget(BaseModel):
     images: str
     aspect: str
     resolution: str
-    fixed: dict[str, Any] = {}
+    fixed: dict[str, Any] = Field(default_factory=dict)
 
     @property
     def spec(self) -> ModelSpec:

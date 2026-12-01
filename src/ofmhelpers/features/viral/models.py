@@ -3,7 +3,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ofmhelpers.db.jobs.schema import Job, JobStatus, ResultFile
 from ofmhelpers.features.jobs.models import AssetCard
@@ -52,7 +52,7 @@ class ViralSearch(BaseModel):
     created_at: float
     scanned: int | None = None
     cost_usd: float | None = None
-    reels: list[ViralReel] = []
+    reels: list[ViralReel] = Field(default_factory=list)
 
     @property
     def error_reason(self) -> str:

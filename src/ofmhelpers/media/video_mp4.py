@@ -5,7 +5,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.media.ffmpeg import binary, run
 from ofmhelpers.media.hdr import sdr_filters
@@ -32,7 +32,7 @@ class _Stream(BaseModel):
 class _Probe(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    streams: list[_Stream] = []
+    streams: list[_Stream] = Field(default_factory=list)
 
     def first(self, kind: str) -> _Stream | None:
         return next((s for s in self.streams if s.codec_type == kind), None)

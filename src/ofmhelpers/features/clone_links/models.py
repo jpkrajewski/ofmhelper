@@ -35,7 +35,7 @@ class CloneLinksForm(BaseModel):
 
 class CheckRefused(BaseModel):
     message: str
-    lines: list[BadLine] = []
+    lines: list[BadLine] = Field(default_factory=list)
 
 
 class CheckedLinks(BaseModel):

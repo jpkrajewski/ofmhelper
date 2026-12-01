@@ -5,7 +5,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, BinaryIO
 
-from pydantic import BaseModel, SkipValidation
+from pydantic import BaseModel, Field, SkipValidation
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.distribution import store
@@ -53,7 +53,7 @@ class Added(BaseModel):
 class Health(BaseModel):
     ok: bool
     headline: str
-    problems: list[str] = []
+    problems: list[str] = Field(default_factory=list)
     last_pin_at: float | None = None
 
 
@@ -65,7 +65,7 @@ class DistributionPage(BaseModel):
     working: int
     accounts: int
     models: int
-    added: list[Added] = []
+    added: list[Added] = Field(default_factory=list)
     error: str | None = None
 
 

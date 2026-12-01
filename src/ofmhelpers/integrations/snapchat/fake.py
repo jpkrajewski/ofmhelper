@@ -4,7 +4,7 @@ import time
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 lazy import requests
 
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
@@ -31,7 +31,7 @@ class FakeSnapProfile(BaseModel):
     username: str
     title: str
     subscribers: int
-    spotlights: list[FakeSpotlight] = []
+    spotlights: list[FakeSpotlight] = Field(default_factory=list)
     hidden: int = 1
     public: bool = True
 

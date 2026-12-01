@@ -3,7 +3,7 @@
 import logging
 import time
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ofmhelpers.cache import get_text, set_text
 from ofmhelpers.config import settings
@@ -28,7 +28,7 @@ class Start(BaseModel):
 
 class Inbox(BaseModel):
     asks: list[Ask]
-    starts: list[Start] = []
+    starts: list[Start] = Field(default_factory=list)
     next_offset: int | None = None
 
 
