@@ -2,7 +2,7 @@
 
 import logging
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Collection
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -79,26 +79,6 @@ def log_event(
         status="done",
         created_at=at,
     )
-
-
-type Runner = Callable[..., None]
-
-
-@lru_cache(maxsize=1)
-def _runners() -> list[Runner]:
-    return []
-
-
-def register_runner(runner: Runner) -> None:
-    _runners()[:] = [runner]
-
-
-def run_job(job_id: str, fn: Callable[..., Any], kwargs: dict[str, Any]) -> None:
-    runners = _runners()
-    if not runners:
-        msg = "no job runner registered: import ofmhelpers.features.jobs.runner"
-        raise RuntimeError(msg)
-    runners[0](job_id, fn, kwargs)
 
 
 def task_of(job_id: str) -> JobHeader | None:

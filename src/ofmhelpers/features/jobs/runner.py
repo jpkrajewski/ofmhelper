@@ -294,6 +294,3 @@ def _keep_key(job_id: str, actor: str | None) -> None:
         keep_used(int(actor), tasks.of_job(job_id))
     except Exception:
         logger.warning("could not keep the key of job %s", job_id, exc_info=True)
-
-
-store.register_runner(run_job)
