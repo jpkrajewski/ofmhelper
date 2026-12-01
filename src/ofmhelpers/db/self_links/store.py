@@ -11,7 +11,12 @@ from ofmhelpers.db.self_links.repository import SelfLinkRepository
 from ofmhelpers.db.short_links.catalog import LinkDays, LinkHours
 from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.repository import ShortLinkRepository
-from ofmhelpers.db.short_links.schema import SelfChart, SelfLinkStat, SelfStats
+from ofmhelpers.db.short_links.schema import (
+    LinkStatus,
+    SelfChart,
+    SelfLinkStat,
+    SelfStats,
+)
 lazy from ofmhelpers.db.short_links.catalog import RemoteLink
 lazy from ofmhelpers.db.short_links.models import SelfLinkDays
 lazy from ofmhelpers.db.short_links.schema import (
@@ -23,8 +28,8 @@ lazy from ofmhelpers.db.short_links.schema import (
     SelfTotals,
 )
 
-_LIVE = ("active", "inactive")
-_COUNTED = ("active", "inactive", "creating")
+_LIVE = (LinkStatus.ACTIVE, LinkStatus.INACTIVE)
+_COUNTED = (LinkStatus.ACTIVE, LinkStatus.INACTIVE, LinkStatus.CREATING)
 
 
 @lru_cache(maxsize=1)

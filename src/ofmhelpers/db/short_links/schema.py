@@ -3,11 +3,21 @@
 import re
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-LinkStatus = Literal["creating", "active", "inactive", "failed", "deleting"]
+
+class LinkStatus(StrEnum):
+    CREATING = "creating"
+    ACTIVE = "active"
+    INACTIVE = "inactive"
+    FAILED = "failed"
+    DELETING = "deleting"
+
+
+class LinkHitKind(StrEnum):
+    VIEW = "view"
+    CLICK = "click"
 
 
 def utc_today() -> date:
@@ -74,7 +84,7 @@ class LinksQueued(BaseModel):
 
 class SelfClick(BaseModel):
     link_id: int
-    kind: Literal["view", "click"]
+    kind: LinkHitKind
     ip: str | None = None
     country: str | None = None
     region: str | None = None

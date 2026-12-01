@@ -6,6 +6,7 @@ lazy from collections.abc import Callable
 
 from pydantic import BaseModel, Field, model_serializer
 
+from ofmhelpers.db.jobs.schema import TaskStatus
 from ofmhelpers.integrations.ai_providers.apiyi.client import (
     ApiyiClient,
     refused_moderated,
@@ -174,11 +175,11 @@ class Seedance(Family):
                 msg = f"{PROVIDER}: task {task_id} succeeded without a result"
                 raise ProviderUnavailableError(msg)
             logger.info("apiyi seedance %s succeeded: %s", task_id, task.usage)
-            return TaskState(state="done", urls=[url])
+            return TaskState(state=TaskStatus.DONE, urls=[url])
         if state in PENDING:
-            return TaskState(state="pending")
+            return TaskState(state=TaskStatus.PENDING)
         if state in FAILED:
             logger.info("apiyi seedance %s %s: %s", task_id, state, task.failure)
-            return TaskState(state="failed", error=task.failure)
+            return TaskState(state=TaskStatus.FAILED, error=task.failure)
         msg = f"{PROVIDER}: task {task_id} answered status {task.status!r}"
         raise ProviderUnavailableError(msg)

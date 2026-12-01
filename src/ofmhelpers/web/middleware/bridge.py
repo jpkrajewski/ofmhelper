@@ -3,7 +3,6 @@
 import logging
 import re
 import time
-from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ValidationError
@@ -15,7 +14,7 @@ lazy from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ofmhelpers.cache import get_redis
 from ofmhelpers.config import settings
-from ofmhelpers.db.short_links.schema import SelfClick
+from ofmhelpers.db.short_links.schema import LinkHitKind, SelfClick
 from ofmhelpers.features.links import bridge as self_links
 from ofmhelpers.web.templates_config import render
 
@@ -106,7 +105,7 @@ def _cut(value: str | None, limit: int) -> str | None:
 
 def _visitor(
     request: Request,
-    kind: Literal["view", "click"],
+    kind: LinkHitKind,
     link_id: int,
     referrer: str | None,
 ) -> SelfClick:
@@ -198,7 +197,10 @@ class BridgeMiddleware:
         if link is None or not _is_http(link.destination):
             return await self._not_found(request)
         if request.method == "GET" and not _BOT.search(ua) and _allow(request):
-            await run_in_threadpool(_record, _visitor(request, "view", link.id, None))
+            await run_in_threadpool(
+                _record,
+                _visitor(request, LinkHitKind.VIEW, link.id, None),
+            )
         response = await run_in_threadpool(
             render,
             request,
@@ -224,6 +226,6 @@ class BridgeMiddleware:
             if link is not None:
                 await run_in_threadpool(
                     _record,
-                    _visitor(request, "click", link.id, body.referrer),
+                    _visitor(request, LinkHitKind.CLICK, link.id, body.referrer),
                 )
         return Response(status_code=204, headers=_HEADERS)

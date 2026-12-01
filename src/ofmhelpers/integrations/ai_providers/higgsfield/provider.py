@@ -18,6 +18,7 @@ from higgsfield_client.http.transport import HttpTransport
 from higgsfield_client.types_ import NSFW, Cancelled, Failed
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.jobs.schema import TaskStatus
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import (
@@ -32,6 +33,7 @@ from ofmhelpers.integrations.ai_providers.higgsfield.models import (
     HiggsfieldRefusal,
     HiggsfieldRefusalDetail,
     HiggsfieldRequest,
+    HiggsfieldStatus,
     HiggsfieldSubmitted,
 )
 from ofmhelpers.integrations.ai_providers.uploads import (
@@ -257,12 +259,12 @@ class HiggsfieldProvider(Provider):
         controller = self.client.get_request_controller(task_id)
         with _mapped_errors("status"):
             if not isinstance(controller.status(), _ENDED):
-                return TaskState(state="pending")
+                return TaskState(state=TaskStatus.PENDING)
             request = HiggsfieldRequest.model_validate(controller.get())
-        if request.status == "completed":
-            return TaskState(state="done", urls=request.urls)
+        if request.status == HiggsfieldStatus.COMPLETED:
+            return TaskState(state=TaskStatus.DONE, urls=request.urls)
         return TaskState(
-            state="failed",
+            state=TaskStatus.FAILED,
             error=request.failure,
             no_credits=request.out_of_credits,
         )

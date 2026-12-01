@@ -3,7 +3,7 @@
 from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from jsonschema import Draft202012Validator
 from pydantic import (
@@ -16,13 +16,14 @@ from pydantic import (
 )
 
 from ofmhelpers.integrations.ai_providers.errors import InvalidInputError
+from ofmhelpers.integrations.ai_providers.schema import (
+    MediaKind,
+    OutputKind,
+    ScalarType,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-
-MediaKind = Literal["image", "video", "audio"]
-OutputKind = Literal["image", "video"]
-ScalarType = Literal["string", "integer", "number", "boolean"]
 
 Payload = dict[str, JsonValue]
 
@@ -36,16 +37,16 @@ class Fields(BaseModel):
 
 
 _MEDIA_WORDS: tuple[tuple[str, MediaKind], ...] = (
-    ("video", "video"),
-    ("audio", "audio"),
-    ("image", "image"),
-    ("frame", "image"),
+    ("video", MediaKind.VIDEO),
+    ("audio", MediaKind.AUDIO),
+    ("image", MediaKind.IMAGE),
+    ("frame", MediaKind.IMAGE),
 )
-_SCALAR_TYPES: dict[str, type] = {
-    "string": str,
-    "integer": int,
-    "number": float,
-    "boolean": bool,
+_SCALAR_TYPES: dict[ScalarType, type] = {
+    ScalarType.STRING: str,
+    ScalarType.INTEGER: int,
+    ScalarType.NUMBER: float,
+    ScalarType.BOOLEAN: bool,
 }
 
 
@@ -189,7 +190,7 @@ class ModelSpec(BaseModel):
                 FormField(
                     name=name,
                     label=_label(name, field),
-                    type=kind,  # type: ignore[arg-type]
+                    type=ScalarType(kind),
                     required=name in self.required,
                     enum=field.enum,
                     default=field.default,

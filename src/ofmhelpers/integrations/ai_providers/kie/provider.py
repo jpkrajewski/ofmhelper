@@ -4,6 +4,7 @@ lazy from collections.abc import Mapping
 lazy from pathlib import Path
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.jobs.schema import TaskStatus
 from ofmhelpers.integrations.ai_providers import self_heal
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.constants import ProviderType
@@ -52,7 +53,7 @@ class KieProvider(Provider):
         record = self.client.get_task(task_id)
         if record.state == SUCCESS:
             return TaskState(
-                state="done",
+                state=TaskStatus.DONE,
                 urls=self._result_urls(record),
                 cost_usd=(
                     record.credits * settings.web.kie_usd_per_credit
@@ -61,8 +62,8 @@ class KieProvider(Provider):
                 ),
             )
         if record.state == FAIL:
-            return TaskState(state="failed", error=record.fail_msg)
-        return TaskState(state="pending")
+            return TaskState(state=TaskStatus.FAILED, error=record.fail_msg)
+        return TaskState(state=TaskStatus.PENDING)
 
     @staticmethod
     def _result_urls(record: KieRecord) -> list[str]:

@@ -75,3 +75,14 @@ rules:
       base.py with ProviderBase(ABC) that other providers implement; for the registry use registry.py with
       the factory pattern and explicitly mapped providers.
     pattern-regex: '^\s*@register_\w+'
+
+  - id: closed-set-is-strenum
+    languages: [generic]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: >-
+      A closed set of values is a StrEnum (owner 2026-12-01: 'why this isnt enum???'). Define one
+      StrEnum in the lowest module that owns the set and use its members at every call site; a
+      single-value Literal tag of a discriminated union stays.
+    pattern-regex: '\bLiteral\[\s*(?:"[^"\n]*"|''[^''\n]*'')\s*,\s*(?:"|'')'

@@ -13,7 +13,7 @@ from ofmhelpers.media.repurpose.transformations.audio import (
     room_tone_input,
 )
 from ofmhelpers.media.repurpose.values import draw, draw_int, pick
-lazy from ofmhelpers.media.repurpose.devices import Device
+lazy from ofmhelpers.media.repurpose.devices import CreationTime, Device
 lazy from ofmhelpers.media.repurpose.probe import Source
 lazy from ofmhelpers.media.repurpose.transformations.video import (
     Timeline,
@@ -54,7 +54,7 @@ def draw_encode(
         now = recorded_at.astimezone(dt.UTC)
     else:
         now = dt.datetime.now(dt.UTC)
-        if tags.creation_time == "recent":
+        if tags.creation_time == CreationTime.RECENT:
             now -= dt.timedelta(days=rng.random() * tags.recent_days)
     bitrate = draw_int(v.bitrate_kbps, rng)
     return EncodeDraws(

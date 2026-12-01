@@ -1,8 +1,8 @@
 # Copyright (C) 2026 jpkrajewski
 
+from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
 lazy import random
 
 from pydantic import BaseModel, ConfigDict
@@ -108,12 +108,17 @@ class Container(BaseModel):
     bitexact: bool = False
 
 
+class CreationTime(StrEnum):
+    NOW = "now"
+    RECENT = "recent"
+
+
 class Tags(BaseModel):
     model_config = ConfigDict(frozen=True)
     format: dict[str, str] = {}
     video: dict[str, str] = {}
     audio: dict[str, str] = {}
-    creation_time: Literal["now", "recent"] = "now"
+    creation_time: CreationTime = CreationTime.NOW
     recent_days: float = 7.0
 
 

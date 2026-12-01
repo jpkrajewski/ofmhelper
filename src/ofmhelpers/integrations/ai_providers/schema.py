@@ -1,8 +1,32 @@
 # Copyright (C) 2026 jpkrajewski
 
-from typing import Literal
+from enum import StrEnum
 
 from pydantic import BaseModel
+
+
+class MediaKind(StrEnum):
+    IMAGE = "image"
+    VIDEO = "video"
+    AUDIO = "audio"
+
+
+class OutputKind(StrEnum):
+    IMAGE = "image"
+    VIDEO = "video"
+
+
+class ScalarType(StrEnum):
+    STRING = "string"
+    INTEGER = "integer"
+    NUMBER = "number"
+    BOOLEAN = "boolean"
+
+
+class PromptUse(StrEnum):
+    REQUIRED = "required"
+    OPTIONAL = "optional"
+    NONE = "none"
 
 
 class ProviderChoice(BaseModel):
@@ -22,6 +46,6 @@ class ModelChoice(BaseModel):
     provider: str
     label: str
     family: str
-    kind: Literal["image", "video"]
-    prompt: Literal["required", "optional", "none"]
+    kind: OutputKind
+    prompt: PromptUse
     default_prompt: str | None = None

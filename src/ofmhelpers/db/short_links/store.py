@@ -16,7 +16,7 @@ from ofmhelpers.db.short_links.catalog.schema import SlugScope
 from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.models import AccountLinks, ProviderState, ShortLink
 from ofmhelpers.db.short_links.repository import ShortLinkRepository
-from ofmhelpers.db.short_links.schema import PlannedLink, utc_today
+from ofmhelpers.db.short_links.schema import LinkStatus, PlannedLink, utc_today
 from ofmhelpers.db.tracked_accounts.models import names_of
 lazy from ofmhelpers.db.short_links.catalog import LinkDays
 lazy from ofmhelpers.db.short_links.catalog.schema import RemoteListing
@@ -55,7 +55,10 @@ def get_links(ids: list[int], owner: int | None = None) -> list[ShortLink]:
 def links_by_account(owner: int | None = None) -> list[AccountLinks]:
     found: dict[int, AccountLinks] = {}
     for link in list_links(owner):
-        if link.account_id is not None and link.status in ("active", "inactive"):
+        if link.account_id is not None and link.status in (
+            LinkStatus.ACTIVE,
+            LinkStatus.INACTIVE,
+        ):
             found.setdefault(
                 link.account_id,
                 AccountLinks(account_id=link.account_id, links=[]),
@@ -63,7 +66,7 @@ def links_by_account(owner: int | None = None) -> list[AccountLinks]:
     return list(found.values())
 
 
-_COUNTED = ("active", "inactive", "creating")
+_COUNTED = (LinkStatus.ACTIVE, LinkStatus.INACTIVE, LinkStatus.CREATING)
 
 
 def _local_usage(usage: Usage | None, links: list[ShortLink]) -> Usage | None:
@@ -73,7 +76,9 @@ def _local_usage(usage: Usage | None, links: list[ShortLink]) -> Usage | None:
         used=sum(1 for x in links if x.status in _COUNTED),
         limit=usage.limit,
         active=(
-            sum(1 for x in links if x.status in ("active", "creating"))
+            sum(
+                1 for x in links if x.status in (LinkStatus.ACTIVE, LinkStatus.CREATING)
+            )
             if usage.active is not None
             else None
         ),
@@ -161,10 +166,14 @@ def created(link_id: int, remote: RemoteLink) -> None:
 
 
 def failed(link_ids: list[int], error: str) -> None:
-    _repository().set_status(link_ids, "failed", error)
+    _repository().set_status(link_ids, LinkStatus.FAILED, error)
 
 
-def set_status(link_ids: list[int], status: str, error: str | None = None) -> None:
+def set_status(
+    link_ids: list[int],
+    status: LinkStatus,
+    error: str | None = None,
+) -> None:
     _repository().set_status(link_ids, status, error)
 
 

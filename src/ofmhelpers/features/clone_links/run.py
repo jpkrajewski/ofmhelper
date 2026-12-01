@@ -5,7 +5,6 @@ import math
 import subprocess
 import time
 from pathlib import Path
-from typing import Literal
 from urllib.parse import urlparse
 lazy from collections.abc import Callable
 
@@ -21,7 +20,10 @@ from ofmhelpers.features.clone.export import (
     export_choice,
     export_results,
 )
-from ofmhelpers.features.clone_links.constants import clone_links_constants
+from ofmhelpers.features.clone_links.constants import (
+    HaltKind,
+    clone_links_constants,
+)
 from ofmhelpers.features.clone_links.review import start_reviews
 from ofmhelpers.features.clone_links.stop import stopped
 from ofmhelpers.features.clone_pricing.pricing import clip_duration
@@ -68,7 +70,7 @@ class _Source(BaseModel):
 
 
 class _Halt(BaseModel):
-    kind: Literal["auth", "no_credits"]
+    kind: HaltKind
     message: str
 
 
@@ -108,7 +110,9 @@ def _halt(batch: str | None, exc: ProviderAuthError | ProviderNoCreditsError) ->
     if batch is None:
         return
     halt = _Halt(
-        kind="auth" if isinstance(exc, ProviderAuthError) else "no_credits",
+        kind=(
+            HaltKind.AUTH if isinstance(exc, ProviderAuthError) else HaltKind.NO_CREDITS
+        ),
         message=str(exc),
     )
     set_text(_halt_key(batch), halt.model_dump_json(), settings.clone_links.halt_ttl_s)
@@ -127,7 +131,7 @@ def _refuse_if_halted(job_id: str, batch: str | None, provider: str) -> None:
         logger.warning("clone-links: halt of batch %s unreadable", batch, exc_info=True)
         return
     logger.info("clone-links %s: batch %s halted (%s)", job_id, batch, halt.kind)
-    if halt.kind == "auth":
+    if halt.kind == HaltKind.AUTH:
         raise ProviderAuthError(ProviderFactory().provider_class(provider).label)
     raise ProviderNoCreditsError(
         halt.message,

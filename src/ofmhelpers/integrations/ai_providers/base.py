@@ -6,14 +6,15 @@ from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar
 
 import requests
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from redis.exceptions import LockError, RedisError
 
 from ofmhelpers.cache.redis import get_redis
 from ofmhelpers.config import settings
+from ofmhelpers.db.jobs.schema import TaskStatus
 from ofmhelpers.integrations import outbound
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
 from ofmhelpers.integrations.ai_providers.schema import KeySlot
@@ -26,8 +27,8 @@ logger = logging.getLogger(__name__)
 
 
 class TaskState(BaseModel):
-    state: Literal["pending", "done", "failed"]
-    urls: list[str] = []
+    state: TaskStatus
+    urls: list[str] = Field(default_factory=list)
     error: str | None = None
     no_credits: bool = False
     unfetched: bool = False

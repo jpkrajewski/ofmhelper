@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.jobs.schema import TaskStatus
 from ofmhelpers.integrations.ai_providers.apiyi.client import (
     LOCAL,
     ApiyiClient,
@@ -81,11 +82,11 @@ class SyncImages(Family):
         record = _results_dir() / f"{task_id}.json"
         if not record.is_file():
             return TaskState(
-                state="failed",
+                state=TaskStatus.FAILED,
                 error=f"{PROVIDER}: result {task_id} is gone",
             )
         results = Recorded.model_validate_json(record.read_text()).results
-        return TaskState(state="done", urls=results)
+        return TaskState(state=TaskStatus.DONE, urls=results)
 
     def download(self, client: ApiyiClient, url: str, dest: Path) -> Path | None:  # noqa: ARG002
         path = local_path(url)

@@ -20,7 +20,12 @@ from ofmhelpers.db.jobs.store import list_jobs_page
 from ofmhelpers.db.video_jobs import store as video_jobs
 from ofmhelpers.features.clone_long.constants import CloneLongTask, clone_long_constants
 from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
-from ofmhelpers.features.notifications.schema import Notification, Notifications, Reader
+from ofmhelpers.features.notifications.schema import (
+    Notification,
+    NotificationKind,
+    Notifications,
+    Reader,
+)
 lazy from ofmhelpers.db.chats.schema import OpenWait
 lazy from ofmhelpers.db.drive_folders.models import DriveTarget
 lazy from ofmhelpers.db.jobs.schema import Job
@@ -68,7 +73,7 @@ def _reconnects(now: float) -> list[Notification]:
                     Notification(
                         id=item_id,
                         event_ids=[item_id],
-                        kind="warn",
+                        kind=NotificationKind.WARN,
                         title=f"@{account.username}",
                         text=f"Connect {platform.label} again",
                         url=f"/chatting/{platform.value}",
@@ -87,7 +92,7 @@ def _waits(now: float) -> list[Notification]:
         Notification(
             id=f"waits:{platform.value}:{username}",
             event_ids=[wait.id for wait in waits],
-            kind="warn",
+            kind=NotificationKind.WARN,
             title=f"@{username}",
             text=f"Chats unanswered ({len(waits)})",
             url=platform.model_page(username),
@@ -149,7 +154,7 @@ def _job(job: Job, accounts: list[DriveTarget]) -> Notification | None:
     return Notification(
         id=item_id,
         event_ids=[item_id],
-        kind="info" if done else "warn",
+        kind=NotificationKind.INFO if done else NotificationKind.WARN,
         title=f"@{handle}" if handle else page.title(),
         text=text,
         url=f"/{page}/{login_id}",
@@ -201,7 +206,11 @@ def _long_clone(job: Job, workflow: StoredVideoJob) -> Notification | None:
     return Notification(
         id=item_id,
         event_ids=[item_id],
-        kind="warn" if job.status is JobStatus.failed else "info",
+        kind=(
+            NotificationKind.WARN
+            if job.status is JobStatus.failed
+            else NotificationKind.INFO
+        ),
         title=clone_long_constants().label,
         text=text,
         url=clone_long_constants().prefix,

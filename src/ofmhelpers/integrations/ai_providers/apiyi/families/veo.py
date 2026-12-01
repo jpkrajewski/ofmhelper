@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, JsonValue
 
 from ofmhelpers.config import settings
 from ofmhelpers.config.types import ImageLimits
+from ofmhelpers.db.jobs.schema import TaskStatus
 from ofmhelpers.integrations.ai_providers.apiyi.client import (
     ApiyiClient,
     refused_read,
@@ -150,12 +151,12 @@ class Veo(Family):
         state = task.status.lower()
         if state == COMPLETED:
             url = task.video_url or f"{_base()}{VIDEOS}/{task_id}{CONTENT}"
-            return TaskState(state="done", urls=[url])
+            return TaskState(state=TaskStatus.DONE, urls=[url])
         if state in PENDING:
-            return TaskState(state="pending")
+            return TaskState(state=TaskStatus.PENDING)
         if state in FAILED:
             logger.info("apiyi veo %s %s: %s", task_id, state, task.failure)
-            return TaskState(state="failed", error=task.failure)
+            return TaskState(state=TaskStatus.FAILED, error=task.failure)
         msg = f"{PROVIDER}: task {task_id} answered status {task.status!r}"
         raise ProviderUnavailableError(msg)
 

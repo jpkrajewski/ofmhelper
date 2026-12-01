@@ -28,6 +28,12 @@ class Aspect(StrEnum):
         return "Original" if self is Aspect.ORIGINAL else self.value
 
 
+class PreparedKind(StrEnum):
+    PROXY = "proxy"
+    STRIP = "strip"
+    FRAMES = "frames"
+
+
 class Size(StrEnum):
     P720 = "720"
     P1080 = "1080"

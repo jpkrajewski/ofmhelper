@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.jobs.schema import TaskStatus
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import (
@@ -18,6 +19,7 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderUnavailableError,
 )
 from ofmhelpers.integrations.ai_providers.fake.constants import ChaosFailure
+from ofmhelpers.integrations.ai_providers.schema import OutputKind
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 
 _SCHEME = "fake://"
@@ -109,7 +111,7 @@ class FakeProvider(Provider):
         frame = _frame(str(payload.get("prompt", "")))
         out = _workdir() / f"{task_id}.png"
         frame.save(out)
-        if spec.kind == "video":
+        if spec.kind == OutputKind.VIDEO:
             video = out.with_suffix(".mp4")
             reference = _reference_video(payload)
             try:
@@ -130,8 +132,8 @@ class FakeProvider(Provider):
         for suffix in (".mp4", ".png"):
             made = _workdir() / f"{task_id}{suffix}"
             if made.is_file():
-                return TaskState(state="done", urls=[f"{_SCHEME}{made.name}"])
-        return TaskState(state="failed", error="Fake AI: result went missing")
+                return TaskState(state=TaskStatus.DONE, urls=[f"{_SCHEME}{made.name}"])
+        return TaskState(state=TaskStatus.FAILED, error="Fake AI: result went missing")
 
     def download(self, url: str, dest: Path) -> Path:
         (_workdir() / url.removeprefix(_SCHEME)).move(dest)
@@ -179,7 +181,7 @@ class FakeChaosProvider(FakeProvider):
     def status(self, task_id: str) -> TaskState:
         if (_workdir() / f"{task_id}.{ChaosFailure.MODERATION.value}").is_file():
             return TaskState(
-                state="failed",
+                state=TaskStatus.FAILED,
                 error="Fake AI: blocked by content moderation (DataInspectionFailed)",
             )
         return super().status(task_id)

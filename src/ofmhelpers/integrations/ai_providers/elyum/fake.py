@@ -11,6 +11,7 @@ lazy from collections.abc import Mapping
 
 import requests
 
+from ofmhelpers.integrations.ai_providers.schema import OutputKind
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
@@ -173,7 +174,7 @@ class FakeElyum:
 
 def _is_video(model: str) -> bool:
     spec = catalog().get(f"elyum:{model}")
-    return spec is not None and spec.kind == "video"
+    return spec is not None and spec.kind == OutputKind.VIDEO
 
 
 @lru_cache(maxsize=1)

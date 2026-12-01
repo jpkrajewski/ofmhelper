@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 import logfire
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.jobs.schema import TaskStatus
 from ofmhelpers.integrations.ai_providers import self_heal, tasks
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderError,
@@ -16,18 +17,15 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderNoCreditsError,
     ProviderTimeoutError,
 )
+from ofmhelpers.integrations.ai_providers.schema import OutputKind
 lazy from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
-lazy from ofmhelpers.integrations.ai_providers.spec import (
-    ModelSpec,
-    OutputKind,
-    Payload,
-)
+lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 
 logger = logging.getLogger(__name__)
 
 OnResultUrls = Callable[[list[str]], None]
 
-_DEFAULT_EXT: dict[OutputKind, str] = {"image": "png", "video": "mp4"}
+_DEFAULT_EXT: dict[OutputKind, str] = {OutputKind.IMAGE: "png", OutputKind.VIDEO: "mp4"}
 
 
 def _task_id(
@@ -58,7 +56,7 @@ def _task_id(
 
 def wait(provider: Provider, task_id: str, kind: OutputKind) -> TaskState:
     s = settings.aigen
-    timeout_s = s.video_poll_timeout_s if kind == "video" else s.poll_timeout_s
+    timeout_s = s.video_poll_timeout_s if kind == OutputKind.VIDEO else s.poll_timeout_s
     deadline = time.monotonic() + timeout_s
     floor = provider.min_poll_interval_s()
     interval = max(s.poll_interval_s, floor)
@@ -70,9 +68,9 @@ def wait(provider: Provider, task_id: str, kind: OutputKind) -> TaskState:
                 raise
             logger.warning("status of %s failed, retrying", task_id, exc_info=True)
         else:
-            if state.state == "failed" or state.urls:
+            if state.state == TaskStatus.FAILED or state.urls:
                 return state
-            if state.state == "done":
+            if state.state == TaskStatus.DONE:
                 logger.warning("task %s finished without a result yet", task_id)
         time.sleep(interval)
         interval = max(min(interval * 1.5, s.poll_max_interval_s), floor)
@@ -144,7 +142,7 @@ def generate(  # noqa: PLR0913, PLR0917
         if state.cost_usd is not None:
             span.set_attribute("cost_usd", state.cost_usd)
         tasks.settle(job_id, part, state.state, state.cost_usd)
-        if state.state == "failed":
+        if state.state == TaskStatus.FAILED:
             tasks.forget(job_id)
             msg = (
                 f"{provider.label} failed this generation: {state.error or 'no result'}"

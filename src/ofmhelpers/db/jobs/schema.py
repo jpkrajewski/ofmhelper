@@ -25,6 +25,12 @@ class JobStatus(StrEnum):
     failed = "failed"
 
 
+class TaskStatus(StrEnum):
+    PENDING = "pending"
+    DONE = "done"
+    FAILED = "failed"
+
+
 class JobHeader(BaseModel):
     task: str
     actor: str | None
@@ -46,7 +52,7 @@ class GenerationRecord(BaseModel):
     provider: str
     model: str
     task_id: str
-    state: str | None = None
+    state: TaskStatus | None = None
     cost_usd: float | None = None
     seconds: float | None = None
     key_tail: str | None = None

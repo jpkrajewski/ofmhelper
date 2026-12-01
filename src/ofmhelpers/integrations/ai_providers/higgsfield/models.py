@@ -1,19 +1,20 @@
 # Copyright (C) 2026 jpkrajewski
 
-from typing import Any, Literal
+from enum import StrEnum
+from typing import Any
 
 from pydantic import Field
 
 from ofmhelpers.integrations.ai_providers.http import Lenient
 
-HiggsfieldStatus = Literal[
-    "queued",
-    "in_progress",
-    "completed",
-    "failed",
-    "nsfw",
-    "canceled",
-]
+
+class HiggsfieldStatus(StrEnum):
+    QUEUED = "queued"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    NSFW = "nsfw"
+    CANCELED = "canceled"
 
 
 class HiggsfieldSubmitted(Lenient):
@@ -47,14 +48,15 @@ class HiggsfieldRequest(Lenient):
 
     @property
     def failure(self) -> str:
-        if self.status == "nsfw":
+        if self.status == HiggsfieldStatus.NSFW:
             return "rejected by content moderation"
-        if self.status == "canceled":
+        if self.status == HiggsfieldStatus.CANCELED:
             return "canceled"
         return self.error or "generation failed"
 
     @property
     def out_of_credits(self) -> bool:
         return (
-            self.status == "failed" and "credit balance" in (self.error or "").lower()
+            self.status == HiggsfieldStatus.FAILED
+            and "credit balance" in (self.error or "").lower()
         )

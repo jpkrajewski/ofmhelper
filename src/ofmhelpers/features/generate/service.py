@@ -23,6 +23,7 @@ from ofmhelpers.integrations.ai_providers.base import uploader
 from ofmhelpers.integrations.ai_providers.catalog import catalog, get_spec
 from ofmhelpers.integrations.ai_providers.errors import InvalidInputError
 from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
+from ofmhelpers.integrations.ai_providers.schema import OutputKind
 lazy from ofmhelpers.features.assets.models import MediaUpload
 lazy from ofmhelpers.integrations.ai_providers.spec import Fields, ModelSpec
 
@@ -128,7 +129,7 @@ def prepare_run(form: AiInput, assets_root: Path, user_id: int) -> PreparedRun:
     return PreparedRun(
         params={"provider": spec.provider, "model": spec.key, **values},
         api_key=api_key,
-        count=max(1, min(head.batch, largest)) if spec.kind == "image" else 1,
+        count=max(1, min(head.batch, largest)) if spec.kind == OutputKind.IMAGE else 1,
     )
 
 

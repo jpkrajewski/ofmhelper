@@ -11,7 +11,13 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import GenerationRecord, Job, JobMeta, RecordedJob
+from ofmhelpers.db.jobs.schema import (
+    GenerationRecord,
+    Job,
+    JobMeta,
+    RecordedJob,
+    TaskStatus,
+)
 from ofmhelpers.db.jobs.store import add_recorded, delete_recorded, list_jobs_page
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, User
@@ -107,7 +113,7 @@ def _generation(provider: str, model: str, usd: float | None) -> GenerationRecor
         provider=provider,
         model=model,
         task_id=f"seed-{uuid.uuid4()}",
-        state="done",
+        state=TaskStatus.DONE,
         cost_usd=usd,
         seconds=180.0,
         key_tail="SEED",

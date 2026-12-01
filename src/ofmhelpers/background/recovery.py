@@ -10,7 +10,7 @@ from ofmhelpers.background.registry import RESTARTS as LOCAL_RESTARTS
 from ofmhelpers.cache import QueueName, enqueue_to
 from ofmhelpers.cache.queue import active_job_ids
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import Job, JobStatus
+from ofmhelpers.db.jobs.schema import Job, JobStatus, TaskStatus
 from ofmhelpers.db.jobs.store import fail_job, get_job, reopen_job, running_jobs
 from ofmhelpers.features.assets.store import assets_root_for_actor
 from ofmhelpers.features.clone_links.review import resume_reviews
@@ -66,7 +66,7 @@ def settle_job(parts: list[tasks.ProviderTask], active: set[str] | None) -> str:
     for task in parts:
         provider = ProviderFactory().create(task.provider, task.api_key)
         state = provider.status(task.task_id)
-        if state.state == "failed":
+        if state.state == TaskStatus.FAILED:
             tasks.forget(job_id)
             error = f"{provider.label} failed this generation: {state.error}"
             fail_job(job.id, error)
@@ -74,7 +74,7 @@ def settle_job(parts: list[tasks.ProviderTask], active: set[str] | None) -> str:
             if state.no_credits:
                 notices.out_of_money(job.id, provider.label, error)
             return "failed"
-        pending = pending or state.state == "pending"
+        pending = pending or state.state == TaskStatus.PENDING
     if pending:
         return "pending"
     if tasks.waiting(job_id):

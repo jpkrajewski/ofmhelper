@@ -3,8 +3,8 @@
 import hashlib
 import logging
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
-from typing import Literal
 
 from pydantic import BaseModel
 
@@ -21,8 +21,12 @@ from ofmhelpers.integrations.downloaders.generic import DownloadConfig
 logger = logging.getLogger(__name__)
 
 _BATCH = 50
-type Rule = Literal["unused", "cloned", "max"]
-_RULES: tuple[Rule, ...] = ("unused", "cloned", "max")
+
+
+class Rule(StrEnum):
+    UNUSED = "unused"
+    CLONED = "cloned"
+    MAX = "max"
 
 
 class _Judged(BaseModel):
@@ -55,7 +59,7 @@ class Swept(BaseModel):
 
 
 class RuleCount(BaseModel):
-    rule: str
+    rule: Rule
     rows: int = 0
     on_disk: int = 0
     bytes: int = 0
@@ -113,10 +117,10 @@ def _rule(seen: _Judged, now: datetime) -> Rule | None:
     if idle <= timedelta(seconds=cfg.keep_unused_s):
         return None
     if now - seen.file.created_at > timedelta(seconds=cfg.keep_max_s):
-        return "max"
+        return Rule.MAX
     if seen.use is None or seen.use.used_at is None:
-        return "unused"
-    return "cloned" if idle > timedelta(seconds=cfg.keep_cloned_s) else None
+        return Rule.UNUSED
+    return Rule.CLONED if idle > timedelta(seconds=cfg.keep_cloned_s) else None
 
 
 def _judge(looked: list[_Judged], now: datetime, *, write: bool) -> list[_Judged]:
@@ -249,11 +253,11 @@ def _sweep_one(seen: _Judged, now: datetime, done: Swept) -> None:
     done.removed += 1
     done.freed += freed
     match seen.rule:
-        case "unused":
+        case Rule.UNUSED:
             done.unused += 1
-        case "cloned":
+        case Rule.CLONED:
             done.cloned += 1
-        case "max":
+        case Rule.MAX:
             done.max += 1
 
 
@@ -329,7 +333,7 @@ def _bytes(seen: _Judged, now: datetime) -> int:
 
 def dry_count(now: datetime | None = None) -> DryCount:
     now = now or datetime.now(UTC)
-    rules = {name: RuleCount(rule=name) for name in _RULES}
+    rules = {name: RuleCount(rule=name) for name in Rule}
     count = DryCount()
     unread = Swept()
     after_id = 0

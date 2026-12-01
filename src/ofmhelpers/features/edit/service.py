@@ -9,7 +9,7 @@ import tempfile
 import threading
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import quote
 lazy from collections.abc import Callable
 
@@ -19,6 +19,7 @@ from redis.exceptions import RedisError
 from ofmhelpers.cache.queue import JobQueue
 from ofmhelpers.config import settings
 from ofmhelpers.config.settings import QueueName
+from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import drop_job, get_job, list_jobs_page
 from ofmhelpers.features.assets.manifests import keep_files
 from ofmhelpers.features.assets.names import download_name
@@ -28,7 +29,7 @@ from ofmhelpers.features.assets.store import (
     save_asset,
 )
 from ofmhelpers.features.edit.clips import Clip, checked
-from ofmhelpers.features.edit.options import Framing
+from ofmhelpers.features.edit.options import Framing, PreparedKind
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.previews.render import previews_dir
@@ -74,7 +75,7 @@ class EditVideo(BaseModel):
 
 
 class Prepared(BaseModel):
-    status: Literal["running", "done", "failed"]
+    status: JobStatus
     ahead: int | None = None
     proxy_url: str | None = None
     strip_url: str | None = None
@@ -97,7 +98,7 @@ class FrameGrab(BaseModel):
 
 
 class CutState(BaseModel):
-    status: Literal["running", "done", "failed"]
+    status: JobStatus
     ahead: int | None = None
     video: EditVideo | None = None
     error: str | None = None
@@ -189,9 +190,6 @@ def upload(
     return opened
 
 
-PreparedKind = Literal["proxy", "strip", "frames"]
-
-
 def _key(path: Path) -> str:
     head, sep, _ = path.name.partition("__")
     if sep and _SHA256.fullmatch(head):
@@ -211,11 +209,11 @@ class _PreparedPaths(BaseModel):
 
     def of(self, kind: PreparedKind) -> Path:
         match kind:
-            case "proxy":
+            case PreparedKind.PROXY:
                 return self.proxy
-            case "strip":
+            case PreparedKind.STRIP:
                 return self.strip
-            case "frames":
+            case PreparedKind.FRAMES:
                 return self.frames
 
 
@@ -246,7 +244,7 @@ def _ready(path: Path) -> Prepared | None:
         _touch(f)
     video = quote(str(path))
     return Prepared(
-        status="done",
+        status=JobStatus.done,
         proxy_url=f"{PREFIX}/proxy?video={video}",
         strip_url=f"{PREFIX}/strip?video={video}",
         frames_url=f"{PREFIX}/frames?video={video}",
@@ -278,7 +276,7 @@ def _drop_older(path: Path, actor: str) -> None:
 
 def _in_line(job_id: str) -> Prepared:
     ahead = JobQueue(name=QueueName.EDIT).line().ahead(job_id)
-    return Prepared(status="running", ahead=ahead)
+    return Prepared(status=JobStatus.running, ahead=ahead)
 
 
 def queue_prepare(
@@ -294,7 +292,7 @@ def queue_prepare(
     if job is not None:
         return _in_line(job.id)
     if _unreadable(path, actor):
-        return Prepared(status="failed")
+        return Prepared(status=JobStatus.failed)
     _drop_older(path, actor)
     params = {"video": str(path)}
     job_id = start_job(
@@ -319,7 +317,7 @@ def _queue_prepare_quietly(
         return queue_prepare(path, assets_root, actor, run)
     except RedisError:
         logger.warning("could not queue the light copy of %s", path, exc_info=True)
-        return Prepared(status="failed")
+        return Prepared(status=JobStatus.failed)
 
 
 class Asked(BaseModel):
@@ -352,7 +350,7 @@ class Asked(BaseModel):
         job = _running_prepare(path, self.actor)
         if job is not None:
             return _in_line(job.id)
-        return _ready(path) or Prepared(status="failed")
+        return _ready(path) or Prepared(status=JobStatus.failed)
 
 
 def prepared_file(video: str, assets_root: Path, kind: PreparedKind) -> Path | None:
@@ -493,7 +491,7 @@ def queue_cut(  # noqa: PLR0913, PLR0917
     for clip, path in zip(clips, paths, strict=True):
         stored.append(Clip(video=str(path), start=clip.start, end=clip.end))
     fitted = checked(stored, [_seconds(path) for path in paths])
-    if list_jobs_page({TASK}, 0, 1, actor, status="running").total:
+    if list_jobs_page({TASK}, 0, 1, actor, status=JobStatus.running).total:
         msg = "Your last cut is still running: wait for it"
         raise EditRefusedError(msg)
     first = fitted[0]
@@ -645,12 +643,18 @@ def run_cut(  # noqa: PLR0913, PLR0917
 def cut_state(job_id: str, actor: str) -> CutState:
     job = get_job(job_id, actor)
     if job is None:
-        return CutState(status="failed", error="This cut is gone: cut again")
-    if job.status == "done" and isinstance(job.result, dict):
-        return CutState(status="done", video=EditVideo.model_validate(job.result))
-    if job.status == "failed":
-        return CutState(status="failed", error=job.error or "Could not cut: try again")
+        return CutState(status=JobStatus.failed, error="This cut is gone: cut again")
+    if job.status == JobStatus.done and isinstance(job.result, dict):
+        return CutState(
+            status=JobStatus.done,
+            video=EditVideo.model_validate(job.result),
+        )
+    if job.status == JobStatus.failed:
+        return CutState(
+            status=JobStatus.failed,
+            error=job.error or "Could not cut: try again",
+        )
     return CutState(
-        status="running",
+        status=JobStatus.running,
         ahead=JobQueue(name=QueueName.EDIT).line().ahead(job_id),
     )

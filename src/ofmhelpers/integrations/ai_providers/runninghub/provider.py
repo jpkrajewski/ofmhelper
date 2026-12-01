@@ -3,6 +3,7 @@
 lazy from pathlib import Path
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.jobs.schema import TaskStatus
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
@@ -47,12 +48,12 @@ class RunningHubProvider(Provider):
             if not task.urls:
                 msg = f"RunningHub: task {task_id} succeeded without a result"
                 raise ProviderUnavailableError(msg)
-            return TaskState(state="done", urls=task.urls)
+            return TaskState(state=TaskStatus.DONE, urls=task.urls)
         if task.status in PENDING:
-            return TaskState(state="pending")
+            return TaskState(state=TaskStatus.PENDING)
         if task.status in FAILED:
             return TaskState(
-                state="failed",
+                state=TaskStatus.FAILED,
                 error=task.failure,
                 no_credits=is_no_credits(task.code),
             )

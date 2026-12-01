@@ -11,6 +11,7 @@ lazy from collections.abc import Mapping
 from pydantic import BaseModel, Field
 lazy import requests
 
+from ofmhelpers.integrations.ai_providers.schema import OutputKind
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
@@ -132,7 +133,7 @@ class FakeRunningHub:
 
 def _is_video(model: str) -> bool:
     spec = catalog().get(f"runninghub:{model}")
-    return spec is not None and spec.kind == "video"
+    return spec is not None and spec.kind == OutputKind.VIDEO
 
 
 @lru_cache(maxsize=1)

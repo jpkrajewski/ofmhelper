@@ -25,10 +25,15 @@ from ofmhelpers.db.session import session_scope
 from ofmhelpers.db.short_links.catalog import DayStat
 from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.models import LinkSync, SelfLink, ShortLink
-from ofmhelpers.db.short_links.schema import BridgeTarget, LinkAddress, LinkSyncKey
+from ofmhelpers.db.short_links.schema import (
+    BridgeTarget,
+    LinkAddress,
+    LinkStatus,
+    LinkSyncKey,
+)
 lazy from ofmhelpers.db.short_links.schema import PlannedLink
 
-LIVE = ("active", "inactive")
+LIVE = (LinkStatus.ACTIVE, LinkStatus.INACTIVE)
 
 _LINKS = (
     select(ShortLinkRow, CreatorRow.name, TrackedAccountRow.handle)
@@ -142,7 +147,7 @@ class ShortLinkRepository(CachedRepository):
                     link.provider == LinkProviderKey.SELF,
                     link.domain == host,
                     link.slug == slug,
-                    link.status == "active",
+                    link.status == LinkStatus.ACTIVE,
                     dom.status == "active",
                     or_(dom.owner_id.is_(None), dom.owner_id == link.user_id),
                 )
@@ -162,7 +167,7 @@ class ShortLinkRepository(CachedRepository):
         self,
         user_id: int,
         provider: str,
-        statuses: tuple[str, ...],
+        statuses: tuple[LinkStatus, ...],
     ) -> list[SelfLink]:
         link = ShortLinkRow
         with session_scope() as s:
@@ -180,7 +185,7 @@ class ShortLinkRepository(CachedRepository):
                     domain=r.domain,
                     url=r.url,
                     destination=r.destination,
-                    active=r.status == "active",
+                    active=r.status == LinkStatus.ACTIVE,
                     adult=r.adult,
                     created_at=r.created_at.timestamp(),
                     id=r.id,
@@ -236,7 +241,7 @@ class ShortLinkRepository(CachedRepository):
                     target=link.target,
                     account_id=link.account_id,
                     creator_id=creator_id,
-                    status="creating",
+                    status=LinkStatus.CREATING,
                 )
                 s.add(row)
                 try:
@@ -257,13 +262,20 @@ class ShortLinkRepository(CachedRepository):
                     slug=remote["slug"],
                     domain=remote["domain"],
                     url=remote["url"],
-                    status="active" if remote["active"] else "inactive",
+                    status=(
+                        LinkStatus.ACTIVE if remote["active"] else LinkStatus.INACTIVE
+                    ),
                     adult=remote["adult"],
                     error=None,
                 ),
             )
 
-    def set_status(self, ids: list[int], status: str, error: str | None = None) -> None:
+    def set_status(
+        self,
+        ids: list[int],
+        status: LinkStatus,
+        error: str | None = None,
+    ) -> None:
         with session_scope() as s:
             s.execute(
                 update(ShortLinkRow)
@@ -384,7 +396,7 @@ class ShortLinkRepository(CachedRepository):
                         ),
                     )
                     s.add(row)
-                elif row.status == "deleting":
+                elif row.status == LinkStatus.DELETING:
                     seen.add(row.id)
                     if row.updated_at >= cutoff:
                         continue
@@ -393,7 +405,9 @@ class ShortLinkRepository(CachedRepository):
                 row.slug, row.domain = remote["slug"], remote["domain"]
                 row.url, row.destination = remote["url"], remote["destination"]
                 row.target = row.target or remote["target"]
-                row.status = "active" if remote["active"] else "inactive"
+                row.status = (
+                    LinkStatus.ACTIVE if remote["active"] else LinkStatus.INACTIVE
+                )
                 if remote["adult"] is not None:
                     row.adult = remote["adult"]
                 if row.error != "Delete interrupted: delete it again":
@@ -405,11 +419,11 @@ class ShortLinkRepository(CachedRepository):
             for row in rows:
                 if row.id in seen:
                     continue
-                if row.status in (*LIVE, "deleting"):
+                if row.status in (*LIVE, LinkStatus.DELETING):
                     if drop_unlisted:
                         s.delete(row)
-                elif row.status == "creating" and row.created_at < cutoff:
-                    row.status = "failed"
+                elif row.status == LinkStatus.CREATING and row.created_at < cutoff:
+                    row.status = LinkStatus.FAILED
                     row.error = (
                         "Interrupted while being made: remove it and generate again"
                     )

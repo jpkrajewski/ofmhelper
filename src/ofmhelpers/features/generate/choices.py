@@ -2,7 +2,11 @@
 
 from ofmhelpers.integrations.ai_providers.catalog import catalog
 from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
-from ofmhelpers.integrations.ai_providers.schema import ModelChoice, ProviderChoice
+from ofmhelpers.integrations.ai_providers.schema import (
+    ModelChoice,
+    PromptUse,
+    ProviderChoice,
+)
 
 
 def provider_choices(
@@ -31,11 +35,11 @@ def model_choices() -> list[ModelChoice]:
             family=spec.family,
             kind=spec.kind,
             prompt=(
-                "required"
+                PromptUse.REQUIRED
                 if "prompt" in spec.required
-                else "optional"
+                else PromptUse.OPTIONAL
                 if "prompt" in spec.properties
-                else "none"
+                else PromptUse.NONE
             ),
             default_prompt=spec.default_prompt,
         )

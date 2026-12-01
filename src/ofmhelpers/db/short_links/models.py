@@ -61,7 +61,7 @@ class ShortLink(BaseModel):
 
     @property
     def busy(self) -> bool:
-        return self.status in ("creating", "deleting")
+        return self.status in (LinkStatus.CREATING, LinkStatus.DELETING)
 
     def _in(self, days: int, today: date | None) -> list[DayStat]:
         start = LinkPeriod(days=days).start(today)

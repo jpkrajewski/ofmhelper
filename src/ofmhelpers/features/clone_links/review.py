@@ -15,6 +15,7 @@ from ofmhelpers.config import settings
 from ofmhelpers.db.clone_ai_checks import store as clone_ai_checks
 from ofmhelpers.db.clone_ai_checks.schema import (
     CHECK_FAILED,
+    ErrorKind,
     ReviewReason,
     ReviewStatus,
 )
@@ -219,8 +220,11 @@ def _check(review: CloneFromLink, video: Path, span: logfire.LogfireSpan) -> str
         },
     )
     if check.error:
-        off = check.error_kind in ("quota", "setup") or check.error == CHECK_FAILED
-        span.set_attribute("check_skipped", check.error_kind or "failed")
+        off = (
+            check.error_kind in (ErrorKind.QUOTA, ErrorKind.SETUP)
+            or check.error == CHECK_FAILED
+        )
+        span.set_attribute("check_skipped", check.error_kind or ErrorKind.FAILED)
         span.set_level("error" if off else "warn")
     logger.info(
         "AI check %s (%s/%s): %s %s%% -> %s%s",

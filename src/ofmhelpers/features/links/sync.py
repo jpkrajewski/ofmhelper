@@ -7,7 +7,7 @@ lazy from collections.abc import Callable
 from ofmhelpers.cache import enqueue
 from ofmhelpers.config import settings
 from ofmhelpers.db.short_links import store
-from ofmhelpers.db.short_links.schema import LinkSyncKey, utc_today
+from ofmhelpers.db.short_links.schema import LinkStatus, LinkSyncKey, utc_today
 from ofmhelpers.db.tracked_accounts.store import list_accounts
 from ofmhelpers.features.links import keys
 from ofmhelpers.integrations.short_links import (
@@ -116,7 +116,7 @@ def _make(provider: LinkProvider, link: ShortLink, taken: set[str]) -> None:
         except UngatedError as exc:
             logger.warning("%s: live without the 18+ gate", link.address, exc_info=True)
             store.created(link.id, exc.remote)
-            store.set_status([link.id], "active", str(exc))
+            store.set_status([link.id], LinkStatus.ACTIVE, str(exc))
             return
         store.created(link.id, made)
         return
@@ -125,7 +125,9 @@ def _make(provider: LinkProvider, link: ShortLink, taken: set[str]) -> None:
 
 
 def create_links(user_id: int, provider: str, link_ids: list[int]) -> None:
-    links = [x for x in store.get_links(link_ids, user_id) if x.status == "creating"]
+    links = [
+        x for x in store.get_links(link_ids, user_id) if x.status == LinkStatus.CREATING
+    ]
     found = keys.client(user_id, provider)
     if found is None:
         store.failed([x.id for x in links], "No API key: add one on /account")
@@ -201,7 +203,11 @@ def delete_links(user_id: int, link_ids: list[int]) -> None:
                 store.removed([link.id])
                 continue
             if found is None:
-                store.set_status([link.id], "active", "No API key: add one on /account")
+                store.set_status(
+                    [link.id],
+                    LinkStatus.ACTIVE,
+                    "No API key: add one on /account",
+                )
                 continue
             try:
                 found.delete(link.remote_id)
@@ -212,7 +218,7 @@ def delete_links(user_id: int, link_ids: list[int]) -> None:
                     exc,
                     exc_info=True,
                 )
-                store.set_status([link.id], "active", str(exc))
+                store.set_status([link.id], LinkStatus.ACTIVE, str(exc))
                 continue
             store.removed([link.id])
     finally:

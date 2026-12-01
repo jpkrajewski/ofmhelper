@@ -15,13 +15,10 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderRateLimitError,
     ProviderUnavailableError,
 )
+from ofmhelpers.integrations.ai_providers.schema import OutputKind
 lazy from ofmhelpers.integrations.ai_providers.base import Provider
 lazy from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
-lazy from ofmhelpers.integrations.ai_providers.spec import (
-    ModelSpec,
-    OutputKind,
-    Payload,
-)
+lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -82,7 +79,7 @@ def _await_callback(
     since: float,
 ) -> str | None:
     s = settings.aigen
-    timeout_s = s.video_poll_timeout_s if kind == "video" else s.poll_timeout_s
+    timeout_s = s.video_poll_timeout_s if kind == OutputKind.VIDEO else s.poll_timeout_s
     while time.time() < since + timeout_s:
         task = tasks.recall(job_id, part)
         if task is not None:

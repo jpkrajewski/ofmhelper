@@ -8,6 +8,7 @@ from redis.exceptions import RedisError
 
 from ofmhelpers.cache import get_redis
 from ofmhelpers.config import settings
+from ofmhelpers.db.jobs.schema import TaskStatus
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ class ProviderTask(BaseModel):
     task_id: str
     api_key: str
     created_at: float = Field(default_factory=time.time)
-    state: str | None = None
+    state: TaskStatus | None = None
     cost_usd: float | None = None
     seconds: float | None = None
 
@@ -55,7 +56,7 @@ def recall(job_id: str, part: int = 0) -> ProviderTask | None:
     return ProviderTask.model_validate_json(raw) if raw else None
 
 
-def settle(job_id: str, part: int, state: str, cost_usd: float | None) -> None:
+def settle(job_id: str, part: int, state: TaskStatus, cost_usd: float | None) -> None:
     task = recall(job_id, part)
     if task is None:
         return

@@ -7,6 +7,7 @@ lazy from pathlib import Path
 from pydantic import BaseModel, model_serializer
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.jobs.schema import TaskStatus
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.elyum.client import ElyumClient
@@ -52,14 +53,14 @@ class ElyumProvider(Provider):
                 msg = f"{PROVIDER}: generation {task_id} succeeded without a result"
                 raise ProviderUnavailableError(msg)
             return TaskState(
-                state="done",
+                state=TaskStatus.DONE,
                 urls=generation.urls,
                 cost_usd=generation.usage.usd if generation.usage else None,
             )
         if generation.status in PENDING:
-            return TaskState(state="pending")
+            return TaskState(state=TaskStatus.PENDING)
         if generation.status in FAILED:
-            return TaskState(state="failed", error=generation.failure)
+            return TaskState(state=TaskStatus.FAILED, error=generation.failure)
         msg = f"{PROVIDER}: generation {task_id} answered status {generation.status!r}"
         raise ProviderUnavailableError(msg)
 

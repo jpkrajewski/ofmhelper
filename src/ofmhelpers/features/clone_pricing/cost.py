@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError
 
-from ofmhelpers.db.jobs.schema import GenerationRecord, JobCost
+from ofmhelpers.db.jobs.schema import GenerationRecord, JobCost, TaskStatus
 from ofmhelpers.features.clone_pricing.pricing import UnpricedError, clone_price
 from ofmhelpers.features.clone_pricing.targets import clone_targets
 
@@ -53,7 +53,7 @@ def cost_of(params: dict[str, Any], generations: list[GenerationRecord]) -> JobC
     reported = [g.cost_usd for g in generations if g.cost_usd is not None]
     if reported:
         return JobCost(usd=_usd(sum(reported)))
-    made = sum(1 for g in generations if g.state == "done")
+    made = sum(1 for g in generations if g.state == TaskStatus.DONE)
     run = _priced_run(params) if made else None
     estimate = _clone_estimate(run) if run is not None else None
     if run is None or estimate is None:

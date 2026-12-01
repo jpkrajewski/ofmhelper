@@ -1,11 +1,19 @@
 # Copyright (C) 2026 jpkrajewski
 
 from enum import StrEnum
-from typing import Literal
 
 from pydantic import BaseModel, Field
 
-ErrorKind = Literal["quota", "setup", "failed"]
+
+class ErrorKind(StrEnum):
+    QUOTA = "quota"
+    SETUP = "setup"
+    FAILED = "failed"
+
+
+class GlitchSeverity(StrEnum):
+    MINOR = "minor"
+    BLOCKING = "blocking"
 
 
 class Verdict(StrEnum):
@@ -18,7 +26,7 @@ class Glitch(BaseModel):
         description="When it shows: the time label of the still, in seconds.",
     )
     what: str = Field(description="What is wrong, a few words, e.g. 'no belly button'.")
-    severity: Literal["minor", "blocking"] = Field(
+    severity: GlitchSeverity = Field(
         description="blocking: stops the reel from being posted; minor: noticeable"
         " but postable.",
     )
@@ -83,7 +91,7 @@ class StoredCloneAiCheck(CloneAiCheck):
     @property
     def decision(self) -> str:
         if self.verdict is None:
-            if self.error_kind == "quota":
+            if self.error_kind == ErrorKind.QUOTA:
                 return "not done (AI busy or daily limit reached)"
             return "not done"
         return "good" if self.verdict is Verdict.GOOD else "glitch"

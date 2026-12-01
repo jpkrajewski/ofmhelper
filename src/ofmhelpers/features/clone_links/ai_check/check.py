@@ -67,7 +67,7 @@ def prompt_text(
 def unanswered(
     video: Path,
     error: str,
-    kind: ErrorKind = "failed",
+    kind: ErrorKind = ErrorKind.FAILED,
     *,
     detail: str | None = None,
 ) -> CloneAiCheck:
@@ -98,7 +98,7 @@ def check_clone(video: Path, *, mirrored: bool = False) -> CloneAiCheck:
         seconds = video_seconds(video, s.ffmpeg_timeout_s)
     except constants.read_errors as exc:
         logger.warning("AI check: cannot read %s", video, exc_info=True)
-        return _failed(found, constants.unreadable, "failed", str(exc))
+        return _failed(found, constants.unreadable, ErrorKind.FAILED, str(exc))
     count = still_count(seconds)
     text = prompt_text(video, seconds, count, mirrored=mirrored)
     found.video_seconds = seconds
@@ -113,7 +113,7 @@ def check_clone(video: Path, *, mirrored: bool = False) -> CloneAiCheck:
             prompt = Prompt.of([text, sheet], system=constants.rules)
         except sheet_errors as exc:
             logger.warning("AI check: no contact sheet of %s", video, exc_info=True)
-            return _failed(found, constants.no_sheet, "failed", str(exc))
+            return _failed(found, constants.no_sheet, ErrorKind.FAILED, str(exc))
         found.stills_at = still_times(seconds, count)
         found.sheet_s = round(time.monotonic() - started, 3)
         asked_at = time.monotonic()
@@ -248,10 +248,10 @@ def _said(name: str, exc: LLMError) -> str:
 
 def _kind(exc: LLMError) -> ErrorKind:
     if isinstance(exc, LLMUnavailableError):
-        return "quota"
+        return ErrorKind.QUOTA
     if isinstance(exc, LLMConfigError | LLMAuthError):
-        return "setup"
-    return "failed"
+        return ErrorKind.SETUP
+    return ErrorKind.FAILED
 
 
 def _reason(exc: LLMError) -> str:
@@ -276,7 +276,7 @@ def _unanswered_check(
 ) -> CloneAiCheck:
     kind = _kind(asked.error)
     detail = "\n".join(asked.said) or str(asked.error)
-    log = logger.error if kind in ("quota", "setup") else logger.warning
+    log = logger.error if kind in (ErrorKind.QUOTA, ErrorKind.SETUP) else logger.warning
     log(
         "AI check of %s: no verdict (%s, %s): %s",
         found.video,

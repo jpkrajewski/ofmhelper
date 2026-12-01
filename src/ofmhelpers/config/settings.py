@@ -5,7 +5,6 @@ import os
 from abc import ABC, abstractmethod
 from enum import IntEnum, StrEnum
 from types import MappingProxyType
-from typing import Literal
 
 from pydantic import (
     AliasChoices,
@@ -47,6 +46,11 @@ class QueueName(StrEnum):
 JOB_QUEUES = (QueueName.DEFAULT, QueueName.CLONE_LINKS, QueueName.MEDIA, QueueName.EDIT)
 
 
+class Environment(StrEnum):
+    PRODUCTION = "production"
+    DEVELOPMENT = "development"
+
+
 class QueuePriority(IntEnum):
     HIGHEST = 0
     HIGH = 5
@@ -70,12 +74,15 @@ class SessionSettings(BaseSettings):
     session_secret: str
     session_https_only: bool = False
     session_max_age_s: int = 60 * 60 * 5
-    environment: str = Field(default="development", validation_alias="OFM_ENV")
+    environment: Environment = Field(
+        default=Environment.DEVELOPMENT,
+        validation_alias="OFM_ENV",
+    )
 
     @model_validator(mode="after")
     def _a_real_secret_in_production(self) -> SessionSettings:
         short = len(self.session_secret) < SESSION_SECRET_MIN_LENGTH
-        if self.environment == "production" and short:
+        if self.environment == Environment.PRODUCTION and short:
             msg = (
                 f"SESSION_SECRET is shorter than {SESSION_SECRET_MIN_LENGTH}"
                 " characters: refused with OFM_ENV=production"
@@ -86,7 +93,7 @@ class SessionSettings(BaseSettings):
 
     @model_validator(mode="after")
     def _https_cookies_in_production(self) -> SessionSettings:
-        if self.environment == "production" and not self.session_https_only:
+        if self.environment == Environment.PRODUCTION and not self.session_https_only:
             msg = "SESSION_HTTPS_ONLY=true is required with OFM_ENV=production"
             raise ValueError(msg)
         return self
@@ -516,16 +523,14 @@ class InfraSettings(BaseSettings):
 
     uploads_root: str = Field(default="uploads", validation_alias="OFM_UPLOADS_ROOT")
     cache_ttl_s: int = Field(default=300, validation_alias="OFM_CACHE_TTL_S")
-    environment: Literal["production", "development"] = Field(
-        validation_alias="OFM_ENV",
-    )
+    environment: Environment = Field(validation_alias="OFM_ENV")
     fake_externals: bool = Field(default=False, validation_alias="OFM_FAKE_EXTERNALS")
     fakes_dir: str = Field(default="", validation_alias="OFM_FAKES_DIR")
     debug: bool = Field(default=False, validation_alias="OFM_DEBUG")
 
     @property
     def production(self) -> bool:
-        return self.environment == "production"
+        return self.environment == Environment.PRODUCTION
 
     @model_validator(mode="after")
     def _no_debug_in_production(self) -> InfraSettings:

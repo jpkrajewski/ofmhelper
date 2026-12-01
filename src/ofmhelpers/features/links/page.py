@@ -17,7 +17,12 @@ from ofmhelpers.db.short_links.models import (
     LinkSummary,
     ProviderState,
 )
-from ofmhelpers.db.short_links.schema import LinkPeriod, LinkSort, LinksQueued
+from ofmhelpers.db.short_links.schema import (
+    LinkPeriod,
+    LinkSort,
+    LinksQueued,
+    LinkStatus,
+)
 from ofmhelpers.db.tracked_accounts.schema import TrackedAccount
 from ofmhelpers.db.tracked_accounts.store import list_accounts, list_creators
 from ofmhelpers.features.jobs.runner import run_job
@@ -167,11 +172,13 @@ def own_live(scope: int, ids: list[int]) -> list[int]:
 
 def start_delete(ids: list[int], scope: int) -> Deleting:
     found = short_links.get_links(ids, scope)
-    dead = [x.id for x in found if x.status == "failed" and x.remote_id is None]
+    dead = [
+        x.id for x in found if x.status == LinkStatus.FAILED and x.remote_id is None
+    ]
     live = [x.id for x in found if x.remote_id and not x.busy]
     short_links.removed(dead)
     if live:
-        short_links.set_status(live, "deleting")
+        short_links.set_status(live, LinkStatus.DELETING)
     return Deleting(dead=len(dead), live=live)
 
 

@@ -6,8 +6,9 @@ from types import MappingProxyType
 
 from pydantic import TypeAdapter
 
-from ofmhelpers.integrations.ai_providers.spec import ModelSpec, OutputKind
+from ofmhelpers.integrations.ai_providers.spec import ModelSpec
 lazy from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
+lazy from ofmhelpers.integrations.ai_providers.schema import OutputKind
 
 
 @lru_cache(maxsize=1)

@@ -12,6 +12,7 @@ lazy from collections.abc import Callable, Generator
 from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.jobs.schema import TaskStatus
 from ofmhelpers.features.clone_long.constants import clone_long_constants
 from ofmhelpers.features.clone_long.domain.exceptions import (
     GenerationRateLimitedError,
@@ -296,7 +297,11 @@ class WanGenerationGateway(GenerationGateway):
             return _state(runner.wait(self.provider, task_id, self.spec.kind))
 
     def settle(self, idempotency_slot: int, state: GenerationState) -> None:
-        done = "done" if state.status == GenerationStatus.SUCCEEDED else "failed"
+        done = (
+            TaskStatus.DONE
+            if state.status == GenerationStatus.SUCCEEDED
+            else TaskStatus.FAILED
+        )
         tasks.settle(self.job_id, idempotency_slot, done, state.cost_usd)
 
     def download(self, task_id: str, destination: Path) -> Path:
@@ -328,9 +333,9 @@ class WanGenerationGateway(GenerationGateway):
 
 
 def _state(raw: TaskState) -> GenerationState:
-    if raw.state == "pending":
+    if raw.state == TaskStatus.PENDING:
         status = GenerationStatus.RUNNING
-    elif raw.state == "done":
+    elif raw.state == TaskStatus.DONE:
         status = GenerationStatus.SUCCEEDED if raw.urls else GenerationStatus.RUNNING
     elif error_reason(raw.error) == clone_long_constants().flagged_reason:
         status = GenerationStatus.REFUSED

@@ -6,6 +6,7 @@ from ofmhelpers.db.clone_ai_checks.schema import (
     CloneAiCheck,
     ErrorKind,
     Glitch,
+    GlitchSeverity,
     Verdict,
 )
 
@@ -25,6 +26,6 @@ class CloneAiVerdict(BaseModel):
     )
 
     def verdict(self, glitchy_percent: int) -> Verdict:
-        blocking = any(g.severity == "blocking" for g in self.glitches)
+        blocking = any(g.severity == GlitchSeverity.BLOCKING for g in self.glitches)
         unsure = self.glitch_percent >= glitchy_percent
         return Verdict.GLITCHY if blocking or unsure else Verdict.GOOD

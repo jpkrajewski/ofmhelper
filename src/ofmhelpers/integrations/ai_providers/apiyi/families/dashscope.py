@@ -6,6 +6,7 @@ lazy from collections.abc import Callable
 
 from pydantic import BaseModel, model_serializer
 
+from ofmhelpers.db.jobs.schema import TaskStatus
 from ofmhelpers.integrations.ai_providers.apiyi.client import (
     ApiyiClient,
     refused_read,
@@ -149,13 +150,13 @@ class DashScope(Family):
                 msg = f"{PROVIDER}: task {task_id} completed without a result"
                 raise ProviderUnavailableError(msg)
             logger.info("apiyi task %s %s", task_id, task.state)
-            return TaskState(state="done", urls=task.urls)
+            return TaskState(state=TaskStatus.DONE, urls=task.urls)
         if task.state in PENDING:
-            return TaskState(state="pending")
+            return TaskState(state=TaskStatus.PENDING)
         if task.state in FAILED:
             logger.info("apiyi task %s %s: %s", task_id, task.state, task.failure)
             return TaskState(
-                state="failed",
+                state=TaskStatus.FAILED,
                 error=task.failure,
                 unfetched=task.unfetched,
             )

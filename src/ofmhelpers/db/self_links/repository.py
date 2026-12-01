@@ -18,6 +18,8 @@ from ofmhelpers.db.short_links.catalog import DayStat, HourStat
 from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.models import SelfLinkDays, SelfLinkHours
 from ofmhelpers.db.short_links.schema import (
+    LinkHitKind,
+    LinkStatus,
     SelfBreakdownRow,
     SelfDomain,
     SelfLinkCount,
@@ -25,11 +27,8 @@ from ofmhelpers.db.short_links.schema import (
     SelfTotals,
 )
 
-VIEW = "view"
-CLICK = "click"
-
-_VIEWS = func.count().filter(SelfLinkClickRow.kind == VIEW)
-_CLICKS = func.count().filter(SelfLinkClickRow.kind == CLICK)
+_VIEWS = func.count().filter(SelfLinkClickRow.kind == LinkHitKind.VIEW)
+_CLICKS = func.count().filter(SelfLinkClickRow.kind == LinkHitKind.CLICK)
 
 
 def _epoch(day: date) -> float:
@@ -117,9 +116,9 @@ class SelfLinkRepository(CachedRepository):
                         ShortLinkRow.provider == LinkProviderKey.SELF,
                         ShortLinkRow.domain == gone.host,
                         ShortLinkRow.user_id == gone.owner_id,
-                        ShortLinkRow.status == "active",
+                        ShortLinkRow.status == LinkStatus.ACTIVE,
                     )
-                    .values(status="inactive"),
+                    .values(status=LinkStatus.INACTIVE),
                 )
             s.execute(
                 delete(dom).where(dom.id == domain_id, *mine(dom.owner_id, owner)),
@@ -244,7 +243,7 @@ class SelfLinkRepository(CachedRepository):
                 select(col.label("value"), func.count().label("clicks"))
                 .where(
                     click.link_id.in_(link_ids),
-                    click.kind == CLICK,
+                    click.kind == LinkHitKind.CLICK,
                     click.ts >= _epoch(start),
                     click.ts < _epoch(end) + 86400,
                     col.is_not(None),

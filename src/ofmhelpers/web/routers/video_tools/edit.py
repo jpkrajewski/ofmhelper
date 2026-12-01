@@ -12,7 +12,14 @@ from ofmhelpers.features.assets.models import VideoUpload
 from ofmhelpers.features.clone_pricing.targets import clone_targets
 from ofmhelpers.features.edit import service
 from ofmhelpers.features.edit.clips import Clip
-from ofmhelpers.features.edit.options import SPEEDS, Aspect, Framing, Size, Speed
+from ofmhelpers.features.edit.options import (
+    SPEEDS,
+    Aspect,
+    Framing,
+    PreparedKind,
+    Size,
+    Speed,
+)
 from ofmhelpers.features.edit.service import (
     PREFIX,
     CutState,
@@ -114,7 +121,7 @@ def prepared(
 
 @router.get("/proxy")
 def proxy(assets_root: AssetsRoot, video: Annotated[str, Query()]) -> Response:
-    path = service.prepared_file(video, assets_root, "proxy")
+    path = service.prepared_file(video, assets_root, PreparedKind.PROXY)
     if path is None:
         return Response(status_code=404)
     return FileResponse(path, media_type="video/mp4", headers=_PREPARED_CACHE)
@@ -122,7 +129,7 @@ def proxy(assets_root: AssetsRoot, video: Annotated[str, Query()]) -> Response:
 
 @router.get("/frames")
 def frames(assets_root: AssetsRoot, video: Annotated[str, Query()]) -> Response:
-    path = service.prepared_file(video, assets_root, "frames")
+    path = service.prepared_file(video, assets_root, PreparedKind.FRAMES)
     if path is None:
         return Response(status_code=404)
     return FileResponse(path, media_type="application/json", headers=_PREPARED_CACHE)
@@ -130,7 +137,7 @@ def frames(assets_root: AssetsRoot, video: Annotated[str, Query()]) -> Response:
 
 @router.get("/strip")
 def strip_image(assets_root: AssetsRoot, video: Annotated[str, Query()]) -> Response:
-    path = service.prepared_file(video, assets_root, "strip")
+    path = service.prepared_file(video, assets_root, PreparedKind.STRIP)
     if path is None:
         return Response(status_code=404)
     return FileResponse(path, media_type="image/jpeg", headers=_PREPARED_CACHE)
