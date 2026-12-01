@@ -100,7 +100,8 @@ jobs:
       # The owner's semgrep rules, the same ones the edit guard and pre-commit
       # run: a commit made without the hooks (another editor, another machine)
       # meets them here. .semgrep.yml on the whole repo, .semgrep/new-code.yml
-      # only on what this PR or push adds, and every rule's own tests.
+      # only on what this PR or push adds, and every rule's own tests;
+      # scripts/check_slop.py refuses hand-mapped objects in the added lines.
       - name: semgrep (slop gates)
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -116,6 +117,7 @@ jobs:
           bash scripts/semgrep.sh test
           bash scripts/semgrep.sh src tests scripts alembic .claude/hooks
           bash scripts/semgrep.sh new "$base" src tests scripts alembic .claude/hooks
+          git diff -U0 "$base" HEAD -- src | uv run python scripts/check_slop.py
 
       - name: shellcheck (scripts)
         run: uv run shellcheck --severity=warning scripts/*.sh

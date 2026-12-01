@@ -85,6 +85,14 @@ repos:
         language: system
         types: [python]
         require_serial: true
+      # A model copied field by field from one object (semgrep cannot match it
+      # at scale): refused in the lines this commit adds, in Docker.
+      - id: no-new-hand-mappers
+        name: no new hand-mapped objects under src (staged lines, in Docker)
+        entry: bash -c 'git diff --cached -U0 -- src | docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps -T tests uv run --frozen python scripts/check_slop.py'
+        language: system
+        pass_filenames: false
+        types: [python]
       # Every rule keeps finding its bad example and passing its good one.
       - id: semgrep-rule-tests
         name: semgrep rule tests (.semgrep)
