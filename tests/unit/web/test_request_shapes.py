@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI, Form, HTTPException
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from ofmhelpers.config import settings
 from ofmhelpers.features.forms import Files, FormModel, PaidForm, Stripped, Upper
@@ -22,7 +22,9 @@ from ofmhelpers.web.routers import ROUTERS
 from ofmhelpers.web.routers.inventory import phones
 
 
-class _Form(PaidForm):
+class _Form(FormModel):
+    api_key: Stripped = ""
+    provider: str = "the default provider"
     prompt: Stripped = "the default"
     resolution: Upper = "720P"
     name: str = Field("", max_length=5)
@@ -64,7 +66,7 @@ def test_a_blank_field_takes_its_default_like_a_form_parameter():
     body = _client().post("/form", data={"prompt": "", "provider": ""}).json()
 
     assert body["prompt"] == "the default"
-    assert body["provider"] == settings.aigen.default_provider
+    assert body["provider"] == "the default provider"
 
 
 def test_one_flat_form_fills_the_paid_part_and_the_submission():
@@ -78,6 +80,11 @@ def test_one_flat_form_fills_the_paid_part_and_the_submission():
         "paid_form": {"api_key": "k", "provider": settings.aigen.default_provider},
         "name": "n",
     }
+
+
+def test_a_paid_form_takes_its_provider_from_the_reader_only():
+    with pytest.raises(ValidationError):
+        PaidForm.model_validate({"api_key": "k"})
 
 
 def test_a_file_sent_as_the_api_key_is_a_422_without_its_input():

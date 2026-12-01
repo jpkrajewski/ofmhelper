@@ -22,6 +22,7 @@ from ofmhelpers.features.downloads.links import LinkDownloads
 from ofmhelpers.features.downloads.service import DownloadService
 from ofmhelpers.features.downloads.sheet import Clicker, SheetDownloads
 from ofmhelpers.features.forms import PaidForm
+from ofmhelpers.features.generate.providers import default_provider
 from ofmhelpers.features.notifications.schema import Reader
 from ofmhelpers.features.storage.client import access, storage_from, storage_owner
 from ofmhelpers.features.storage.models import StorageAccess
@@ -191,10 +192,9 @@ class PaidFormReader:
         self.offered = offered
 
     def default_provider(self) -> str:
-        wanted = settings.aigen.default_provider
-        if self.offered is None or wanted in self.offered:
-            return wanted
-        return self.offered[0]
+        if self.offered is None:
+            return settings.aigen.default_provider
+        return default_provider(self.offered)
 
     async def __call__(self, request: Request) -> PaidForm:
         posted = await request.form()
