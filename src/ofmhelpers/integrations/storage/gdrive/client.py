@@ -403,10 +403,8 @@ class Drive(StorageClient):
             return None
         url = _THUMB_SIZE.sub(f"=s{px}", item.thumbnail_link)
         try:
-            response = AuthorizedSession(self._credentials).get(  # type: ignore[no-untyped-call]
-                url,
-                timeout=_THUMB_TIMEOUT_S,
-            )
+            with AuthorizedSession(self._credentials) as session:  # type: ignore[no-untyped-call]
+                response = session.get(url, timeout=_THUMB_TIMEOUT_S)
         except (GoogleAuthError, OSError) as exc:
             raise _failure(exc, f"Preview of {item.id}") from exc
         if response.status_code != HTTPStatus.OK:
@@ -425,11 +423,12 @@ class Drive(StorageClient):
         item = self.file(file_id)
         url = f"https://www.googleapis.com/drive/v3/files/{file_id}"
         try:
-            response = AuthorizedSession(self._credentials).get(  # type: ignore[no-untyped-call]
-                url,
-                params={"alt": "media", "supportsAllDrives": "true"},
-                timeout=_DOWNLOAD_TIMEOUT_S,
-            )
+            with AuthorizedSession(self._credentials) as session:  # type: ignore[no-untyped-call]
+                response = session.get(
+                    url,
+                    params={"alt": "media", "supportsAllDrives": "true"},
+                    timeout=_DOWNLOAD_TIMEOUT_S,
+                )
         except (GoogleAuthError, OSError) as exc:
             raise _failure(exc, f"Download of {file_id}") from exc
         if response.status_code != HTTPStatus.OK:

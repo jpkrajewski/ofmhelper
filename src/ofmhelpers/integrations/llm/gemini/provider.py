@@ -84,33 +84,32 @@ class GeminiLLM(LLMProvider):
 
     def _ask(self, prompt: Prompt, answer: type[BaseModel], timeout_s: float) -> Reply:
         ends = time.monotonic() + timeout_s
-        client = self._client(timeout_s)
         uploaded: list[str] = []
-        try:
-            parts: list[types.PartUnionDict] = [
-                self._part(client, p, uploaded, ends) for p in prompt.parts
-            ]
-            response = client.models.generate_content(
-                model=self.model,
-                contents=parts,
-                config=types.GenerateContentConfig(
-                    system_instruction=prompt.system or None,
-                    temperature=self._temperature(prompt),
-                    response_mime_type="application/json",
-                    response_json_schema=answer.model_json_schema(),
-                    http_options=types.HttpOptions(
-                        timeout=_ms(ends - time.monotonic()),
+        with self._client(timeout_s) as client:
+            try:
+                parts: list[types.PartUnionDict] = [
+                    self._part(client, p, uploaded, ends) for p in prompt.parts
+                ]
+                response = client.models.generate_content(
+                    model=self.model,
+                    contents=parts,
+                    config=types.GenerateContentConfig(
+                        system_instruction=prompt.system or None,
+                        temperature=self._temperature(prompt),
+                        response_mime_type="application/json",
+                        response_json_schema=answer.model_json_schema(),
+                        http_options=types.HttpOptions(
+                            timeout=_ms(ends - time.monotonic()),
+                        ),
                     ),
-                ),
-            )
-        except genai_errors.APIError as exc:
-            raise self._mapped(exc) from exc
-        except httpx.HTTPError as exc:
-            msg = f"{self.label}: {type(exc).__name__}"
-            raise LLMUnavailableError(msg, detail=str(exc)) from exc
-        finally:
-            self._forget(client, uploaded)
-            client.close()
+                )
+            except genai_errors.APIError as exc:
+                raise self._mapped(exc) from exc
+            except httpx.HTTPError as exc:
+                msg = f"{self.label}: {type(exc).__name__}"
+                raise LLMUnavailableError(msg, detail=str(exc)) from exc
+            finally:
+                self._forget(client, uploaded)
         return Reply(text=self._text(response), usage=_usage(response))
 
     def _part(

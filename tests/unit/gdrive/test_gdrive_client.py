@@ -285,6 +285,12 @@ def test_thumbnail_asks_for_the_size(monkeypatch):
         def __init__(self, credentials):
             pass
 
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            asked["closed"] = True
+
         def get(self, url, **_kwargs):
             asked["url"] = url
 
@@ -303,6 +309,7 @@ def test_thumbnail_asks_for_the_size(monkeypatch):
         media_type="image/jpeg",
     )
     assert asked["url"] == "https://lh3.example/abc=s400"
+    assert asked["closed"] is True
 
 
 def test_not_set_up_is_a_drive_error(monkeypatch):
@@ -356,7 +363,7 @@ def test_connect_keeps_one_drive_per_thread_and_bounds_interactive_calls(
 
     monkeypatch.setattr(drive_client, "Drive", Recorded)
     monkeypatch.setattr(drive_client, "_key", lambda: "key-json")
-    monkeypatch.setattr(drive_client, "_credentials", lambda key: object())
+    monkeypatch.setattr(drive_client, "_credentials", lambda key: key)
     monkeypatch.setenv("OFM_GDRIVE_INTERACTIVE_TIMEOUT_S", "7")
     monkeypatch.setenv("OFM_GDRIVE_INTERACTIVE_RETRIES", "1")
     drive_client._THREAD.drives.clear()
