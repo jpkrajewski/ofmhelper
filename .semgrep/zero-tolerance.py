@@ -166,3 +166,22 @@ def parsed_number(text):
         return float(text)
     except ValueError:  # silent: not a number
         return None
+
+
+def render(media):
+    # ruleid: isinstance-ladder
+    if isinstance(media, Image):
+        return 1
+    elif isinstance(media, Video):
+        return 2
+    elif isinstance(media, Audio):
+        return 3
+    # ok: isinstance-ladder
+    if isinstance(media, Image):
+        return 4
+    # ok: isinstance-ladder
+    match media:
+        case Image():
+            return 5
+        case _:
+            return 6

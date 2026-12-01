@@ -331,3 +331,30 @@ rules:
                 ...
             except $E:
                 return False
+
+  - id: isinstance-ladder
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      Behaviour is chosen by an if/elif isinstance chain: every new type means finding and editing every ladder, and a forgotten one silently falls through.
+      Why: Fowler "Replace Conditional with Polymorphism"; open/closed principle.
+      Typed-language standard: a sealed interface + exhaustive pattern match (Java 21 sealed + switch, Kotlin sealed + when, Rust enum + match), or a method on the interface.
+      Do instead: an abstract method on the ABC each type implements; for data variants a discriminated union + match + assert_never.
+      Bad:  if isinstance(x, Image): ... elif isinstance(x, Video): ... elif isinstance(x, Audio): ...
+      Good: x.render()   with   class Media(ABC): @abstractmethod def render(self) -> Rendered: ...
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: MEDIUM
+      typed_equivalent: sealed interface + exhaustive match / polymorphic method
+      references:
+        - https://refactoring.guru/replace-conditional-with-polymorphism
+    pattern: |
+      if isinstance($X, $A):
+          ...
+      elif isinstance($X, $B):
+          ...
+      elif isinstance($X, $C):
+          ...

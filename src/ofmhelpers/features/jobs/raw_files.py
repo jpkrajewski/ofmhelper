@@ -3,34 +3,21 @@
 import logging
 import time
 from pathlib import Path
-lazy from collections.abc import Iterator
-
-lazy from pydantic import JsonValue
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.store import files_naming
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.integrations.ai_providers import tasks
+from ofmhelpers.utils.json_strings import strings_in
 
 logger = logging.getLogger(__name__)
-
-
-def _strings(value: JsonValue) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, list):
-        for item in value:
-            yield from _strings(item)
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _strings(item)
 
 
 def _named(out: Path) -> set[str]:
     return {
         Path(text).name
         for value in files_naming(out.name)
-        for text in _strings(value)
+        for text in strings_in(value)
         if out.name in text
     }
 

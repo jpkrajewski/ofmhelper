@@ -4,9 +4,6 @@ import logging
 import shutil
 import time
 from pathlib import Path
-lazy from collections.abc import Iterator
-
-lazy from pydantic import JsonValue
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.store import params_naming
@@ -18,25 +15,15 @@ from ofmhelpers.features.edit.service import (
     prepared_dir,
 )
 from ofmhelpers.features.previews.render import previews_dir
+from ofmhelpers.utils.json_strings import strings_in
 
 logger = logging.getLogger(__name__)
-
-
-def _strings(value: JsonValue) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, list):
-        for item in value:
-            yield from _strings(item)
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _strings(item)
 
 
 def _in_use() -> set[Path]:
     found: set[Path] = set()
     for named in params_naming(f"/{STAGING}/", {TASK, PREPARE_TASK}):
-        for text in _strings(named.params):
+        for text in strings_in(named.params):
             if STAGING in text:
                 found.add(Path(text).resolve())
     return found
