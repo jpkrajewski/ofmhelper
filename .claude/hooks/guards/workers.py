@@ -12,6 +12,7 @@ from guards.event import (
     block,
     budget_timeout,
     context,
+    live_writers,
 )
 from guards.shell import Statement, shell_statements
 from guards.shell_writes import SCRIPTED_WRITE, changed_by_this_call
@@ -208,6 +209,7 @@ def check(event: HookEvent) -> Verdict | None:
     changed = markers.since("worker-code")
     if (
         event.agent_id
+        or live_writers(event)
         or event.stop_hook_active
         or not changed
         or markers.since("restart-asked") > changed

@@ -177,6 +177,7 @@ lines — quote them.
   sends nothing: report that, never "no issues". The MCP not signed in: say so.
 
 ## 9. Report
+Start with `bash scripts/ship_status.sh`: live on prod, approved by the reviewer, dev vs origin/dev, PR checks, open review threads, running tests.
 Commit sha, what shipped (one line per feature/fix), test counts, CI and
 deploy run links, /health, Logfire errors since release (or "none"), Sentry
 issues new since release (or "none", or why it could not be read), anything

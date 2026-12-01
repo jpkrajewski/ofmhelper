@@ -5,6 +5,7 @@ from guards import (
     context_size,
     dangerous,
     docker_up,
+    docs_by_main,
     finish,
     git,
     host_checks,
@@ -60,4 +61,5 @@ GUARDS = (
     context_size.GUARD,
     subagent_brief.GUARD,
     research.GUARD,
+    docs_by_main.GUARD,
 )

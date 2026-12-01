@@ -567,3 +567,96 @@ def test_the_digest_warns_when_session_and_audit_evidence_is_missing(tmp_path):
     )
     assert "WARNING: no session transcripts parsed" in report
     assert "WARNING: newest audit entry predates the digest window" in report
+
+
+def _page(offset: int) -> dict:
+    return {"file_path": "C:/repo/src/big.py", "offset": offset}
+
+
+def test_paged_reads_of_one_file_are_not_rereads_but_a_repeated_file_is(tmp_path):
+    logs = tmp_path / "logs"
+    other = {"file_path": "C:/repo/src/other.py"}
+    _write(
+        logs / "aaaa1111-main.jsonl",
+        [
+            _prompt(1, "go"),
+            _assistant(
+                2,
+                "m1",
+                [
+                    ("r1", "Read", _page(0)),
+                    ("r2", "Read", _page(200)),
+                    ("r3", "Read", _page(400)),
+                    ("r4", "Read", other),
+                    ("r5", "Read", other),
+                    ("r6", "Read", other),
+                ],
+            ),
+            _results(
+                3,
+                [
+                    ("r1", "x", False),
+                    ("r2", "x", False),
+                    ("r3", "x", False),
+                    ("r4", "x", False),
+                    ("r5", "x", False),
+                    ("r6", "x", False),
+                ],
+            ),
+        ],
+    )
+
+    [cost] = self_learn.digest(logs, tmp_path / "audit.jsonl", NOW).costs
+
+    [reread] = cost.rereads
+    assert reread.what == "C:/repo/src/other.py"
+    assert reread.count == 3
+
+
+def test_a_command_run_three_times_in_one_session_is_listed_but_test_sh_is_not(
+    tmp_path,
+):
+    logs = tmp_path / "logs"
+    docker = {"command": "docker compose ps --all"}
+    suite = {"command": "scripts/test.sh affected"}
+    _write(
+        logs / "aaaa1111-main.jsonl",
+        [
+            _prompt(1, "go"),
+            _assistant(
+                2,
+                "m1",
+                [
+                    ("b1", "Bash", docker),
+                    ("b2", "Bash", {"command": "docker compose ps -q"}),
+                    ("b3", "Bash", docker),
+                    ("b4", "Bash", suite),
+                    ("b5", "Bash", suite),
+                    ("b6", "Bash", suite),
+                ],
+            ),
+            _results(
+                3,
+                [
+                    ("b1", "ok", False),
+                    ("b2", "ok", False),
+                    ("b3", "ok", False),
+                    ("b4", "ok", False),
+                    ("b5", "ok", False),
+                    ("b6", "ok", False),
+                ],
+            ),
+        ],
+    )
+
+    digested = self_learn.digest(logs, tmp_path / "audit.jsonl", NOW)
+
+    [cost] = digested.costs
+    [repeated] = cost.repeated_commands
+    assert repeated.what == "docker compose ps"
+    assert repeated.count == 3
+    report = self_learn.render(digested)
+    assert "## Commands run 3x+ in one session" in report
+    assert "aaaa1111: 3x docker compose ps" in report
+    section = report.split("## Commands run 3x+")[1].split("## Token cost")[0]
+    assert "scripts/test.sh" not in section

@@ -42,6 +42,16 @@ rules:
       If the class is a service, define a normal class with __init__ instead.
     pattern-regex: '\bclass[ \t]+\w+\([^)]*\bfrozen[ \t]*=[ \t]*True'
 
+  - id: no-compose-constructor
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: >-
+      Services take ready-built parts in __init__ only (constructor injection, built in web/dependencies.py
+      or the job entry). No compose or alternate constructors.
+    pattern-regex: '@classmethod\s*\n\s*def\s+compose\b'
+
   - id: no-dynamic-import
     languages: [generic]
     paths:

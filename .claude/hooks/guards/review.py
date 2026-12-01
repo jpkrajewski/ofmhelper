@@ -2,7 +2,7 @@
 
 import re
 
-from guards.event import Guard, HookEvent, Markers, Verdict, block
+from guards.event import Guard, HookEvent, Markers, Verdict, block, live_writers
 from guards.shell_writes import SCRIPTED_WRITE, changed_by_this_call
 
 NAME = "review_before_done"
@@ -59,6 +59,7 @@ def edited_source(event: HookEvent) -> bool:
 def record(event: HookEvent, markers: Markers) -> None:
     if edited_source(event):
         markers.set("edited-src")
+        Markers.main(event).set("edited-src")
     elif is_kimi(event):
         markers.set("kimi-review")
     elif is_review_agent(event):
@@ -77,6 +78,8 @@ def check(event: HookEvent) -> Verdict | None:
         record(event, markers)
         return None
     edited = markers.since("edited-src")
+    if event.agent_id or live_writers(event):
+        return None
     if event.stop_hook_active or not edited:
         return None
     if reviewed_since(markers, edited) or markers.since("review-asked") > edited:

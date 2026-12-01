@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 lazy from collections.abc import Iterable, Iterator
 
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, Field, JsonValue
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "reports" / "self-learn"
@@ -91,6 +91,7 @@ class SessionCost(BaseModel):
     cache_read_tokens: int
     peak_context_tokens: int = 0
     rereads: list[Repeat]
+    repeated_commands: list[Repeat] = Field(default_factory=list)
     biggest: list[Repeat]
 
 
@@ -184,6 +185,18 @@ def _target(tool_input: dict[str, Any]) -> str:
         or tool_input.get("query")
     )
     return str(raw or "")[:WHAT_MAX].replace("\n", " ")
+
+
+def _command_key(command: str, words_kept: int = 3) -> str:
+    kept: list[str] = []
+    for word in command.split():
+        if word.startswith("scripts/") and word.endswith(".sh"):
+            return ""
+        if re.fullmatch(r"[\w./]+", word):
+            kept.append(word)
+        if len(kept) == words_kept:
+            break
+    return " ".join(kept)
 
 
 def _test_preset(command: str) -> str | None:
@@ -332,7 +345,8 @@ def read_session(path: Path, since: datetime, *, owner: bool) -> SessionLog | No
     tools: dict[str, tuple[str, str]] = {}
     seen: set[str] = set()
     usage = Counter[str]()
-    reads = Counter[str]()
+    reads = Counter[tuple[str, str]]()
+    commands = Counter[str]()
     outputs: list[tuple[int, str]] = []
     prompts: list[Correction] = []
     errors: list[str] = []
@@ -368,9 +382,12 @@ def read_session(path: Path, since: datetime, *, owner: bool) -> SessionLog | No
                     target = _target(part.get("input") or {})
                     tools[part["id"]] = (part["name"], target)
                     if part["name"] == "Read":
-                        reads[target] += 1
+                        offset = str((part.get("input") or {}).get("offset") or 0)
+                        reads[(target, offset)] += 1
                     task_stops += part["name"] == "TaskStop"
                     command = str((part.get("input") or {}).get("command", ""))
+                    if part["name"] == "Bash" and (key := _command_key(command)):
+                        commands[key] += 1
                     preset = _test_preset(command) if part["name"] == "Bash" else None
                     if preset:
                         runs.launch(part["id"], preset, entry["timestamp"])
@@ -438,7 +455,12 @@ def read_session(path: Path, since: datetime, *, owner: bool) -> SessionLog | No
             peak_context_tokens=peak,
             rereads=[
                 Repeat(what=w, count=c)
-                for w, c in reads.most_common()
+                for (w, _offset), c in reads.most_common()
+                if c >= REREAD_MIN
+            ],
+            repeated_commands=[
+                Repeat(what=w, count=c)
+                for w, c in commands.most_common()
                 if c >= REREAD_MIN
             ],
             biggest=[
@@ -464,6 +486,7 @@ def _with_subagents(main: SessionLog, runs: list[SessionLog]) -> SessionLog:
         main.cost.fresh_input_tokens += run.cost.fresh_input_tokens
         main.cost.cache_read_tokens += run.cost.cache_read_tokens
         main.cost.rereads.extend(run.cost.rereads)
+        main.cost.repeated_commands.extend(run.cost.repeated_commands)
         main.rejected += run.rejected
         main.errors.extend(run.errors)
         main.test_runs.extend(run.test_runs)
@@ -611,6 +634,13 @@ def render(d: Digest) -> str:
         "## Stopped tasks and refused pushes",
         f"- TaskStop calls: {d.task_stops}",
         f"- refused pushes (failed to push): {d.refused_pushes}",
+        "",
+        "## Commands run 3x+ in one session (program and first two arguments)",
+        *(
+            f"- {c.session}: {r.count}x {r.what}"
+            for c in d.costs
+            for r in c.repeated_commands
+        ),
         "",
         "## Token cost per session",
         (

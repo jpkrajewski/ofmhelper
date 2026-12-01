@@ -9,7 +9,8 @@ DOCKER = (
     "CLAUDE.md: every check runs in Docker dev, never on the host: "
     "docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm tests "
     "uv run --frozen {tool} ...  (tests: scripts/test.sh; "
-    "templates: djlint; JS: biome lint)."
+    "templates: djlint; JS: biome lint). "
+    "Container ruff on the Windows mount: add --ignore EXE002."
 )
 
 

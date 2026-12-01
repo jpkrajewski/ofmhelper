@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+lazy from collections.abc import Iterator
 
 from guards.event import ROOT, Guard, HookEvent, Verdict, block, deny
 from guards.shell import HEREDOC, program_name, shell_statements, statements
@@ -35,6 +36,7 @@ OPEN_FOR_WRITE = r"\bopen\((?=[^)]*(?:,\s*|mode\s*=\s*)['\"][rbt]*[wax+])"
 CODE_WRITE = (
     rf"write_text|write_bytes|{OPEN_FOR_WRITE}|Set-Content|Out-File|Add-Content"
 )
+CODE_WRITE_CALL = re.compile(CODE_WRITE)
 WRITE_LINE = re.compile(
     rf"(?:{CODE_WRITE})[^\n;&|]*{PY_END}|"
     rf"{PATH_RUN}{PY_END}['\"]?\)\.(?:write_text|write_bytes)\(|"
@@ -89,36 +91,81 @@ def heredoc_targets(event: HookEvent) -> set[str]:
         )
         programs = {s.program for s in lead}
         if not programs or programs & INTERPRETERS:
-            targets |= py_targets(found.group(4))
+            body = found.group(4)
+            targets |= py_targets(body) | scripted_targets(body)
     return targets
 
 
-def command_targets(event: HookEvent) -> set[str]:
-    found = heredoc_targets(event)
+def scripted_targets(script: str) -> set[str]:
+    if not CODE_WRITE_CALL.search(script):
+        return set()
+    return set(PY_TOKEN.findall(script))
+
+
+def cd_targets(event: HookEvent, start: Path) -> Iterator[Path]:
+    for statement in shell_statements(event):
+        if statement.program == "cd" and len(statement.words) > 1:
+            yield start / statement.words[1]
+
+
+def search_bases(event: HookEvent) -> list[Path]:
+    start = Path(event.cwd or ROOT)
+    return [start, *cd_targets(event, start)]
+
+
+def outside_script_text(word: str, bases: list[Path]) -> str:
+    for base in bases:
+        path = base / word
+        if not path.is_file() or existing_in_repo(word, [base]):
+            continue
+        try:
+            return path.read_text(encoding="utf-8", errors="replace")
+        except (
+            OSError
+        ):  # silent: an unreadable script is judged by what its call writes
+            return ""
+    return ""
+
+
+def script_file_targets(event: HookEvent, bases: list[Path]) -> set[str]:
+    found: set[str] = set()
+    for statement in shell_statements(event):
+        if statement.program not in INTERPRETERS:
+            continue
+        for word in statement.words[1:]:
+            if PY_TOKEN.fullmatch(word):
+                found |= scripted_targets(outside_script_text(word, bases))
+    return found
+
+
+def command_targets(event: HookEvent, bases: list[Path]) -> set[str]:
+    found = heredoc_targets(event) | script_file_targets(event, bases)
     for statement in shell_statements(event):
         for words in (statement.words, *statement.piped_to):
             found |= words_targets(words)
     return found
 
 
-def existing_in_repo(token: str, cwd: str) -> str:
-    path = Path(cwd or ROOT) / token
-    try:
-        return (
-            path.resolve().relative_to(ROOT.resolve()).as_posix()
-            if path.is_file()
-            else ""
-        )
-    except ValueError:  # silent: a file outside the repo is not ours to guard
-        return ""
+def existing_in_repo(token: str, bases: list[Path]) -> str:
+    for base in bases:
+        path = base / token
+        try:
+            if path.is_file():
+                return path.resolve().relative_to(ROOT.resolve()).as_posix()
+        except ValueError:  # silent: a file outside the repo is not ours to guard
+            continue
+    return ""
 
 
 def refused_before_shell(event: HookEvent) -> Verdict | None:
     if event.tool_name not in SHELLS:
         return None
-    paths = sorted(
-        {p for t in command_targets(event) if (p := existing_in_repo(t, event.cwd))},
-    )
+    bases = search_bases(event)
+    found: set[str] = set()
+    for token in command_targets(event, bases):
+        if path := existing_in_repo(token, bases):
+            found.add(path)
+    paths = sorted(found)
     return deny(NAME, SHELL_DENIED.format(paths=" ".join(paths))) if paths else None
 
 

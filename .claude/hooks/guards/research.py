@@ -172,6 +172,20 @@ class ResearchNote(BaseModel):
                 fields[current] += " " + line.strip()
         return cls(path=path, **fields)
 
+    def body(self) -> str:
+        lines = self.path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return "\n".join(line.strip() for line in lines[1:]).strip()
+
+    def copies_older_note(self) -> bool:
+        mine = self.body()
+        if not mine:
+            return False
+        for other in NOTES.glob("*.md"):
+            older = modified_at(other) < modified_at(self.path)
+            if other != self.path and older and ResearchNote(path=other).body() == mine:
+                return True
+        return False
+
     def problems(self, searched_web: bool) -> list[str]:  # noqa: FBT001
         values = self.model_dump(exclude={"path"})
         found = [
@@ -183,6 +197,8 @@ class ResearchNote(BaseModel):
                 for mode, words in FAILURE_MODES
                 if not words.search(self.breaks)
             ]
+        if self.copies_older_note():
+            found.append("a note of its own: this body is copied from an older note")
         if NO_PATTERN.match(self.pattern):
             if not searched_web:
                 found.append("a web search (the note says Pattern in repo: none)")

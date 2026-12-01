@@ -18,7 +18,10 @@ SCAN = [
     "--emacs",
 ]
 TIMEOUT_S = 60
-FOUND = "Owner's semgrep rules (.semgrep.yml) broken in {path}:\n{findings}"
+FOUND = (
+    "Owner's semgrep rules (.semgrep.yml) broken in {path}:\n{findings}\n"
+    "whole repo: bash scripts/semgrep.sh -> reports/semgrep/latest.txt"
+)
 FAILED = "semgrep could not check {path} (exit {code}): {error}"
 NOT_RUN = "semgrep could not check {path}: {error}"
 

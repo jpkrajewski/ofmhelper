@@ -4,7 +4,7 @@ import os
 import re
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 
@@ -16,6 +16,8 @@ TEST_LOCK = ROOT / "reports" / ".running"
 SHIP_OPEN = STATE / "ship.open"
 NOTIFICATION = "<task-notification>"
 STALE_LOCK_S = 3600
+LIVE_WRITER_PREFIX = "live-"
+LIVE_WRITER_MAX_AGE_S = 3 * 3600
 CLOCK_SLACK_S = 2.0
 GIT_PROGRAM = "git"
 GIT_CALL_TIMEOUT_S = 5
@@ -188,6 +190,16 @@ def test_run_since() -> str:
     if time.time() - started > STALE_LOCK_S:
         return ""
     return time.strftime("%H:%M:%S", time.localtime(started))
+
+
+def live_writer_ids(folder: Path, now: float) -> Iterator[str]:
+    for path in sorted(folder.glob(f"{LIVE_WRITER_PREFIX}*")):
+        if now - modified_at(path) <= LIVE_WRITER_MAX_AGE_S:
+            yield path.name.removeprefix(LIVE_WRITER_PREFIX)
+
+
+def live_writers(event: HookEvent) -> list[str]:
+    return list(live_writer_ids(Markers.main(event).folder, time.time()))
 
 
 def deny(guard: str, reason: str) -> Verdict:

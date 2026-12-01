@@ -2881,3 +2881,216 @@ def test_a_shell_write_to_an_existing_python_file_is_refused_before_it_runs(
     assert (
         hooks.bash("cat > src/ofmhelpers/fresh_new.py <<'EOF'\nEOF").decision == "allow"
     )
+
+
+WORKER_FILE = "src/ofmhelpers/features/repurpose/tasks.py"
+OLD_SERVICE = "src/ofmhelpers/features/old/service.py"
+
+
+def a_live_builder(hooks: Hooks, agent: str = "agent-4") -> Hooks:
+    builder = Hooks(hooks.root, session=hooks.session, agent=agent)
+    builder.send("SubagentStart", agent_type="general-purpose")
+    return builder
+
+
+def test_the_main_stop_guards_wait_while_a_writing_subagent_runs(hooks: Hooks) -> None:
+    builder = a_live_builder(hooks)
+    hooks.edit(WORKER_FILE, when="PostToolUse")
+    hooks.edit("src/ofmhelpers/web/x.py", when="PostToolUse")
+    hooks.send(
+        "PostToolUse",
+        tool_name="Bash",
+        tool_input={"command": "gh pr merge 120 --merge"},
+    )
+
+    assert hooks.send("Stop").decision == "allow"
+
+    builder.send("SubagentStop")
+    assert hooks.send("Stop").decision == "block"
+
+
+def test_a_read_only_subagent_never_holds_the_main_stop_guards(hooks: Hooks) -> None:
+    reader = Hooks(hooks.root, session=hooks.session, agent="agent-5")
+    reader.send("SubagentStart", agent_type="Explore")
+    hooks.edit("src/ofmhelpers/web/x.py", when="PostToolUse")
+
+    assert hooks.send("Stop").decision == "block"
+
+
+def test_a_live_marker_older_than_three_hours_is_ignored(hooks: Hooks) -> None:
+    a_live_builder(hooks)
+    marker = (
+        hooks.root
+        / "reports"
+        / "hooks"
+        / "state"
+        / f"{hooks.session}-main"
+        / "live-agent-4"
+    )
+    old = time.time() - 4 * 3600
+    os.utime(marker, (old, old))
+    hooks.edit("src/ofmhelpers/web/x.py", when="PostToolUse")
+
+    assert hooks.send("Stop").decision == "block"
+
+
+def test_a_subagent_stop_is_not_asked_for_the_review_but_main_still_is(
+    hooks: Hooks,
+) -> None:
+    builder = a_live_builder(hooks)
+    builder.edit("src/ofmhelpers/web/x.py", when="PostToolUse")
+
+    assert builder.send("SubagentStop").decision == "allow"
+
+    assert hooks.send("Stop").decision == "block"
+
+
+def test_a_subagent_may_not_run_the_tests_while_another_builder_edits(
+    hooks: Hooks,
+) -> None:
+    first = a_live_builder(hooks, "agent-4")
+    a_live_builder(hooks, "agent-6")
+
+    denied = first.bash("scripts/test.sh affected")
+    assert denied.decision == "deny"
+    assert "1 other builders edit this checkout" in denied.reason
+    assert "the main session runs the tests once all are done" in denied.reason
+    assert first.bash("ls").decision == "allow"
+    assert hooks.bash("scripts/test.sh affected").decision == "allow"
+
+
+def test_a_lone_subagent_may_run_the_tests(hooks: Hooks) -> None:
+    builder = a_live_builder(hooks)
+
+    assert builder.bash("scripts/test.sh affected").decision == "allow"
+
+
+def test_a_heredoc_that_writes_text_and_names_an_existing_py_is_refused(
+    hooks: Hooks,
+) -> None:
+    command = (
+        "python - <<'E'\n"
+        "from pathlib import Path\n"
+        f'source = Path("{OLD_SERVICE}")\n'
+        'Path("notes.txt").write_text(source.read_text())\n'
+        "E"
+    )
+
+    denied = hooks.bash(command)
+
+    assert denied.decision == "deny"
+    assert OLD_SERVICE in denied.reason
+
+
+def test_a_heredoc_after_a_cd_resolves_the_py_against_that_directory(
+    hooks: Hooks,
+) -> None:
+    command = (
+        "cd src/ofmhelpers/features/old && python - <<'E'\n"
+        "from pathlib import Path\n"
+        'Path("service.py").write_text("y = 2")\n'
+        "E"
+    )
+
+    assert hooks.bash(command).decision == "deny"
+
+
+def test_a_heredoc_that_only_reads_an_existing_py_is_allowed(hooks: Hooks) -> None:
+    command = f"python - <<'E'\nprint(open(\"{OLD_SERVICE}\").read())\nE"
+
+    assert hooks.bash(command).decision == "allow"
+
+
+def test_a_script_outside_the_repo_that_rewrites_a_repo_py_is_refused(
+    hooks: Hooks,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    script = tmp_path_factory.mktemp("outside") / "rewrite.py"
+    script.write_text(
+        f'from pathlib import Path\nPath("{OLD_SERVICE}").write_text("y = 2")\n',
+        encoding="utf-8",
+    )
+
+    denied = hooks.bash(f"python {script.as_posix()}")
+
+    assert denied.decision == "deny"
+    assert OLD_SERVICE in denied.reason
+
+
+def test_a_script_outside_the_repo_that_only_reads_is_allowed(
+    hooks: Hooks,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    script = tmp_path_factory.mktemp("outside") / "show.py"
+    script.write_text(f'print(open("{OLD_SERVICE}").read())\n', encoding="utf-8")
+
+    assert hooks.bash(f"python {script.as_posix()}").decision == "allow"
+
+
+def test_the_container_ruff_advice_names_the_windows_mount_flag(hooks: Hooks) -> None:
+    denied = hooks.bash("ruff check src")
+
+    assert denied.decision == "deny"
+    assert "--ignore EXE002" in denied.reason
+
+
+def test_a_semgrep_finding_names_the_whole_repo_scan(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("found")
+
+    found = hooks.edit("src/ofmhelpers/x.py", when="PostToolUse")
+
+    assert "bash scripts/semgrep.sh -> reports/semgrep/latest.txt" in found.reason
+
+
+def test_a_subagent_may_not_write_claude_md_or_rules_or_skills(hooks: Hooks) -> None:
+    builder = Hooks(hooks.root, session=hooks.session, agent="agent-4")
+
+    for path in (
+        "CLAUDE.md",
+        "src/ofmhelpers/features/x/CLAUDE.md",
+        ".claude/rules/code.md",
+        ".claude/skills/ship/SKILL.md",
+    ):
+        denied = builder.edit(path)
+        assert denied.decision == "deny"
+        assert "the main session writes docs after review" in denied.reason
+    code = builder.edit("src/ofmhelpers/x.py")
+    assert "the main session writes docs after review" not in code.reason
+    assert hooks.edit("CLAUDE.md").decision == "allow"
+
+
+def test_reading_the_test_script_is_not_a_test_run(hooks: Hooks) -> None:
+    first = a_live_builder(hooks, "agent-4")
+    a_live_builder(hooks, "agent-6")
+
+    assert first.bash("cat scripts/test.sh").decision == "allow"
+    assert first.bash("bash scripts/test.sh affected").decision == "deny"
+
+
+def test_the_subagent_brief_asks_for_the_skills_before_the_first_edit(
+    hooks: Hooks,
+) -> None:
+    builder = Hooks(hooks.root, session=hooks.session, agent="agent-4")
+
+    brief = builder.send("SubagentStart", agent_type="general-purpose").context
+
+    assert "load the skills of every path you will touch" in brief
+
+
+def test_a_research_note_copied_from_an_older_note_is_refused(hooks: Hooks) -> None:
+    hooks.prompt("build the guard")
+    researched(hooks)
+    older = hooks.root / "reports" / "research" / "older.md"
+    older.parent.mkdir(parents=True, exist_ok=True)
+    older.write_text(NOTE.replace("# hooks", "# older"))
+    at = time.time() - 3600
+    os.utime(older, (at, at))
+    write_note(hooks)
+
+    denied = write_new(hooks)
+
+    assert denied.decision == "deny"
+    assert "copied from an older note" in denied.reason
