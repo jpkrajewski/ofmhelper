@@ -2,6 +2,7 @@
 
 import logging
 import time
+from typing import override
 lazy from pathlib import Path
 
 from pydantic import BaseModel, Field, JsonValue
@@ -109,6 +110,7 @@ class Veo(Family):
     tag = "veo"
     prefixes = ("veo",)
 
+    @override
     def submit(
         self,
         client: ApiyiClient,
@@ -145,6 +147,7 @@ class Veo(Family):
         logger.info("apiyi %s task %s (job %s)", spec.model_id, task_id, job)
         return task_id
 
+    @override
     def status(self, client: ApiyiClient, task_id: str) -> TaskState:
         response = client.call("GET", f"{VIDEOS}/{task_id}", refused_read)
         task = parsed(response, VeoTask, PROVIDER)
@@ -160,6 +163,7 @@ class Veo(Family):
         msg = f"{PROVIDER}: task {task_id} answered status {task.status!r}"
         raise ProviderUnavailableError(msg)
 
+    @override
     def download(self, client: ApiyiClient, url: str, dest: Path) -> Path | None:
         if not (url.startswith(f"{_base()}{VIDEOS}/") and url.endswith(CONTENT)):
             return None

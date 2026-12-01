@@ -5,7 +5,7 @@ import threading
 from datetime import datetime
 from functools import lru_cache
 from http import HTTPStatus
-from typing import Any
+from typing import Any, override
 from urllib.parse import parse_qs, unquote, urlsplit
 lazy from collections.abc import Mapping
 
@@ -315,6 +315,7 @@ def fake_stacked() -> FakeStacked:
 
 
 class StackedHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

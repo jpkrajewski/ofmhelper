@@ -2,6 +2,7 @@
 
 import json
 import time
+from typing import override
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
@@ -110,6 +111,7 @@ def page(profile: FakeXProfile) -> str:
 
 
 class XProfileHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

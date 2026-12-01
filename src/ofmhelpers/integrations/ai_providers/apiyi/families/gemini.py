@@ -1,6 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
-from typing import Any
+from typing import Any, override
 
 from pydantic import Field
 
@@ -79,6 +79,7 @@ class GeminiAnswer(Lenient):
 class Gemini(SyncImages):
     prefixes = ("gemini", "nano-banana")
 
+    @override
     def make(self, client: ApiyiClient, spec: ModelSpec, payload: Payload) -> Made:
         refs = payload.get("image_urls") or []
         images = refs if isinstance(refs, list) else [refs]

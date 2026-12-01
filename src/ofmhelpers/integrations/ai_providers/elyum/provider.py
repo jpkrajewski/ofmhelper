@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import re
-from typing import Any
+from typing import Any, override
 lazy from pathlib import Path
 
 from pydantic import BaseModel, model_serializer
@@ -36,16 +36,20 @@ class ElyumProvider(Provider):
         self.client = ElyumClient(api_key)
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         return settings.elyum.api_key_admin
 
+    @override
     def upload(self, path: Path, max_bytes: int | None = None) -> str:
         return self.client.upload(path, max_bytes)
 
+    @override
     def submit(self, spec: ModelSpec, payload: Payload, idempotency_key: str) -> str:
         body = wire_body(spec, payload).model_dump()
         return self.client.create(body, idempotency_key).id
 
+    @override
     def status(self, task_id: str) -> TaskState:
         generation = self.client.get(task_id)
         if generation.status == SUCCEEDED:

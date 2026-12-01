@@ -2,6 +2,7 @@
 
 import logging
 from abc import ABC, abstractmethod
+from typing import override
 lazy from collections.abc import Iterator, Mapping
 
 from ofmhelpers.db.chats.schema import (
@@ -39,9 +40,11 @@ class StackedSource(ChatSource):
     def __init__(self, keys: KeyRing) -> None:
         self._keys = keys
 
+    @override
     def configured(self) -> bool:
         return bool(self._keys.keys())
 
+    @override
     def models(self) -> ChatModels:
         reached = reach(self._keys.keys())
         return ChatModels(
@@ -58,6 +61,7 @@ class StackedSource(ChatSource):
             unread=reached.refused,
         )
 
+    @override
     def new_reads(self, model: ChatModel, scope: ReadScope) -> Iterator[ChatRead]:
         return history.new_reads(
             model.client,
@@ -68,15 +72,18 @@ class StackedSource(ChatSource):
             scope.open_channels,
         )
 
+    @override
     def shared_secret(self) -> str:
         return ""
 
+    @override
     def subscriptions(self, model: ChatModel) -> list[Subscription]:
         return [
             Subscription(id=w.id, url=w.url, events=w.events)
             for w in model.client.webhooks(model.model_id)
         ]
 
+    @override
     def subscribe(self, model: ChatModel, url: str) -> CreatedSubscription:
         self._retire_elsewhere(model, url)
         made = model.client.create_webhook(model.model_id, url, webhooks.EVENTS)
@@ -107,14 +114,18 @@ class StackedSource(ChatSource):
                     exc_info=True,
                 )
 
+    @override
     def unsubscribe(self, model: ChatModel, subscription_id: str) -> None:
         model.client.delete_webhook(model.model_id, subscription_id)
 
-    def answers_unsigned(self, raw: bytes, headers: Mapping[str, str]) -> bool:  # noqa: ARG002
+    @override
+    def answers_unsigned(self, raw: bytes, headers: Mapping[str, str]) -> bool:
         return False
 
+    @override
     def verified(self, secret: str, raw: bytes, headers: Mapping[str, str]) -> bool:
         return webhooks.verified(secret, raw, headers)
 
+    @override
     def deliveries(self, raw: bytes) -> list[ChatDelivery]:
         return webhooks.deliveries(raw)

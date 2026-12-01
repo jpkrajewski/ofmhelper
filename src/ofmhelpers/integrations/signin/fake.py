@@ -3,6 +3,7 @@
 import base64
 import json
 import time
+from typing import override
 from urllib.parse import parse_qs, urlsplit
 lazy from collections.abc import Mapping
 
@@ -83,6 +84,7 @@ def token_reply(request: requests.PreparedRequest) -> FakeReply:
 
 
 class SignInTokenHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

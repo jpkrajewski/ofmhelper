@@ -3,6 +3,7 @@
 import base64
 import json
 import time
+from typing import override
 from urllib.parse import urlencode
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -71,17 +72,19 @@ class Apple(Provider):
     linkable = True
     connects_drive = False
 
+    @override
     def configured(self) -> bool:
         return settings.signin.apple_configured
 
+    @override
     def consent_url(
         self,
         redirect_uri: str,
         state: str,
         nonce: str,
         *,
-        connect: bool,  # noqa: ARG002
-        challenge: str,  # noqa: ARG002
+        connect: bool,
+        challenge: str,
     ) -> str:
         query = {
             "client_id": settings.signin.apple_services_id,
@@ -94,11 +97,12 @@ class Apple(Provider):
         }
         return f"{AUTH_URL}?{urlencode(query)}"
 
+    @override
     def exchange(
         self,
         code: str,
         redirect_uri: str,
-        verifier: str,  # noqa: ARG002
+        verifier: str,
     ) -> TokenReply:
         return token_request(
             TOKEN_URL,
@@ -112,6 +116,7 @@ class Apple(Provider):
             self.label,
         )
 
+    @override
     def identity(self, reply: TokenReply, nonce: str) -> Identity:
         found = checked(
             claims(reply.id_token),

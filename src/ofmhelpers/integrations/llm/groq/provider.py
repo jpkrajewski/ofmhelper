@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 from types import MappingProxyType
-from typing import Any, ClassVar
+from typing import Any, ClassVar, override
 lazy from collections.abc import Mapping
 
 lazy import httpx
@@ -22,14 +22,17 @@ class GroqLLM(ChatCompletionsLLM):
     )
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         key = settings.llm.groq_api_key
         return key.get_secret_value() if key else None
 
     @classmethod
+    @override
     def default_model(cls) -> str:
         return settings.llm.groq_model
 
     @classmethod
+    @override
     def fake_transport(cls) -> httpx.BaseTransport:
         return fake_groq().transport()

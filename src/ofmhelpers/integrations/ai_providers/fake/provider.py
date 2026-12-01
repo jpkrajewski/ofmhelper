@@ -6,6 +6,7 @@ import subprocess
 import time
 import uuid
 from pathlib import Path
+from typing import override
 
 from PIL import Image, ImageDraw
 
@@ -94,12 +95,15 @@ class FakeProvider(Provider):
     testing = True
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         return None
 
-    def upload(self, path: Path, max_bytes: int | None = None) -> str:  # noqa: ARG002
+    @override
+    def upload(self, path: Path, max_bytes: int | None = None) -> str:
         return f"{_SCHEME}{path}"
 
+    @override
     def submit(self, spec: ModelSpec, payload: Payload, idempotency_key: str) -> str:
         del idempotency_key
         time.sleep(float(payload.get("delay") or 0))  # type: ignore[arg-type]
@@ -128,6 +132,7 @@ class FakeProvider(Provider):
         del reference
         return "gg=1.5"
 
+    @override
     def status(self, task_id: str) -> TaskState:
         for suffix in (".mp4", ".png"):
             made = _workdir() / f"{task_id}{suffix}"
@@ -135,6 +140,7 @@ class FakeProvider(Provider):
                 return TaskState(state=TaskStatus.DONE, urls=[f"{_SCHEME}{made.name}"])
         return TaskState(state=TaskStatus.FAILED, error="Fake AI: result went missing")
 
+    @override
     def download(self, url: str, dest: Path) -> Path:
         (_workdir() / url.removeprefix(_SCHEME)).move(dest)
         return dest
@@ -145,9 +151,11 @@ class FakeRedFirstProvider(FakeProvider):
     label = "Fake AI: red first, then green"
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         return "fake-red-first"
 
+    @override
     def tint(self, reference: Path) -> str:
         if _tries("red", str(reference)) == 1:
             return "rr=1.5:gg=0.6:bb=0.6"
@@ -159,13 +167,16 @@ class FakeChaosProvider(FakeProvider):
     label = "Fake AI: every piece fails once"
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         return "fake-chaos"
 
+    @override
     def tint(self, reference: Path) -> str:
         del reference
         return "rr=1:gg=1:bb=1"
 
+    @override
     def submit(self, spec: ModelSpec, payload: Payload, idempotency_key: str) -> str:
         reference = _reference_video(payload)
         if reference is None or _tries("chaos", str(reference)) > 1:
@@ -178,6 +189,7 @@ class FakeChaosProvider(FakeProvider):
         (_workdir() / f"{task_id}.{failure.value}").touch()
         return task_id
 
+    @override
     def status(self, task_id: str) -> TaskState:
         if (_workdir() / f"{task_id}.{ChaosFailure.MODERATION.value}").is_file():
             return TaskState(
@@ -186,6 +198,7 @@ class FakeChaosProvider(FakeProvider):
             )
         return super().status(task_id)
 
+    @override
     def download(self, url: str, dest: Path) -> Path:
         task_id = Path(url.removeprefix(_SCHEME)).stem
         flaky = (_workdir() / f"{task_id}.{ChaosFailure.DOWNLOAD.value}").is_file()

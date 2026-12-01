@@ -3,6 +3,7 @@
 import logging
 import secrets
 import time
+from typing import override
 from urllib.parse import quote, urlsplit
 
 from fastapi import HTTPException
@@ -66,6 +67,7 @@ def _request(
 class AuthMiddleware(BaseHTTPMiddleware):
     HOME = signin_state.HOME
 
+    @override
     async def dispatch(
         self,
         request: Request,

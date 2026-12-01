@@ -7,6 +7,7 @@ from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
+from typing import override
 lazy from collections.abc import Callable, Generator
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -177,6 +178,7 @@ class WanGenerationGateway(GenerationGateway):
         self.spec: ModelSpec = target.spec
         self.job_id = job_id
 
+    @override
     def capabilities(self) -> ProviderCapabilities:
         target = self.target
         properties = self.spec.properties
@@ -205,10 +207,12 @@ class WanGenerationGateway(GenerationGateway):
             supports_idempotency=self.provider.idempotent_submit,
         )
 
+    @override
     def check(self, request: GenerationRequest) -> None:
         with normalized_errors():
             self.spec.check(self._values(request).model_dump())
 
+    @override
     def submit(
         self,
         request: GenerationRequest,
@@ -270,6 +274,7 @@ class WanGenerationGateway(GenerationGateway):
         key = self_heal.job_key(self.job_id, idempotency_slot)
         return self.provider.idempotent_submit or bool(self.provider.callback_url(key))
 
+    @override
     def track(self, task: GenerationTask, idempotency_slot: int) -> None:
         tasks.remember(
             tasks.ProviderTask(
@@ -282,20 +287,24 @@ class WanGenerationGateway(GenerationGateway):
             ),
         )
 
+    @override
     def recall(self, idempotency_slot: int) -> GenerationTask | None:
         remembered = tasks.recall(self.job_id, idempotency_slot)
         if remembered is None or remembered.model != self.spec.key:
             return None
         return GenerationTask(id=remembered.task_id)
 
+    @override
     def get_status(self, task_id: str) -> GenerationState:
         with normalized_errors():
             return _state(self.provider.status(task_id))
 
+    @override
     def wait(self, task_id: str) -> GenerationState:
         with normalized_errors():
             return _state(runner.wait(self.provider, task_id, self.spec.kind))
 
+    @override
     def settle(self, idempotency_slot: int, state: GenerationState) -> None:
         done = (
             TaskStatus.DONE
@@ -304,6 +313,7 @@ class WanGenerationGateway(GenerationGateway):
         )
         tasks.settle(self.job_id, idempotency_slot, done, state.cost_usd)
 
+    @override
     def download(self, task_id: str, destination: Path) -> Path:
         state = self.get_status(task_id)
         if not state.urls:

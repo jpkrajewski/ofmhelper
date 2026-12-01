@@ -144,6 +144,30 @@ def unpacking(job):
     return status, body
 
 
+class DriveStorage(Storage):
+    # ok: short-name
+    @override
+    def thumbnail(self, item: DriveFile, px: int) -> DriveThumb | None:
+        # ruleid: short-name
+        s = item.size
+        return DriveThumb(size=s, width=px)
+
+    # ok: dict-bag-parameter
+    @override
+    def answers_unsigned(self, raw: bytes, headers: Mapping[str, str]) -> bool:
+        return bool(headers)
+
+    # ok: any-or-cast
+    @override
+    def handled(self, payload: Any) -> Any:
+        return payload
+
+    # ok: callback-parameter
+    @override
+    def written(self, dest: Path, write: Callable[[Path], None]) -> Path:
+        return dest
+
+
 def parsing(response, data):
     # ruleid: hand-parsed-json
     url = response.json()["data"]

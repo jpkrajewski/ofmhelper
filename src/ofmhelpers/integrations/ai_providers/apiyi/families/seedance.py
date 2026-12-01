@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 import logging
 import re
-from typing import Any
+from typing import Any, override
 lazy from collections.abc import Callable
 
 from pydantic import BaseModel, Field, model_serializer
@@ -133,6 +133,7 @@ class Seedance(Family):
     tag = "seedance"
     prefixes = ("doubao-seedance", "seedance")
 
+    @override
     def submit(
         self,
         client: ApiyiClient,
@@ -160,6 +161,7 @@ class Seedance(Family):
         logger.info("apiyi %s task %s (job %s)", spec.model_id, task_id, job)
         return task_id
 
+    @override
     def status(self, client: ApiyiClient, task_id: str) -> TaskState:
         response = client.call(
             "GET",

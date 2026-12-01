@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import time
+from typing import override
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
@@ -113,6 +114,7 @@ def page(profile: FakeSnapProfile) -> str:
 
 
 class SnapchatProfileHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

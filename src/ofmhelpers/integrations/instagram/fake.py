@@ -5,7 +5,7 @@ import threading
 import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Self, override
 from urllib.parse import parse_qs, urlsplit
 lazy from collections.abc import Mapping
 
@@ -466,6 +466,7 @@ def fake_instagram() -> FakeInstagram:
 
 
 class InstagramApiHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -475,6 +476,7 @@ class InstagramApiHandler(FakeHandler):
 
 
 class InstagramCdnHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

@@ -1,5 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
+from typing import override
+
 from pydantic import Field
 
 from ofmhelpers.config import settings
@@ -54,6 +56,7 @@ class GptImage(SyncImages):
     prefixes = ("gpt-image",)
     _LIMITS = ImageLimits(max_bytes=10 * 1000 * 1000, max_side=8000)
 
+    @override
     def make(self, client: ApiyiClient, spec: ModelSpec, payload: Payload) -> Made:
         official = not spec.model_id.endswith(("-all", "-vip"))
         fields = _api_fields(spec, payload).values
@@ -81,6 +84,7 @@ class Seedream(SyncImages):
     prefixes = ("seedream",)
     _TOTAL_BYTES = 6 * 1000 * 1000
 
+    @override
     def make(self, client: ApiyiClient, spec: ModelSpec, payload: Payload) -> Made:
         body = {
             **_api_fields(spec, payload).values,
@@ -104,6 +108,7 @@ class Flux(SyncImages):
     prefixes = ("flux",)
     _LIMITS = ImageLimits(max_bytes=20 * 1000 * 1000, max_side=1920)
 
+    @override
     def make(self, client: ApiyiClient, spec: ModelSpec, payload: Payload) -> Made:
         fields = _api_fields(spec, payload).values
         refs = _refs(payload)

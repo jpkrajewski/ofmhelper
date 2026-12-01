@@ -4,7 +4,7 @@ import threading
 from datetime import UTC, datetime
 from functools import lru_cache
 from http import HTTPStatus
-from typing import Any
+from typing import Any, override
 from urllib.parse import parse_qs, urlsplit
 lazy from collections.abc import Mapping
 
@@ -209,6 +209,7 @@ def fake_fanvue() -> FakeFanvue:
 
 
 class FanvueApiHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -218,6 +219,7 @@ class FanvueApiHandler(FakeHandler):
 
 
 class FanvueAuthHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

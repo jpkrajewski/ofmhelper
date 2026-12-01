@@ -3,7 +3,7 @@
 import logging
 import random
 import time
-from typing import ClassVar
+from typing import ClassVar, override
 lazy from collections.abc import Callable
 
 from ofmhelpers.config import settings
@@ -42,6 +42,7 @@ class ClientSource(AccountSource):
         self._proxies = proxies
         self._start = start
 
+    @override
     def scan(self, targets: list[ScanTarget]) -> Answers:
         pool = ProxyPool(self._proxies, self._start)
         answers = Answers()

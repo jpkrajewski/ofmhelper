@@ -5,7 +5,7 @@ import logging
 import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 lazy from collections.abc import Callable, Iterator
 
 from fastapi.responses import HTMLResponse, Response
@@ -38,11 +38,13 @@ class TemplateSource(BaseModel):
     filename: str | None
     is_current: Callable[[], bool]
 
+    @override
     def __iter__(self) -> Iterator[str | Callable[[], bool] | None]:  # type: ignore[override]
         return iter((self.source, self.filename, self.is_current))
 
 
 class TemplateFiles(FileSystemLoader):
+    @override
     def get_source(  # type: ignore[override]
         self,
         environment: Environment,

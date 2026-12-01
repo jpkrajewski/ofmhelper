@@ -4,7 +4,7 @@ import json
 import logging
 from abc import ABC, abstractmethod
 from functools import cache, wraps
-from typing import Concatenate, TypeVar, cast, get_type_hints
+from typing import Concatenate, TypeVar, cast, get_type_hints, override
 lazy from collections.abc import Callable, Sequence
 
 from pydantic import TypeAdapter, ValidationError
@@ -64,6 +64,7 @@ class RepositoryCache(RepositoryCacheLike):
         parts = json.dumps([str(a) for a in args], separators=(",", ":"))
         return f"cache:v2:{self._namespace}:{self._version()}:{method}:{parts}"
 
+    @override
     def get_or_set(
         self,
         method: str,
@@ -95,6 +96,7 @@ class RepositoryCache(RepositoryCacheLike):
             )
         return value
 
+    @override
     def bump(self) -> None:
         try:
             self._redis.incr(f"cache:{self._namespace}:v")

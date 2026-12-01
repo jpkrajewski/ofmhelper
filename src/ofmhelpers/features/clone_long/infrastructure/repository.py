@@ -4,6 +4,7 @@ import logging
 import time
 import uuid
 from abc import ABC, abstractmethod
+from typing import override
 
 from ofmhelpers.db.jobs.store import get_job
 from ofmhelpers.db.video_jobs import store
@@ -65,13 +66,16 @@ class WorkflowRepository(ABC):
 
 
 class SqlWorkflowRepository(WorkflowRepository):
+    @override
     def create(self, job_id: str, correlation_id: str | None) -> None:
         store.create(job_id, JobState.PENDING, correlation_id)
 
+    @override
     def get(self, job_id: str) -> JobRecord | None:
         found = self.for_jobs([job_id])
         return found[0] if found else None
 
+    @override
     def for_jobs(self, job_ids: list[str]) -> list[JobRecord]:
         records: list[JobRecord] = []
         for stored in store.for_jobs(job_ids):
@@ -81,6 +85,7 @@ class SqlWorkflowRepository(WorkflowRepository):
             records.append(_record(stored, VideoRequest.model_validate(job.params)))
         return records
 
+    @override
     def transition(self, job: JobRecord, state: JobState) -> None:
         transitions().check_job(job.state, state)
         before = job.state
@@ -98,6 +103,7 @@ class SqlWorkflowRepository(WorkflowRepository):
             },
         )
 
+    @override
     def save(self, job: JobRecord) -> None:
         self._write(job, job.lease_token)
 
@@ -111,11 +117,13 @@ class SqlWorkflowRepository(WorkflowRepository):
         msg = f"clone-long {job.id} was changed by someone else"
         raise TransitionError(msg)
 
+    @override
     def save_piece(self, job: JobRecord, piece: PieceRecord) -> None:
         if not store.save_piece(_stored_piece(job.id, piece), job.lease_token):
             msg = f"clone-long {job.id} lost its lease while saving piece {piece.index}"
             raise LeaseLostError(msg)
 
+    @override
     def move_piece(self, job: JobRecord, piece: PieceRecord, state: PieceState) -> None:
         transitions().check_piece(piece.state, state)
         before = piece.state
@@ -136,6 +144,7 @@ class SqlWorkflowRepository(WorkflowRepository):
             },
         )
 
+    @override
     def claim(self, job: JobRecord, lease_s: int) -> bool:
         now = time.time()
         if job.lease_until is not None and job.lease_until > now:
@@ -155,16 +164,19 @@ class SqlWorkflowRepository(WorkflowRepository):
         job.pieces = _pieces(stored)
         return True
 
+    @override
     def release(self, job: JobRecord) -> None:
         held = job.lease_token
         job.lease_until = None
         job.lease_token = None
         self._write(job, held)
 
+    @override
     def requeued(self, job: JobRecord, next_check_at: float) -> None:
         job.next_retry_at = next_check_at
         self.release(job)
 
+    @override
     def due(self, now: float, idle_before: float) -> list[str]:
         active: list[str] = [
             JobState.PENDING,

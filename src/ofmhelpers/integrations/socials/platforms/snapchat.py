@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import time
+from typing import override
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.tracked_accounts.models import SnapchatNames
@@ -47,14 +48,16 @@ def _stats(found: SnapchatProfile) -> AccountStats:
 class SnapchatPlatform(SnapchatNames, Platform):
     reads_logged_in = False
 
+    @override
     def proxies(self) -> list[str]:
         return settings.snapchat.proxy_urls
 
+    @override
     def fetch(
         self,
         handle: str,
         proxy: str | None,
-        cookies: str | None = None,  # noqa: ARG002
+        cookies: str | None = None,
     ) -> AccountStats:
         with _ERRORS.mapped():
             return _stats(SnapchatClient(proxy).profile(handle))

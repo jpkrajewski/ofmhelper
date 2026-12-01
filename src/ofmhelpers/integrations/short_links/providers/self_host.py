@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import time
+from typing import override
 lazy from datetime import date
 
 from ofmhelpers.config import settings
@@ -23,12 +24,15 @@ class SelfProvider(LinkProvider):
         self.user_id = int(api_key)
 
     @classmethod
+    @override
     def local_key(cls, user_id: int) -> str | None:
         return str(user_id)
 
+    @override
     def _headers(self) -> RequestHeaders:
         return RequestHeaders()
 
+    @override
     def create(self, link: NewLink) -> RemoteLink:
         return RemoteLink(
             remote_id=f"{link.domain}/{link.slug}",
@@ -41,21 +45,28 @@ class SelfProvider(LinkProvider):
             created_at=time.time(),
         )
 
+    @override
     def list_links(self) -> RemoteListing:
         return RemoteListing(links=store.live_links(self.user_id))
 
+    @override
     def daily(self, remote_ids: list[str], start: date, end: date) -> list[LinkDays]:
         return store.daily(self.user_id, remote_ids, start, end)
 
+    @override
     def hourly(self, remote_ids: list[str], day: date) -> list[LinkHours]:
         return store.hourly(self.user_id, remote_ids, day)
 
+    @override
     def enable_adult(self, remote_id: str) -> None: ...
 
+    @override
     def set_destination(self, remote_id: str, destination: str) -> None: ...
 
+    @override
     def delete(self, remote_id: str) -> None: ...
 
+    @override
     def usage(self) -> Usage:
         return Usage(
             used=store.live_count(self.user_id),

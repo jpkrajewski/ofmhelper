@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import hmac
+from typing import override
 
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
@@ -39,28 +40,32 @@ class Owner(Provider):
     connects_drive = False
 
     @property
+    @override
     def name(self) -> str:
         return settings.signin.owner_provider
 
+    @override
     def configured(self) -> bool:
         return bool(settings.web.app_password_admin)
 
+    @override
     def consent_url(
         self,
-        redirect_uri: str,  # noqa: ARG002
+        redirect_uri: str,
         state: str,
-        nonce: str,  # noqa: ARG002
+        nonce: str,
         *,
-        connect: bool,  # noqa: ARG002
-        challenge: str,  # noqa: ARG002
+        connect: bool,
+        challenge: str,
     ) -> str:
         return f"/auth/owner/consent?state={state}"
 
+    @override
     def exchange(
         self,
         code: str,
-        redirect_uri: str,  # noqa: ARG002
-        verifier: str,  # noqa: ARG002
+        redirect_uri: str,
+        verifier: str,
     ) -> TokenReply:
         try:
             nonce = _codes().loads(code, max_age=_CODE_TTL_S)
@@ -69,6 +74,7 @@ class Owner(Provider):
             raise SignInError(msg) from exc
         return TokenReply(id_token=nonce)
 
+    @override
     def identity(self, reply: TokenReply, nonce: str) -> Identity:
         if not hmac.compare_digest(reply.id_token, nonce):
             msg = "This sign-in was not started here: try again"

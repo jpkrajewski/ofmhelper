@@ -2,6 +2,7 @@
 
 import logging
 from datetime import UTC, datetime
+from typing import override
 lazy from pathlib import Path
 
 from ofmhelpers.config import settings
@@ -38,22 +39,27 @@ class ApiyiProvider(Provider):
         self.client = ApiyiClient(api_key)
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         return settings.apiyi.api_key_admin
 
     @classmethod
+    @override
     def env_keys(cls) -> list[str]:
         return list(admin_keys().values())
 
     @classmethod
+    @override
     def key_slots(cls) -> list[KeySlot]:
         return list(SLOTS)
 
     @classmethod
+    @override
     def key_slot(cls, model_id: str) -> str:
         return slot_of(model_id)
 
     @classmethod
+    @override
     def slot_of_key(cls, api_key: str) -> str | None:
         try:
             return slot_listing(ApiyiClient(api_key).model_ids())
@@ -62,15 +68,19 @@ class ApiyiProvider(Provider):
             return None
 
     @classmethod
+    @override
     def notice(cls) -> str:
         return slow_notice(datetime.now(UTC))
 
+    @override
     def upload(self, path: Path, max_bytes: int | None = None) -> str:
         return self.client.upload(path, max_bytes)
 
+    @override
     def min_poll_interval_s(self) -> float:
         return settings.apiyi.min_poll_interval_s
 
+    @override
     def submit(self, spec: ModelSpec, payload: Payload, idempotency_key: str) -> str:
         self._use_key(key_for(spec.model_id, self.api_key))
         family = family_for(spec.model_id)
@@ -82,14 +92,17 @@ class ApiyiProvider(Provider):
             self.api_key = key
             self.client = ApiyiClient(key, lighter=self.client.lighter)
 
+    @override
     def send_lighter(self) -> bool:
         self.client.lighter = True
         return True
 
+    @override
     def status(self, task_id: str) -> TaskState:
         task = split(task_id)
         return task.family.status(self.client, task.own_id)
 
+    @override
     def download(self, url: str, dest: Path) -> Path:
         for family in families():
             saved = family.download(self.client, url, dest)

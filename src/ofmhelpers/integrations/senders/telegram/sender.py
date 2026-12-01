@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
+from typing import override
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.senders.base import Sender
@@ -53,14 +54,17 @@ def message_text(event: Event) -> str:
 class TelegramSender(Sender):
     name = "telegram"
 
+    @override
     def targets(self) -> list[str]:
         s = settings.telegram
         return s.chat_id_list() if s.bot_token is not None else []
 
+    @override
     def pace_s(self, target: str) -> float:
         s = settings.telegram
         return s.group_pace_s if target.startswith("-") else s.chat_pace_s
 
+    @override
     def send(self, target: str, event: Event) -> str:
         client = _client()
         text = message_text(event)
@@ -75,7 +79,8 @@ class TelegramSender(Sender):
             sent = client.send_message(moved.chat_id, text)
         return f"{sent.chat.id}:{sent.message_id}"
 
-    def delete(self, target: str, ref: str) -> None:  # noqa: ARG002
+    @override
+    def delete(self, target: str, ref: str) -> None:
         chat_id, message_id = ref.rsplit(":", 1)
         _client().delete_message(chat_id, int(message_id))
 

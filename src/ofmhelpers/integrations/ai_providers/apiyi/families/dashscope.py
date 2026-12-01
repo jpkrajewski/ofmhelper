@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 import logging
 import re
-from typing import Any
+from typing import Any, override
 lazy from collections.abc import Callable
 
 from pydantic import BaseModel, model_serializer
@@ -110,6 +110,7 @@ class DashScope(Family):
     tag = ""
     prefixes = ("wan3", "wan2.7", "happyhorse")
 
+    @override
     def submit(
         self,
         client: ApiyiClient,
@@ -142,6 +143,7 @@ class DashScope(Family):
         )
         return task_id
 
+    @override
     def status(self, client: ApiyiClient, task_id: str) -> TaskState:
         response = client.call("GET", f"{TASKS_PATH}/{task_id}", refused_read)
         task = parsed(response, ApiyiTask, PROVIDER)

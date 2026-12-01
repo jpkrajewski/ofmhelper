@@ -7,7 +7,7 @@ import os
 import threading
 import weakref
 from datetime import date
-from typing import Any, cast
+from typing import Any, cast, override
 lazy from collections.abc import Callable, Mapping
 
 import logfire
@@ -262,16 +262,18 @@ def _masked_attributes(attributes: Mapping[str, Any] | None) -> SpanAttributes:
 
 
 class _Redactor(SpanProcessor):
+    @override
     def on_start(
         self,
         span: Span,
-        parent_context: Context | None = None,  # noqa: ARG002
+        parent_context: Context | None = None,
     ) -> None:
         attributes = span.attributes or {}
         for name, value in _masked_attributes(attributes).values.items():
             if value != attributes[name]:
                 span.set_attribute(name, value)
 
+    @override
     def on_end(self, span: ReadableSpan) -> None:
         span._attributes = _masked_attributes(span.attributes).model_dump()  # noqa: SLF001
         span._events = tuple(  # noqa: SLF001

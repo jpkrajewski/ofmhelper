@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import json
-from typing import Any, Self
+from typing import Any, Self, override
 
 from pydantic import BaseModel, Field, computed_field
 
@@ -163,6 +163,7 @@ class CloneLinksCard(TaskCard):
     saved_here: bool = True
 
     @classmethod
+    @override
     def from_job(
         cls,
         job: Job,

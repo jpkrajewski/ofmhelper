@@ -8,7 +8,7 @@ import threading
 import zipfile
 from functools import lru_cache
 from http import HTTPStatus
-from typing import cast
+from typing import cast, override
 lazy from pathlib import Path
 
 import logfire
@@ -215,11 +215,13 @@ class Drive(StorageClient):
             raise _failure(exc, what) from exc
         return shape.model_validate(raw)
 
+    @override
     def storage(self) -> DriveStorage:
         found = self._run(self._about.get(fields="storageQuota"), "Storage", DriveAbout)
         quota = found.storage_quota
         return DriveStorage(usage=quota.usage, limit=quota.limit)
 
+    @override
     def folder(self, folder_id: str) -> DriveFolder:
         found = self._run(
             self._files.get(
@@ -257,6 +259,7 @@ class Drive(StorageClient):
             if not page:
                 return items
 
+    @override
     def children(
         self,
         parent_id: str,
@@ -269,6 +272,7 @@ class Drive(StorageClient):
         rows = self._list(query, _FILE_FIELDS, f"Listing folder {parent_id}")
         return [row.as_file() for row in rows]
 
+    @override
     def children_of(self, parent_ids: list[str]) -> DriveListing:
         found: dict[str, list[DriveFile]] = {p: [] for p in parent_ids}
         for start in range(0, len(parent_ids), _PARENTS_PER_QUERY):
@@ -288,6 +292,7 @@ class Drive(StorageClient):
             folders=[FolderItems(folder_id=p, items=found[p]) for p in found],
         )
 
+    @override
     def find_folder(self, parent_id: str, name: str) -> DriveFolder | None:
         query = (
             f"'{_quoted(parent_id)}' in parents and name = '{_quoted(name)}'"
@@ -299,6 +304,7 @@ class Drive(StorageClient):
         oldest = min(rows, key=lambda row: row.created_time)
         return DriveFolder(id=oldest.id, name=oldest.name)
 
+    @override
     def create_folder(self, parent_id: str, name: str) -> DriveFolder:
         body = {"name": name, "mimeType": FOLDER_MIME, "parents": [parent_id]}
         made = self._run(
@@ -309,9 +315,11 @@ class Drive(StorageClient):
         logger.info("drive: created folder %r (%s)", made.name, made.id)
         return DriveFolder(id=made.id, name=made.name)
 
+    @override
     def ensure_folder(self, parent_id: str, name: str) -> DriveFolder:
         return self.find_folder(parent_id, name) or self.create_folder(parent_id, name)
 
+    @override
     def rename(self, folder_id: str, name: str) -> DriveFolder:
         done = self._run(
             self._files.update(
@@ -326,6 +334,7 @@ class Drive(StorageClient):
         logger.info("drive: renamed folder %s to %r", folder_id, name)
         return DriveFolder(id=done.id, name=done.name)
 
+    @override
     def file(self, file_id: str) -> DriveFile:
         found = self._run(
             self._files.get(
@@ -341,6 +350,7 @@ class Drive(StorageClient):
             raise FolderGoneError(msg)
         return found.as_file()
 
+    @override
     def find_file(self, parent_id: str, name: str) -> DriveFile | None:
         query = (
             f"'{_quoted(parent_id)}' in parents and name = '{_quoted(name)}'"
@@ -352,6 +362,7 @@ class Drive(StorageClient):
         oldest = min(rows, key=lambda row: row.created_time)
         return oldest.as_file()
 
+    @override
     def sheet(self, file_id: str) -> DriveSheet:
         what = f"Sheet {file_id}"
         try:
@@ -375,9 +386,11 @@ class Drive(StorageClient):
             msg = f"{what}: Drive's export could not be read"
             raise DriveError(msg) from exc
 
+    @override
     def find_sheet(self, parent_id: str, name: str) -> DriveFile | None:
         return self.find_file(parent_id, name)
 
+    @override
     def create_sheet(self, parent_id: str, name: str, content: bytes) -> DriveFile:
         media = MediaIoBaseUpload(io.BytesIO(content), mimetype=XLSX_MIME)
         made = self._run(
@@ -398,6 +411,7 @@ class Drive(StorageClient):
         logger.info("drive: made the sheet %r (%s)", name, made.id)
         return made.as_file()
 
+    @override
     def thumbnail(self, item: DriveFile, px: int) -> DriveThumb | None:
         if not item.thumbnail_link:
             return None
@@ -419,6 +433,7 @@ class Drive(StorageClient):
             media_type=response.headers.get("Content-Type", "image/jpeg"),
         )
 
+    @override
     def download(self, file_id: str) -> DriveDownload:
         item = self.file(file_id)
         url = f"https://www.googleapis.com/drive/v3/files/{file_id}"
@@ -436,6 +451,7 @@ class Drive(StorageClient):
             raise DriveError(msg)
         return DriveDownload(content=response.content, name=item.name)
 
+    @override
     def upload(
         self,
         parent_id: str,
@@ -467,9 +483,11 @@ class Drive(StorageClient):
         logger.info("drive: uploaded %r (%s)", name, made.id)
         return made.as_file()
 
+    @override
     def web_url(self, item_id: str) -> str:
         return gdrive_constants().folder_url.format(item_id)
 
+    @override
     def trash_file(self, item_id: str) -> None:
         self._run(
             self._files.get(fileId=item_id, supportsAllDrives=True, fields="id"),

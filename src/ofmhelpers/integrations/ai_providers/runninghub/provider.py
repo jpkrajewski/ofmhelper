@@ -1,5 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
+from typing import override
 lazy from pathlib import Path
 
 from ofmhelpers.config import settings
@@ -29,12 +30,15 @@ class RunningHubProvider(Provider):
         self.client = RunningHubClient(api_key)
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         return settings.runninghub.api_key_admin
 
+    @override
     def upload(self, path: Path, max_bytes: int | None = None) -> str:
         return self.client.upload(path, max_bytes)
 
+    @override
     def submit(self, spec: ModelSpec, payload: Payload, idempotency_key: str) -> str:
         return self.client.submit(
             spec.model_id,
@@ -42,6 +46,7 @@ class RunningHubProvider(Provider):
             job=idempotency_key,
         )
 
+    @override
     def status(self, task_id: str) -> TaskState:
         task = self.client.query(task_id)
         if task.status == SUCCESS:

@@ -3,7 +3,7 @@
 import json
 import threading
 from functools import lru_cache
-from typing import Any
+from typing import Any, override
 from urllib.parse import parse_qs, urlsplit
 lazy from collections.abc import Mapping
 
@@ -93,6 +93,7 @@ class FakeKie:
 
 
 class KieFilesHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -121,6 +122,7 @@ def fake_kie() -> FakeKie:
 
 
 class KieApiHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

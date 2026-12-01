@@ -5,6 +5,7 @@ import logging
 from abc import ABC, abstractmethod
 from functools import partial
 from types import MappingProxyType
+from typing import override
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.storage_accounts import store as storage_accounts
@@ -53,23 +54,29 @@ class _Provider(ABC):
 
 
 class _GoogleProvider(_Provider):
+    @override
     def token(self, user_id: int) -> str | None:
         return users.refresh_token(user_id)
 
+    @override
     def connect(self, refresh_token: str, *, interactive: bool) -> StorageClient:
         return connect_as(refresh_token, interactive=interactive)
 
+    @override
     def constants(self) -> StorageConstants:
         return StorageConstants()
 
 
 class _DropboxProvider(_Provider):
+    @override
     def token(self, user_id: int) -> str | None:
         return storage_accounts.refresh_token(user_id, StorageProvider.DROPBOX)
 
+    @override
     def connect(self, refresh_token: str, *, interactive: bool) -> StorageClient:
         return dropbox_connect_as(refresh_token, interactive=interactive)
 
+    @override
     def constants(self) -> StorageConstants:
         return StorageConstants.model_validate(
             dropbox_constants(),

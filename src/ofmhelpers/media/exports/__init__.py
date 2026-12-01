@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 from functools import lru_cache
 from types import MappingProxyType
+from typing import override
 from zoneinfo import ZoneInfo
 lazy from pathlib import Path
 
@@ -42,6 +43,7 @@ class Export(BaseModel, ABC):
 
 
 class OriginalExport(Export):
+    @override
     def render(self, src: Path, options: ExportOptions) -> Path:
         if options == ExportOptions():
             return src
@@ -71,6 +73,7 @@ class OriginalExport(Export):
 
 
 class CapcutExport(Export):
+    @override
     def render(self, src: Path, options: ExportOptions) -> Path:
         dst = self._dst(src, options, ".mp4")
         preset = DEFAULT_PRESET.mirrored(mirror=options.mirror)
@@ -81,6 +84,7 @@ class CapcutExport(Export):
 class DeviceExport(Export):
     profile: str
 
+    @override
     def render(self, src: Path, options: ExportOptions) -> Path:
         cfg = settings.exports
         dst = self._dst(src, options, ".mov")

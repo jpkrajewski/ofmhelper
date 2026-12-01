@@ -5,6 +5,7 @@ import os
 from abc import ABC, abstractmethod
 from enum import IntEnum, StrEnum
 from types import MappingProxyType
+from typing import override
 
 from pydantic import (
     AliasChoices,
@@ -904,6 +905,7 @@ class InstagramSettings(ProxiedSiteSettings):
     )
 
     @property
+    @override
     def proxy_urls(self) -> list[str]:
         return [
             p if "://" in p else f"http://{p}"

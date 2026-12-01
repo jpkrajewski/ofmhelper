@@ -52,6 +52,9 @@ rules:
           - pattern: "def $F(..., $P: dict[str, $T], ...): ..."
           - pattern: "def $F(..., $P: dict[str, $T] | None, ...): ..."
           - pattern: "def $F(..., $P: Mapping[str, $T], ...): ..."
+      - pattern-not: |
+          @override
+          def $F(...): ...
       - focus-metavariable: $P
 
   - id: comprehension
@@ -111,9 +114,14 @@ rules:
       - pattern-either:
           - pattern: $N = $V
           - pattern: "for $N in $I: ..."
-          - pattern: "def $F(..., $N, ...): ..."
-          - pattern: "def $F(..., $N: $T, ...): ..."
           - pattern: "lambda $N: $B"
+          - patterns:
+              - pattern-either:
+                  - pattern: "def $F(..., $N, ...): ..."
+                  - pattern: "def $F(..., $N: $T, ...): ..."
+              - pattern-not: |
+                  @override
+                  def $F(...): ...
       - metavariable-regex:
           metavariable: $N
           regex: ^(?!_$)[a-z][a-z0-9]?$
@@ -143,6 +151,9 @@ rules:
           - pattern-either:
               - pattern: "def $F(..., $P: Callable[$A, $R], ...): ..."
               - pattern: "def $F(..., $P: Callable[$A, $R] | None, ...): ..."
+          - pattern-not: |
+              @override
+              def $F(...): ...
           - focus-metavariable: $P
       - pattern: functools.partial(...)
       - pattern: partial(...)
@@ -210,9 +221,15 @@ rules:
     pattern-either:
       - patterns:
           - pattern: "def $F(..., $P: Any, ...): ..."
+          - pattern-not: |
+              @override
+              def $F(...): ...
           - focus-metavariable: $P
       - patterns:
           - pattern: "def $F(...) -> $RETURNED: ..."
+          - pattern-not: |
+              @override
+              def $F(...): ...
           - metavariable-regex:
               metavariable: $RETURNED
               regex: ^(typing\.)?Any$

@@ -3,6 +3,7 @@
 import logging
 from datetime import date, timedelta
 from http import HTTPStatus
+from typing import override
 from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -69,6 +70,7 @@ def _spans(start: date, end: date, size: int) -> list[Span]:
 class BouncyProvider(LinkProvider):
     key = "bouncy"
 
+    @override
     def _headers(self) -> BouncyHeaders:
         return BouncyHeaders(authorization=f"Bearer {self.api_key}")
 
@@ -102,6 +104,7 @@ class BouncyProvider(LinkProvider):
             return QuotaError(f"Bouncy plan limit reached: {message}")
         return self._failed(response, f"make {link.domain}/{link.slug}")
 
+    @override
     def create(self, link: NewLink) -> RemoteLink:
         payload = BouncyCreate(
             url=link.destination,
@@ -149,6 +152,7 @@ class BouncyProvider(LinkProvider):
             return LinkError(msg)
         return UngatedError(msg, made.remote(adult=False))
 
+    @override
     def list_links(self) -> RemoteListing:
         found = RemoteListing()
         page = 1
@@ -171,6 +175,7 @@ class BouncyProvider(LinkProvider):
     def _updated(self, response: requests.Response, what: str) -> set[str]:
         return set(self._answer(response, BouncyUpdated, what).updated_fields)
 
+    @override
     def enable_adult(self, remote_id: str) -> None:
         what = f"turn 18+ on for {remote_id}"
         response = self._call(
@@ -182,6 +187,7 @@ class BouncyProvider(LinkProvider):
             msg = f"Bouncy did not take the 18+ gate on {remote_id}"
             raise LinkError(msg)
 
+    @override
     def set_destination(self, remote_id: str, destination: str) -> None:
         what = f"change the target of {remote_id}"
         response = self._call(
@@ -196,11 +202,13 @@ class BouncyProvider(LinkProvider):
             msg = f"Bouncy did not take the new target of {remote_id} with its 18+ gate"
             raise LinkError(msg)
 
+    @override
     def delete(self, remote_id: str) -> None:
         response = self._call("DELETE", self._path(remote_id))
         if not response.ok and response.status_code != HTTPStatus.NOT_FOUND:
             raise self._failed(response, f"delete {remote_id}")
 
+    @override
     def daily(self, remote_ids: list[str], start: date, end: date) -> list[LinkDays]:
         found: list[LinkDays] = []
         for remote_id in dict.fromkeys(remote_ids):
@@ -209,6 +217,7 @@ class BouncyProvider(LinkProvider):
                 found.append(LinkDays(remote_id=remote_id, days=days))
         return found
 
+    @override
     def hourly(self, remote_ids: list[str], day: date) -> list[LinkHours]:
         found: list[LinkHours] = []
         for remote_id in dict.fromkeys(remote_ids):
@@ -254,6 +263,7 @@ class BouncyProvider(LinkProvider):
         what = f"read analytics of {remote_id}"
         return self._answer(response, BouncyAnalytics, what).daily_views
 
+    @override
     def usage(self) -> Usage:
         response = self._call("GET", "/account/limits")
         return self._answer(response, BouncyLimits, "read limits").data.links.usage()

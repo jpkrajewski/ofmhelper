@@ -5,7 +5,7 @@ import json
 import logging
 from collections.abc import Callable, Coroutine
 from http import HTTPStatus
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, cast, override
 
 from fastapi import Depends, Header, Request
 from fastapi.exceptions import RequestValidationError
@@ -220,6 +220,7 @@ async def _answered(handle: Handler, request: Request) -> Response:
 
 
 class IdempotentRoute(APIRoute):
+    @override
     def get_route_handler(self) -> Handler:
         handle = super().get_route_handler()
         if not marked(self):

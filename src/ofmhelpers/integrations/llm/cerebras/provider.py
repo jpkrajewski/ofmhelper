@@ -1,5 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
+from typing import override
+
 lazy import httpx
 
 from ofmhelpers.config import settings
@@ -15,14 +17,17 @@ class CerebrasLLM(ChatCompletionsLLM):
     max_images = 2
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         key = settings.llm.cerebras_api_key
         return key.get_secret_value() if key else None
 
     @classmethod
+    @override
     def default_model(cls) -> str:
         return settings.llm.cerebras_model
 
     @classmethod
+    @override
     def fake_transport(cls) -> httpx.BaseTransport:
         return fake_cerebras().transport()

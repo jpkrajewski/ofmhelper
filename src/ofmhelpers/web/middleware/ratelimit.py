@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
+from typing import override
 
 from fastapi.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
@@ -40,6 +41,7 @@ WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 class WriteRateLimitMiddleware(BaseHTTPMiddleware):
+    @override
     async def dispatch(
         self,
         request: Request,

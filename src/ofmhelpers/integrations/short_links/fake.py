@@ -9,7 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, override
 from urllib.parse import parse_qs, unquote, urlsplit
 lazy from collections.abc import Iterator, Mapping
 
@@ -518,6 +518,7 @@ def fake_bouncy() -> FakeBouncy:
 
 
 class OopsieHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -527,6 +528,7 @@ class OopsieHandler(FakeHandler):
 
 
 class BouncyHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

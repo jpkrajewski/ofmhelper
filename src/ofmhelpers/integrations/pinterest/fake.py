@@ -4,7 +4,7 @@ import json
 import re
 import threading
 from functools import lru_cache
-from typing import Any
+from typing import Any, override
 from urllib.parse import parse_qs, urlsplit
 lazy from collections.abc import Mapping
 
@@ -185,6 +185,7 @@ def fake_pinterest() -> FakePinterest:
 
 
 class PinterestHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

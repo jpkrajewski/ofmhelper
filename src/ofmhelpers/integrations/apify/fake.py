@@ -6,7 +6,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 from functools import lru_cache
-from typing import Any, cast
+from typing import Any, cast, override
 from urllib.parse import urlsplit
 lazy from collections.abc import Iterable, Mapping
 
@@ -343,6 +343,7 @@ def fake_apify() -> FakeApify:
 
 
 class ApifyHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

@@ -2,7 +2,7 @@
 
 import threading
 from functools import lru_cache
-from typing import Any
+from typing import Any, override
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
@@ -125,6 +125,7 @@ def install(client: SyncClient) -> None:
 
 
 class HiggsfieldFilesHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

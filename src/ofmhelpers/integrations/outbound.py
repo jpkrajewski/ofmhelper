@@ -107,6 +107,7 @@ class FakeAdapter(BaseAdapter):
         response.encoding = "utf-8"
         return response
 
+    @override
     def close(self) -> None:
         pass
 

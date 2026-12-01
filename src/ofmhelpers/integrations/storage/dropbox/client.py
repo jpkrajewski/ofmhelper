@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from datetime import UTC
 from functools import lru_cache
 from types import MappingProxyType
-from typing import cast
+from typing import cast, override
 from urllib.parse import quote
 lazy from collections.abc import Iterator
 lazy from pathlib import Path
@@ -192,6 +192,7 @@ class DropboxDrive(StorageClient):
     def _folder_of(self, meta: FolderMetadata, parent_id: str) -> DriveFolder:
         return DriveFolder(id=meta.id, name=meta.name, parents=[parent_id])
 
+    @override
     def folder(self, folder_id: str) -> DriveFolder:
         if self._is_root(folder_id):
             return DriveFolder(id=folder_id, name=dropbox_constants().label)
@@ -201,6 +202,7 @@ class DropboxDrive(StorageClient):
             raise FolderGoneError(msg)
         return self._folder_of(meta, self._parent_id(meta.path_lower or ""))
 
+    @override
     def children(
         self,
         parent_id: str,
@@ -222,6 +224,7 @@ class DropboxDrive(StorageClient):
                 page = self._api.files_list_folder_continue(page.cursor)
         return items
 
+    @override
     def children_of(self, parent_ids: list[str]) -> DriveListing:
         return DriveListing(
             folders=[
@@ -230,6 +233,7 @@ class DropboxDrive(StorageClient):
             ],
         )
 
+    @override
     def find_folder(self, parent_id: str, name: str) -> DriveFolder | None:
         wanted = name.casefold()
         for item in self.children(parent_id, folders_only=True):
@@ -237,6 +241,7 @@ class DropboxDrive(StorageClient):
                 return DriveFolder(id=item.id, name=item.name, parents=[parent_id])
         return None
 
+    @override
     def create_folder(self, parent_id: str, name: str) -> DriveFolder:
         path = f"{self._path(parent_id)}/{name}"
         what = f"create folder {name!r}"
@@ -257,9 +262,11 @@ class DropboxDrive(StorageClient):
         logger.info("dropbox: created folder %r (%s)", name, made.metadata.id)
         return self._folder_of(made.metadata, parent_id)
 
+    @override
     def ensure_folder(self, parent_id: str, name: str) -> DriveFolder:
         return self.find_folder(parent_id, name) or self.create_folder(parent_id, name)
 
+    @override
     def rename(self, folder_id: str, name: str) -> DriveFolder:
         current = self._meta(folder_id)
         if not isinstance(current, FolderMetadata):
@@ -274,10 +281,12 @@ class DropboxDrive(StorageClient):
         logger.info("dropbox: renamed folder %s to %r", folder_id, name)
         return self._folder_of(moved.metadata, self._parent_id(path))
 
+    @override
     def file(self, file_id: str) -> DriveFile:
         meta = self._meta(file_id)
         return self._entry(meta, self._parent_id(meta.path_lower or ""))
 
+    @override
     def find_file(self, parent_id: str, name: str) -> DriveFile | None:
         wanted = name.casefold()
         for item in self.children(parent_id):
@@ -285,6 +294,7 @@ class DropboxDrive(StorageClient):
                 return item
         return None
 
+    @override
     def sheet(self, file_id: str) -> DriveSheet:
         downloaded = self.download(file_id)
         if not downloaded.name.lower().endswith(dropbox_constants().xlsx_suffix):
@@ -296,9 +306,11 @@ class DropboxDrive(StorageClient):
             logger.warning(msg, exc_info=exc)
             raise DriveError(msg) from exc
 
+    @override
     def find_sheet(self, parent_id: str, name: str) -> DriveFile | None:
         return self.find_file(parent_id, f"{name}{dropbox_constants().xlsx_suffix}")
 
+    @override
     def create_sheet(self, parent_id: str, name: str, content: bytes) -> DriveFile:
         file_name = f"{name}{dropbox_constants().xlsx_suffix}"
         target = f"{self._path(parent_id)}/{file_name}"
@@ -312,6 +324,7 @@ class DropboxDrive(StorageClient):
         logger.info("dropbox: made the sheet %r (%s)", file_name, meta.id)
         return self._entry(meta, parent_id)
 
+    @override
     def thumbnail(self, item: DriveFile, px: int) -> DriveThumb | None:
         if not _is_image(item.name):
             return None
@@ -324,12 +337,13 @@ class DropboxDrive(StorageClient):
         with response:
             return DriveThumb(content=response.content, media_type="image/jpeg")
 
+    @override
     def upload(
         self,
         parent_id: str,
         path: Path,
         name: str,
-        mime_type: str,  # noqa: ARG002
+        mime_type: str,
     ) -> DriveFile:
         target = f"{self._path(parent_id)}/{name}"
         c = dropbox_constants()
@@ -362,17 +376,20 @@ class DropboxDrive(StorageClient):
         logger.info("dropbox: uploaded %r (%s)", name, meta.id)
         return self._entry(meta, parent_id)
 
+    @override
     def trash_file(self, item_id: str) -> None:
         self._refuse_root(item_id, "trash")
         with _guard(f"trash {item_id}"):
             self._api.files_delete_v2(self._ref(item_id))
         logger.info("dropbox: trashed %s", item_id)
 
+    @override
     def web_url(self, item_id: str) -> str:
         if self._is_root(item_id):
             return dropbox_constants().my_drive_url
         return _web_url(self._meta(item_id).path_display or "")
 
+    @override
     def storage(self) -> DriveStorage:
         try:
             usage = self._api.users_get_space_usage()
@@ -387,6 +404,7 @@ class DropboxDrive(StorageClient):
             limit = None
         return DriveStorage(usage=usage.used, limit=limit)
 
+    @override
     def download(self, file_id: str) -> DriveDownload:
         self._refuse_root(file_id, "download")
         ref = self._ref(file_id)

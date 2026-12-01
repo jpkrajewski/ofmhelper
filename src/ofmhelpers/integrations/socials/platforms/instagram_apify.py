@@ -4,6 +4,7 @@ import logging
 import time
 from contextlib import contextmanager
 from types import MappingProxyType
+from typing import override
 lazy from collections.abc import Generator
 
 import requests
@@ -165,6 +166,7 @@ def one_apify_batch(runs: int, wait_s: float | None = None) -> Generator[bool]:
 class ApifyInstagramSource(AccountSource):
     key = "apify"
 
+    @override
     def scan(self, targets: list[ScanTarget]) -> Answers:
         answers = Answers()
         keys = settings.viral.api_keys

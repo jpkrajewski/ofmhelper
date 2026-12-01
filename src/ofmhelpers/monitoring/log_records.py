@@ -5,7 +5,7 @@ import json
 import logging
 import re
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any, cast, override
 
 from opentelemetry import trace
 from rq.job import get_current_job
@@ -49,6 +49,7 @@ def _redacted[T](value: T, *, name: str = "") -> T:
 
 
 class JsonFormatter(logging.Formatter):
+    @override
     def format(self, record: logging.LogRecord) -> str:
         record = cast("_LogRecord", record)
         try:
@@ -85,6 +86,7 @@ class JsonFormatter(logging.Formatter):
 
 
 class RedactFilter(logging.Filter):
+    @override
     def filter(self, record: logging.LogRecord) -> bool:
         record = cast("_LogRecord", record)
         record.msg = redact(str(record.msg))
@@ -103,6 +105,7 @@ class RedactFilter(logging.Filter):
 
 
 class ContextFilter(logging.Filter):
+    @override
     def filter(self, record: logging.LogRecord) -> bool:
         record = cast("_LogRecord", record)
         try:

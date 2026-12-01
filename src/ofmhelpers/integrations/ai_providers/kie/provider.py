@@ -1,5 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
+from typing import override
 lazy from collections.abc import Mapping
 lazy from pathlib import Path
 
@@ -24,12 +25,15 @@ class KieProvider(Provider):
         self.client = KieAIClient.from_env(api_key)
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         return settings.web.kie_ai_api_key_admin
 
+    @override
     def upload(self, path: Path, max_bytes: int | None = None) -> str:
         return self.client.upload_local_file(str(path), max_bytes=max_bytes)
 
+    @override
     def submit(self, spec: ModelSpec, payload: Payload, idempotency_key: str) -> str:
         return self.client.create_task(
             spec.model_id,
@@ -38,17 +42,21 @@ class KieProvider(Provider):
             callback_url=self.callback_url(idempotency_key),
         )
 
+    @override
     def callback_url(self, job_key: str) -> str:
         return self_heal.callback_url(self.name, job_key)
 
     @classmethod
+    @override
     def callback_task_id(cls, raw: bytes, headers: Mapping[str, str]) -> str | None:
         return callback.task_id(raw, headers)
 
     @classmethod
+    @override
     def callback_signed(cls) -> bool:
         return settings.kieai.webhook_hmac_key is not None
 
+    @override
     def status(self, task_id: str) -> TaskState:
         record = self.client.get_task(task_id)
         if record.state == SUCCESS:

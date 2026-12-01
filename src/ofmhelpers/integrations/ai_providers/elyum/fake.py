@@ -4,7 +4,7 @@ import json
 import re
 import threading
 from functools import lru_cache
-from typing import Any
+from typing import Any, override
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
@@ -183,6 +183,7 @@ def fake_elyum() -> FakeElyum:
 
 
 class ElyumFilesHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -200,6 +201,7 @@ class ElyumFilesHandler(FakeHandler):
 
 
 class ElyumApiHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

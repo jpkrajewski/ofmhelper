@@ -97,6 +97,7 @@ class ConfiguredWorker(Worker):
             dequeue_strategy,
         )
 
+    @override
     def perform_job(self, job: Job, queue: Queue, execution: Execution) -> bool:
         taken = QueueJob.taken(job, queue)
         try:

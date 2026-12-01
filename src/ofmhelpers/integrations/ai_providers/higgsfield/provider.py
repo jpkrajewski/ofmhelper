@@ -7,6 +7,7 @@ import math
 import mimetypes
 from contextlib import contextmanager
 from functools import cached_property, lru_cache
+from typing import override
 lazy from collections.abc import Iterator
 lazy from pathlib import Path
 
@@ -211,12 +212,14 @@ class HiggsfieldProvider(Provider):
             self.client = _sdk_client(api_key, s.base_url, s.request_timeout_s)
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         return settings.higgsfield.api_key_admin
 
     def _upload_cache_key(self, path: Path, max_bytes: int | None = None) -> str:
         return upload_cache_key("higgsfield", self.api_key, path, max_bytes)
 
+    @override
     def upload(self, path: Path, max_bytes: int | None = None) -> str:
         if not _takes(path) and path.suffix.lower() not in COPYABLE_SUFFIXES:
             msg = (
@@ -238,6 +241,7 @@ class HiggsfieldProvider(Provider):
         logger.info("higgsfield upload done: %s -> %s", sent, url)
         return url
 
+    @override
     def submit(self, spec: ModelSpec, payload: Payload, idempotency_key: str) -> str:
         key = _submit_key(idempotency_key, spec.model_id, payload)
         try:
@@ -255,6 +259,7 @@ class HiggsfieldProvider(Provider):
                 )
             raise
 
+    @override
     def status(self, task_id: str) -> TaskState:
         controller = self.client.get_request_controller(task_id)
         with _mapped_errors("status"):

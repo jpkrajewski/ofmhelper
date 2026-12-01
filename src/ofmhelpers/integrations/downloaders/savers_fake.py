@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import urllib.parse
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 from urllib.parse import parse_qs, urlsplit
 lazy from collections.abc import Mapping
 
@@ -139,6 +139,7 @@ class SaverHostHandler(FakeHandler):
     def __init__(self, host: str) -> None:
         self._host = host
 
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -159,6 +160,7 @@ class SaverHostHandler(FakeHandler):
 
 
 class SnapCdnHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

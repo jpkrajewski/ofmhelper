@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
+from typing import override
 lazy from collections.abc import Iterator
 
 from PIL import Image
@@ -185,6 +186,7 @@ class FakeDrive(StorageClient):
             },
         )
 
+    @override
     def folder(self, folder_id: str) -> DriveFolder:
         with self._state("folder") as state:
             chain = list(self._chain(state, folder_id))
@@ -198,6 +200,7 @@ class FakeDrive(StorageClient):
                 raise FolderTrashedError(msg)
             return DriveFolder(id=item.id, name=item.name, parents=list(item.parents))
 
+    @override
     def children(
         self,
         parent_id: str,
@@ -223,6 +226,7 @@ class FakeDrive(StorageClient):
             found.sort(key=lambda i: i.created, reverse=True)
             return [self._as_file(i) for i in found]
 
+    @override
     def children_of(self, parent_ids: list[str]) -> DriveListing:
         if not parent_ids:
             return DriveListing()
@@ -235,6 +239,7 @@ class FakeDrive(StorageClient):
             state.calls.append("children_of")
         return found
 
+    @override
     def find_folder(self, parent_id: str, name: str) -> DriveFolder | None:
         with self._state("find") as state:
             self._live(state, parent_id, f"Finding {name!r}")
@@ -251,6 +256,7 @@ class FakeDrive(StorageClient):
             oldest = min(found, key=lambda i: i.created)
             return DriveFolder(id=oldest.id, name=oldest.name)
 
+    @override
     def create_folder(
         self,
         parent_id: str,
@@ -266,19 +272,23 @@ class FakeDrive(StorageClient):
             made = self._new(state, name=name, parents=[parent_id], owner=owner)
             return DriveFolder(id=made.id, name=made.name)
 
+    @override
     def ensure_folder(self, parent_id: str, name: str) -> DriveFolder:
         return self.find_folder(parent_id, name) or self.create_folder(parent_id, name)
 
+    @override
     def rename(self, folder_id: str, name: str) -> DriveFolder:
         with self._state("rename") as state:
             item = self._live(state, folder_id, f"Renaming {folder_id} to {name!r}")
             item.name = name
             return DriveFolder(id=item.id, name=item.name)
 
+    @override
     def file(self, file_id: str) -> DriveFile:
         with self._state("file") as state:
             return self._as_file(self._live(state, file_id, f"File {file_id}"))
 
+    @override
     def find_file(self, parent_id: str, name: str) -> DriveFile | None:
         with self._state("find_file") as state:
             self._live(state, parent_id, f"Finding {name!r}")
@@ -294,9 +304,11 @@ class FakeDrive(StorageClient):
                 return None
             return self._as_file(min(found, key=lambda i: i.created))
 
+    @override
     def find_sheet(self, parent_id: str, name: str) -> DriveFile | None:
         return self.find_file(parent_id, name)
 
+    @override
     def create_sheet(
         self,
         parent_id: str,
@@ -317,6 +329,7 @@ class FakeDrive(StorageClient):
             )
             return self._as_file(made)
 
+    @override
     def sheet(self, file_id: str) -> DriveSheet:
         with self._state("sheet") as state:
             item = self._live(state, file_id, f"Sheet {file_id}")
@@ -328,6 +341,7 @@ class FakeDrive(StorageClient):
                 raise DriveError(msg)
             return item.sheet
 
+    @override
     def storage(self) -> DriveStorage:
         with self._state("storage") as state:
             return DriveStorage(usage=state.storage_used, limit=state.storage_limit)
@@ -337,16 +351,19 @@ class FakeDrive(StorageClient):
             state.storage_limit = limit
             state.storage_used = used
 
-    def thumbnail(self, item: DriveFile, px: int) -> DriveThumb | None:  # noqa: ARG002
+    @override
+    def thumbnail(self, item: DriveFile, px: int) -> DriveThumb | None:
         with self._state("thumbnail"):
             if not item.thumbnail_link:
                 return None
             return DriveThumb(content=_thumb_jpeg(), media_type="image/jpeg")
 
+    @override
     def download(self, file_id: str) -> DriveDownload:
         item = self.file(file_id)
         return DriveDownload(content=b"", name=item.name)
 
+    @override
     def upload(
         self,
         parent_id: str,
@@ -383,6 +400,7 @@ class FakeDrive(StorageClient):
             )
             return self._as_file(made)
 
+    @override
     def web_url(self, item_id: str) -> str:
         return gdrive_constants().folder_url.format(item_id)
 
@@ -458,6 +476,7 @@ class FakeDrive(StorageClient):
                 sheet=content,
             ).id
 
+    @override
     def trash_file(self, item_id: str) -> None:
         with self._state("trash_file") as state:
             self._live(state, item_id, f"File {item_id}").trashed = True
@@ -582,9 +601,11 @@ class FakePersonDrive(StorageClient):
             )
         return self.my_drive
 
+    @override
     def folder(self, folder_id: str) -> DriveFolder:
         return self._me().folder(self._id(folder_id))
 
+    @override
     def children(
         self,
         parent_id: str,
@@ -593,33 +614,43 @@ class FakePersonDrive(StorageClient):
     ) -> list[DriveFile]:
         return self._me().children(self._id(parent_id), folders_only=folders_only)
 
+    @override
     def children_of(self, parent_ids: list[str]) -> DriveListing:
         return self._me().children_of([self._id(p) for p in parent_ids])
 
+    @override
     def find_folder(self, parent_id: str, name: str) -> DriveFolder | None:
         return self._me().find_folder(self._id(parent_id), name)
 
+    @override
     def create_folder(self, parent_id: str, name: str) -> DriveFolder:
         return self._me().create_folder(self._id(parent_id), name, owner=self.email)
 
+    @override
     def ensure_folder(self, parent_id: str, name: str) -> DriveFolder:
         return self.find_folder(parent_id, name) or self.create_folder(parent_id, name)
 
+    @override
     def rename(self, folder_id: str, name: str) -> DriveFolder:
         return self._me().rename(folder_id, name)
 
+    @override
     def file(self, file_id: str) -> DriveFile:
         return self._me().file(file_id)
 
+    @override
     def find_file(self, parent_id: str, name: str) -> DriveFile | None:
         return self._me().find_file(self._id(parent_id), name)
 
+    @override
     def sheet(self, file_id: str) -> DriveSheet:
         return self._me().sheet(file_id)
 
+    @override
     def find_sheet(self, parent_id: str, name: str) -> DriveFile | None:
         return self._me().find_sheet(self._id(parent_id), name)
 
+    @override
     def create_sheet(self, parent_id: str, name: str, content: bytes) -> DriveFile:
         return self._me().create_sheet(
             self._id(parent_id),
@@ -628,15 +659,19 @@ class FakePersonDrive(StorageClient):
             owner=self.email,
         )
 
+    @override
     def thumbnail(self, item: DriveFile, px: int) -> DriveThumb | None:
         return self._me().thumbnail(item, px)
 
+    @override
     def download(self, file_id: str) -> DriveDownload:
         return self._me().download(self._id(file_id))
 
+    @override
     def storage(self) -> DriveStorage:
         return self._me().storage()
 
+    @override
     def upload(
         self,
         parent_id: str,
@@ -652,9 +687,11 @@ class FakePersonDrive(StorageClient):
             owner=self.email,
         )
 
+    @override
     def web_url(self, item_id: str) -> str:
         return self._me().web_url(item_id)
 
+    @override
     def trash_file(self, item_id: str) -> None:
         self._me().trash_file(item_id)
 

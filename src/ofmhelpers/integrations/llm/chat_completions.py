@@ -7,7 +7,7 @@ import tempfile
 from http import HTTPStatus
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, ClassVar
+from typing import Any, ClassVar, override
 lazy from collections.abc import Mapping
 
 import httpx
@@ -162,6 +162,7 @@ class ChatCompletionsLLM(LLMProvider):
             transport=transport,
         )
 
+    @override
     def _ask(self, prompt: Prompt, answer: type[BaseModel], timeout_s: float) -> Reply:
         schema = strict_schema(answer)
         temperature = self._temperature(prompt)

@@ -2,6 +2,7 @@
 
 import logging
 import time
+from typing import override
 lazy from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict
@@ -100,9 +101,11 @@ def _stats(
 class ApifyXSource(AccountSource):
     key = "apify"
 
+    @override
     def scan(self, targets: list[ScanTarget]) -> Answers:
         return self.scan_saving(targets, _not_saved)
 
+    @override
     def scan_saving(self, targets: list[ScanTarget], landed: Landed) -> Answers:
         answers = Answers()
         keys = settings.viral.api_keys

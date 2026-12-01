@@ -2,6 +2,7 @@
 
 import logging
 import time
+from typing import override
 
 import requests
 from pydantic import BaseModel, TypeAdapter
@@ -75,12 +76,15 @@ def _reels(
 
 
 class InstagramPlatform(InstagramNames, Platform):
+    @override
     def proxies(self) -> list[str]:
         return settings.instagram.proxy_urls
 
+    @override
     def api_source(self) -> AccountSource:
         return ApifyInstagramSource()
 
+    @override
     def fetch(
         self,
         handle: str,

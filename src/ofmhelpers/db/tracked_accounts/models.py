@@ -4,7 +4,7 @@ import re
 from abc import ABC, abstractmethod
 from functools import lru_cache
 from types import MappingProxyType
-from typing import ClassVar
+from typing import ClassVar, override
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict
@@ -28,9 +28,11 @@ class InstagramNames(PlatformNames):
     key = "instagram"
     label = "Instagram"
 
+    @override
     def handle(self, text: str) -> str:
         return ProfileHandle(username=text).username
 
+    @override
     def profile_url(self, handle: str) -> str:
         return f"https://www.instagram.com/{handle}/"
 
@@ -71,9 +73,11 @@ class SnapchatNames(PlatformNames):
     key = "snapchat"
     label = "Snapchat"
 
+    @override
     def handle(self, text: str) -> str:
         return _SNAPCHAT.bare(text)
 
+    @override
     def profile_url(self, handle: str) -> str:
         return f"https://www.snapchat.com/@{handle}"
 
@@ -82,9 +86,11 @@ class XNames(PlatformNames):
     key = "x"
     label = "X"
 
+    @override
     def handle(self, text: str) -> str:
         return _X.bare(text)
 
+    @override
     def profile_url(self, handle: str) -> str:
         return f"https://x.com/{handle}"
 

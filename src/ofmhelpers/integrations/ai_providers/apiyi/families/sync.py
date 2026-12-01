@@ -5,6 +5,7 @@ import logging
 import secrets
 from abc import abstractmethod
 from pathlib import Path
+from typing import override
 
 from pydantic import BaseModel, Field
 
@@ -49,6 +50,7 @@ class SyncImages(Family):
     @abstractmethod
     def make(self, client: ApiyiClient, spec: ModelSpec, payload: Payload) -> Made: ...
 
+    @override
     def submit(
         self,
         client: ApiyiClient,
@@ -78,7 +80,8 @@ class SyncImages(Family):
         )
         return own
 
-    def status(self, client: ApiyiClient, task_id: str) -> TaskState:  # noqa: ARG002
+    @override
+    def status(self, client: ApiyiClient, task_id: str) -> TaskState:
         record = _results_dir() / f"{task_id}.json"
         if not record.is_file():
             return TaskState(
@@ -88,7 +91,8 @@ class SyncImages(Family):
         results = Recorded.model_validate_json(record.read_text()).results
         return TaskState(state=TaskStatus.DONE, urls=results)
 
-    def download(self, client: ApiyiClient, url: str, dest: Path) -> Path | None:  # noqa: ARG002
+    @override
+    def download(self, client: ApiyiClient, url: str, dest: Path) -> Path | None:
         path = local_path(url)
         if path is None:
             return None

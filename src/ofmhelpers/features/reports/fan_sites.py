@@ -3,6 +3,7 @@
 import logging
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
+from typing import override
 
 from pydantic import BaseModel
 
@@ -43,9 +44,11 @@ class StackedSite(FanSite):
             for r in reachable(StackedKeys().keys())
         }
 
+    @override
     def models(self) -> list[str]:
         return sorted(self._reach)
 
+    @override
     def stats(self, username: str) -> FanStats | None:
         found = self._reach.get(username)
         if found is None:
@@ -78,9 +81,11 @@ class FanvueSite(FanSite):
             if t.platform == self.platform
         }
 
+    @override
     def models(self) -> list[str]:
         return chats.models(self.platform)
 
+    @override
     def stats(self, username: str) -> FanStats | None:
         if not settings.fanvue.event_secret:
             return None

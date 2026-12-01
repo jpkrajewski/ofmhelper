@@ -3,7 +3,7 @@ import logging
 import re
 import time
 from http import HTTPStatus
-from typing import Any
+from typing import Any, override
 lazy from collections.abc import Mapping
 
 import httpx
@@ -59,15 +59,18 @@ class GeminiLLM(LLMProvider):
     media = frozenset(MediaKind)
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         keys = settings.llm.gemini_keys
         return keys[0] if keys else None
 
     @classmethod
+    @override
     def default_keys(cls) -> list[str]:
         return settings.llm.gemini_keys
 
     @classmethod
+    @override
     def default_model(cls) -> str:
         return settings.llm.gemini_model
 
@@ -82,6 +85,7 @@ class GeminiLLM(LLMProvider):
         )
         return genai.Client(api_key=self.api_key, http_options=options)
 
+    @override
     def _ask(self, prompt: Prompt, answer: type[BaseModel], timeout_s: float) -> Reply:
         ends = time.monotonic() + timeout_s
         uploaded: list[str] = []

@@ -1,5 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
+from typing import override
 from urllib.parse import urlencode
 
 from pydantic import BaseModel, SecretStr
@@ -50,9 +51,11 @@ class Google(Provider):
     linkable = True
     connects_drive = True
 
+    @override
     def configured(self) -> bool:
         return settings.signin.google_configured
 
+    @override
     def consent_url(
         self,
         redirect_uri: str,
@@ -83,6 +86,7 @@ class Google(Provider):
             query["prompt"] = "select_account"
         return f"{AUTH_URL}?{urlencode(query)}"
 
+    @override
     def exchange(self, code: str, redirect_uri: str, verifier: str) -> TokenReply:
         oauth = _client()
         form = {
@@ -96,6 +100,7 @@ class Google(Provider):
             form["code_verifier"] = verifier
         return token_request(TOKEN_URL, form, self.label)
 
+    @override
     def identity(self, reply: TokenReply, nonce: str) -> Identity:
         found = checked(
             claims(reply.id_token),
