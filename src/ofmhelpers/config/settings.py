@@ -1796,11 +1796,6 @@ class GDriveSettings(BaseSettings):
         validation_alias="OFM_GDRIVE_LIST_WORKERS",
     )
     thumb_px: int = Field(default=400, ge=32, validation_alias="OFM_GDRIVE_THUMB_PX")
-    upload_stale_s: int = Field(
-        default=3600,
-        ge=60,
-        validation_alias="OFM_GDRIVE_UPLOAD_STALE_S",
-    )
     space_retry_s: int = Field(
         default=60,
         ge=5,
@@ -1843,6 +1838,11 @@ class StorageSettings(BaseSettings):
         validation_alias="OFM_STORAGE_CLEAN_TIMEOUT_S",
     )
     start_lock_s: int = Field(default=10, ge=1, validation_alias="OFM_STORAGE_LOCK_S")
+    upload_stale_s: int = Field(
+        default=3600,
+        ge=60,
+        validation_alias="OFM_STORAGE_UPLOAD_STALE_S",
+    )
 
 
 class RepurposeSettings(BaseSettings):
