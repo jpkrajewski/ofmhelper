@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import threading
 from functools import lru_cache
 from typing import Any
@@ -14,6 +13,7 @@ lazy from higgsfield_client import SyncClient
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
+from ofmhelpers.utils.sequence import IdSequence
 
 FAKE_KEY = "fake-hf-id:fake-hf-secret"
 FILES_HOST = "fake-files.higgsfield.ai"
@@ -27,7 +27,7 @@ class FakeHiggsfield:
         self.submitted: list[str] = []
         self.keys: dict[str, str] = {}
         self.lose_next = False
-        self._ids = itertools.count(1)
+        self._ids = IdSequence()
         self._lock = threading.Lock()
 
     def _answer(self, request: httpx.Request) -> httpx.Response:
@@ -39,7 +39,7 @@ class FakeHiggsfield:
         base = settings.higgsfield.base_url.rstrip("/")
         path = url.path
         if path == "/files/generate-upload-url":
-            number = next(self._ids)
+            number = self._ids.take()
             return httpx.Response(
                 200,
                 json={
@@ -55,7 +55,7 @@ class FakeHiggsfield:
             with self._lock:
                 request_id = self.keys.get(key) if key else None
                 if request_id is None:
-                    request_id = f"fake-hf-{next(self._ids):06d}"
+                    request_id = f"fake-hf-{self._ids.take():06d}"
                     self.requests[request_id] = {"model": model, "polls": 0}
                     self.submitted.append(request_id)
                 if key:

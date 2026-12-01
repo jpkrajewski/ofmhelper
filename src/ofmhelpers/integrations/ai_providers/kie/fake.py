@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import json
 import threading
 from functools import lru_cache
@@ -13,6 +12,7 @@ lazy import requests
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
+from ofmhelpers.utils.sequence import IdSequence
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
 
 FAKE_KEY = "fake-kie-key"
@@ -25,7 +25,7 @@ class FakeKie:
         self.polls_until_done = polls_until_done
         self.tasks: dict[str, dict[str, Any]] = {}
         self.created: list[str] = []
-        self._ids = itertools.count(1)
+        self._ids = IdSequence()
         self._lock = threading.Lock()
 
     @staticmethod
@@ -35,7 +35,7 @@ class FakeKie:
     def upload(self, request: requests.PreparedRequest) -> FakeReply:
         if not self._authorised(request):
             return FakeReply.json_body({"success": False, **_DENIED})
-        number = next(self._ids)
+        number = self._ids.take()
         return FakeReply.json_body(
             {
                 "success": True,
@@ -51,7 +51,7 @@ class FakeKie:
         body = request.body if isinstance(request.body, (str, bytes)) else b"{}"
         model = json.loads(body or b"{}").get("model", "")
         with self._lock:
-            task_id = f"fake-task-{next(self._ids):06d}"
+            task_id = f"fake-task-{self._ids.take():06d}"
             self.tasks[task_id] = {"model": model, "polls": 0}
             self.created.append(task_id)
         return FakeReply.json_body(

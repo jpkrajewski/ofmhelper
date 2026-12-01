@@ -2,7 +2,6 @@
 
 import logging
 import time
-from itertools import islice
 
 import requests
 from pydantic import BaseModel, TypeAdapter
@@ -65,7 +64,14 @@ def _reels(
             full = None
         if full is not None:
             return _Reels(summaries=full, limited=False)
-    return _Reels(summaries=list(islice(client.reels(user_id), cap + 1)), limited=True)
+    reels = client.reels(user_id)
+    summaries: list[ReelSummary] = []
+    while len(summaries) <= cap:
+        reel = next(reels, None)
+        if reel is None:
+            break
+        summaries.append(reel)
+    return _Reels(summaries=summaries, limited=True)
 
 
 class InstagramPlatform(InstagramNames, Platform):

@@ -2,7 +2,6 @@
 
 import logging
 import time
-from itertools import islice
 from types import MappingProxyType
 lazy from collections.abc import Iterator
 
@@ -87,7 +86,13 @@ def scan_profile(  # noqa: PLR0913, PLR0917
         msg = "profile is private"
         raise ProfilePrivateError(msg)
     since = time.time() - max_age_s
-    recent = list(islice(_recent(client.reels(profile.user_id), since), limit))
+    newest_first = _recent(client.reels(profile.user_id), since)
+    recent: list[ReelSummary] = []
+    while len(recent) < limit:
+        summary = next(newest_first, None)
+        if summary is None:
+            break
+        recent.append(summary)
     viral = [s for s in recent if (s.play_count or 0) >= min_views]
     bulk = (
         _bulk_media(client, profile.username, {s.code for s in viral}, since)

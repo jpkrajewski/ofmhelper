@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import json
 import threading
 from functools import lru_cache
@@ -13,6 +12,7 @@ import requests
 from ofmhelpers.integrations.ai_providers.apiyi.fake_families import FakeFamilies
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
+from ofmhelpers.utils.sequence import IdSequence
 
 FAKE_KEY = "sk-fakeApiyiKey0123456789abcdefghijklmnopqrstuv"
 HOST = "api.apiyi.com"
@@ -64,7 +64,7 @@ class FakeApiyi:
         self.model_lists = 0
         self.key_models: dict[str, list[str]] = {}
         self.families = FakeFamilies(polls_until_done)
-        self._ids = itertools.count(1)
+        self._ids = IdSequence()
         self._lock = threading.Lock()
 
     def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
@@ -105,7 +105,7 @@ class FakeApiyi:
             self.created.append(body)
             if refused:
                 return error(*refused)
-            task_id = f"00000000-0000-4000-8000-{next(self._ids):012d}"
+            task_id = f"00000000-0000-4000-8000-{self._ids.take():012d}"
             failure, self.fail_next = self.fail_next, None
             self.tasks[task_id] = {
                 "polls": 0,

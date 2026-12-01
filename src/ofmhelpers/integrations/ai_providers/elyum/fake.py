@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import json
 import re
 import threading
@@ -14,6 +13,7 @@ import requests
 from ofmhelpers.integrations.ai_providers.schema import OutputKind
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
+from ofmhelpers.utils.sequence import IdSequence
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
 
 FAKE_KEY = "ek_live_fake-elyum-key"
@@ -52,7 +52,7 @@ class FakeElyum:
         self.fail_next: tuple[str, str] | None = None
         self.lose_next = False
         self.uploads: list[str] = []
-        self._ids = itertools.count(1)
+        self._ids = IdSequence()
         self._lock = threading.Lock()
 
     def handle(self, request: requests.PreparedRequest) -> FakeReply:
@@ -78,7 +78,7 @@ class FakeElyum:
         found = _FILENAME.search(raw)
         name = found.group(1).decode() if found else "upload"
         with self._lock:
-            number = next(self._ids)
+            number = self._ids.take()
             self.uploads.append(name)
         return FakeReply.json_body(
             {
@@ -104,7 +104,7 @@ class FakeElyum:
             self.created.append((body, key))
             if refused:
                 return error(*refused)
-            generation_id = f"g_{next(self._ids):06d}"
+            generation_id = f"g_{self._ids.take():06d}"
             failure, self.fail_next = self.fail_next, None
             self.generations[generation_id] = {
                 "id": generation_id,

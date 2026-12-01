@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import re
 import subprocess
 import time
@@ -271,7 +270,9 @@ def test_a_gallery_that_cannot_load_is_asked_again_slower_and_slower(va: Session
     while len(asked) < 3 and time.monotonic() < deadline:
         va.page.wait_for_timeout(200)
 
-    gaps = [later - earlier for earlier, later in itertools.pairwise(asked)]
+    gaps: list[float] = []
+    for index in range(1, len(asked)):
+        gaps.append(asked[index] - asked[index - 1])
     assert len(asked) >= 3
     assert gaps[0] > 0.8
     assert gaps[1] > 1.5

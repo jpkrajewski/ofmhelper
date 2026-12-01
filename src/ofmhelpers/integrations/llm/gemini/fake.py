@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import json
 import threading
 from functools import lru_cache
@@ -11,6 +10,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.integrations.llm.fakes import example, field
+from ofmhelpers.utils.sequence import IdSequence
 
 FAKE_KEY = "fake-gemini-key"
 FAKE_KEY_2 = "fake-gemini-key-2"
@@ -71,7 +71,7 @@ class FakeGemini:
         self.processing_fails = False
         self._replies: list[httpx.Response | str] = []
         self._uploads: dict[str, dict[str, Any]] = {}
-        self._ids = itertools.count(1)
+        self._ids = IdSequence()
         self._lock = threading.Lock()
 
     def answer_next(self, answer: dict[str, Any] | str) -> None:
@@ -191,7 +191,7 @@ class FakeGemini:
         return None
 
     def _start_upload(self, body: dict[str, Any]) -> httpx.Response:
-        upload_id = str(next(self._ids))
+        upload_id = str(self._ids.take())
         with self._lock:
             self._uploads[upload_id] = {"meta": body.get("file", {}), "size": 0}
         upload_url = (

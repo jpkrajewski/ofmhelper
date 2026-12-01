@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import json
 import logging
 import subprocess
@@ -172,13 +171,11 @@ def _bands(pcm: np.ndarray) -> np.ndarray:
     spec = np.abs(np.fft.rfft(pcm[idx] * np.hanning(_FRAME), axis=1)) ** 2
     freqs = np.fft.rfftfreq(_FRAME, 1 / _RATE)
     edges = np.geomspace(80, 7600, _BANDS + 1)
-    out = np.stack(
-        [
-            spec[:, (freqs >= lo) & (freqs < hi)].sum(axis=1)
-            for lo, hi in itertools.pairwise(edges)
-        ],
-        axis=1,
-    )
+    band_energies: list[np.ndarray] = []
+    for index in range(len(edges) - 1):
+        in_band = (freqs >= edges[index]) & (freqs < edges[index + 1])
+        band_energies.append(spec[:, in_band].sum(axis=1))
+    out = np.stack(band_energies, axis=1)
     return 10 * np.log10(out + 1e-10)
 
 

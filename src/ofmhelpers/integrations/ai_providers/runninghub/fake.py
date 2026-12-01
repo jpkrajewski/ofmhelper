@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import json
 import threading
 from functools import lru_cache
@@ -14,6 +13,7 @@ lazy import requests
 from ofmhelpers.integrations.ai_providers.schema import OutputKind
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
+from ofmhelpers.utils.sequence import IdSequence
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
 
 FAKE_KEY = "fake-runninghub-key"
@@ -56,7 +56,7 @@ class FakeRunningHub:
         self.refuse_next: tuple[int, str] | None = None
         self.fail_next: tuple[int, str] | None = None
         self.uploads: list[str] = []
-        self._ids = itertools.count(1)
+        self._ids = IdSequence()
         self._lock = threading.Lock()
 
     def handle(self, request: requests.PreparedRequest) -> FakeReply:
@@ -72,7 +72,7 @@ class FakeRunningHub:
             task_id = str(body.get("taskId", "")) if path == f"{_API}query" else ""
             return _refused(806, "APIKEY_USER_NOT_FOUND", task_id)
         if path == f"{_API}media/upload/binary":
-            number = next(self._ids)
+            number = self._ids.take()
             with self._lock:
                 self.uploads.append(str(number))
             return FakeReply.json_body(
@@ -98,7 +98,7 @@ class FakeRunningHub:
             self.submitted.append((model, body))
             if refused:
                 return _refused(*refused)
-            task_id = f"20{next(self._ids):017d}"
+            task_id = f"20{self._ids.take():017d}"
             failure, self.fail_next = self.fail_next, None
             self.tasks[task_id] = {"model": model, "polls": 0, "failure": failure}
         return TaskBody(task_id=task_id, status="QUEUED").reply()

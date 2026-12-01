@@ -3,7 +3,6 @@
 import logging
 import random
 import time
-from itertools import groupby
 
 from pydantic import BaseModel, ConfigDict
 
@@ -40,9 +39,12 @@ def run_round() -> None:
             logger.warning("distribution: %s pin(s) cut off by a restart, retried", cut)
     channels = sorted(store.repository().running(), key=lambda c: c.user_id)
     if settings.gdrive.sweeping(production=settings.infra.production):
-        for user_id, mine in groupby(channels, key=lambda c: c.user_id):
+        by_user: dict[int, list[Channel]] = {}
+        for channel in channels:
+            by_user.setdefault(channel.user_id, []).append(channel)
+        for user_id, mine in by_user.items():
             storage = storage_of(user_id, interactive=False)
-            _fill(_sources(user_id, storage), list(mine))
+            _fill(_sources(user_id, storage), mine)
     if not s.scheduled(production=settings.infra.production):
         return
     started = limited = 0

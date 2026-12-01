@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 lazy from pathlib import Path
 
 from pydantic import BaseModel
@@ -53,10 +52,15 @@ def _pair(a: Path, b: Path) -> Pair:
 
 
 def cross_pairs(clips: list[Path], out: Path) -> Calibration:
+    pairs: list[Pair] = []
+    for first_index, first in enumerate(clips):
+        for second_index, second in enumerate(clips):
+            if first_index != second_index:
+                pairs.append(_pair(first, second))
     made = Calibration(
         sscd_threshold=sscd.threshold() if sscd.available() else None,
         tmk_threshold=tmk.THRESHOLD if tmk.available() else None,
-        pairs=[_pair(a, b) for a, b in itertools.permutations(clips, 2)],
+        pairs=pairs,
     )
     (out / "calibration.json").write_text(
         made.model_dump_json(indent=2),

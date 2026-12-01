@@ -251,6 +251,9 @@ ignore-variadic-names = true
     "S607",  # fixed-argv subprocess, never shell
 ]
 "alembic/**" = ["INP001", "ANN"]
+# The rest-api skill's doc builder (skills are the main session's to edit):
+# its pairwise loop waits for that edit.
+".claude/skills/rest-api/build.py" = ["TID251"]
 # Claude Code hooks: standalone scripts the harness runs.
 ".claude/**" = [
     "INP001",
@@ -266,6 +269,8 @@ ban-relative-imports = "all"
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 # Owner 2026-11-13: one way to hold data. A class of fields is a Pydantic model.
 "dataclasses".msg = "Use a Pydantic model: class X(BaseModel): model_config = ConfigDict(frozen=True)."
+# Owner bans itertools (code-rules): chains of pairwise/groupby/islice read as puzzles.
+"itertools".msg = "An explicit for loop with a typed accumulator (Go style); owner bans itertools."
 
 [tool.ruff.format]
 docstring-code-format = true

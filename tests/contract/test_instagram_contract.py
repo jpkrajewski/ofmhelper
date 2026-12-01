@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import time
 import uuid
 
@@ -14,7 +13,11 @@ from ofmhelpers.integrations.instagram import (
     ProfileNotFoundError,
     scan_profile,
 )
-from ofmhelpers.integrations.instagram.models import GLOBAL_CDN_HOST, Profile
+from ofmhelpers.integrations.instagram.models import (
+    GLOBAL_CDN_HOST,
+    Profile,
+    ReelSummary,
+)
 
 PROFILE = {"fake": "sheep_love33", "real": "instagram"}
 _INSTAGRAM_LAUNCH = 1286323200
@@ -41,7 +44,13 @@ def test_a_public_profile_has_followers(backend):
 
 def test_its_reels_tab_lists_codes_views_and_post_times(backend):
     client, profile = _open(PROFILE[backend])
-    reels = list(itertools.islice(client.reels(profile.user_id), 5))
+    listed = client.reels(profile.user_id)
+    reels: list[ReelSummary] = []
+    while len(reels) < 5:
+        reel = next(listed, None)
+        if reel is None:
+            break
+        reels.append(reel)
     assert reels
     for reel in reels:
         assert reel.code

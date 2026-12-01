@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import math
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -571,12 +570,16 @@ class FollowerChart(BaseModel):
         ]
         runs: list[list[ChartPoint]] = [[points[0]]]
         gaps: list[str] = []
-        for i, (prev, p) in enumerate(itertools.pairwise(points)):
-            if slot[i + 1] - slot[i] > gap_s:
-                gaps.append(f"M{prev.x:.2f} {prev.y:.2f}L{p.x:.2f} {p.y:.2f}")
-                runs.append([p])
+        for index in range(1, len(points)):
+            earlier = points[index - 1]
+            point = points[index]
+            if slot[index] - slot[index - 1] > gap_s:
+                gaps.append(
+                    f"M{earlier.x:.2f} {earlier.y:.2f}L{point.x:.2f} {point.y:.2f}",
+                )
+                runs.append([point])
             else:
-                runs[-1].append(p)
+                runs[-1].append(point)
         dotted = {0, len(points) - 1} | {
             points.index(r[0]) for r in runs if len(r) == 1
         }
@@ -627,8 +630,10 @@ def _day_ticks(t0: float, span_t: float) -> list[XTick]:
 
 def _steps() -> Iterator[int]:
     yield from (1, 2, 5)
-    for magnitude in itertools.count(1):
+    magnitude = 1
+    while True:
         yield from (int(m * 10**magnitude) for m in (1, 2, 2.5, 5))
+        magnitude += 1
 
 
 class _YAxis(BaseModel):

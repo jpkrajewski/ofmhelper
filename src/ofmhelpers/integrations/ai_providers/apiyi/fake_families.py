@@ -1,7 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
 import base64
-import itertools
 import json
 import re
 import threading
@@ -12,6 +11,7 @@ lazy import requests
 
 from ofmhelpers.integrations.outbound import FakeReply
 from ofmhelpers.media import fake_media
+from ofmhelpers.utils.sequence import IdSequence
 
 FILES_HOST = "fake-oss.apiyi.com"
 _PART = re.compile(
@@ -59,7 +59,7 @@ class FakeFamilies:
         self.gemini_next: dict[str, Any] | None = None
         self.veo_url = True
         self.tasks: dict[str, dict[str, Any]] = {}
-        self._ids = itertools.count(1)
+        self._ids = IdSequence()
         self._lock = threading.Lock()
 
     def handle(self, request: requests.PreparedRequest, path: str) -> FakeReply | None:
@@ -136,7 +136,7 @@ class FakeFamilies:
             model.startswith(("seedream", "flux"))
             or body.get("response_format") == "url"
         ):
-            url = f"https://{FILES_HOST}/images/{next(self._ids)}.png"
+            url = f"https://{FILES_HOST}/images/{self._ids.take()}.png"
             return FakeReply.json_body({"created": 1, "data": [{"url": url}]})
         return FakeReply.json_body({"created": 1, "data": [{"b64_json": _png_b64()}]})
 
@@ -149,7 +149,7 @@ class FakeFamilies:
         if request.method == "POST":
             body = self._json(request).values
             self._record(path, body)
-            task_id = f"cgt-2026110600000{next(self._ids)}-fake"
+            task_id = f"cgt-2026110600000{self._ids.take()}-fake"
             with self._lock:
                 self.tasks[task_id] = {"polls": 0}
             return FakeReply.json_body({"id": task_id})
@@ -209,7 +209,7 @@ class FakeFamilies:
                 "parse_request_failed",
                 "cannot unmarshal number into Go struct field of type string",
             )
-        task_id = f"task_fake{next(self._ids)}"
+        task_id = f"task_fake{self._ids.take()}"
         with self._lock:
             self.tasks[task_id] = {"polls": 0}
         return FakeReply.json_body(
