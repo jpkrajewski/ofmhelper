@@ -5,7 +5,7 @@ import time
 from typing import Any
 lazy from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from redis.exceptions import RedisError
 
 from ofmhelpers.cache import get_redis
@@ -33,7 +33,8 @@ def record_use(user_id: int, path: Path) -> None:
         logger.warning("could not record use of %s", path, exc_info=True)
 
 
-class UsedRef(BaseModel, frozen=True):
+class UsedRef(BaseModel):
+    model_config = ConfigDict(frozen=True)
     path: str
     used_at: float
 

@@ -4,7 +4,7 @@ from functools import lru_cache
 from importlib import resources
 from types import MappingProxyType
 
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from ofmhelpers.db.devices.catalog.schema import (
     CameraLayout,
@@ -40,7 +40,9 @@ __all__ = [
 ]
 
 
-class ListedModel(BaseModel, frozen=True):
+class ListedModel(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     family: Family
     model: PhoneModel
 

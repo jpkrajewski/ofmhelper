@@ -78,6 +78,12 @@ def _login(device_id: int, service: str, username: str) -> int:
     return added.id
 
 
+def _lose_login(login_id: int) -> None:
+    with session_scope() as s:
+        s.execute(text("DELETE FROM logins WHERE id = :id"), {"id": login_id})
+    devices._repository()._cache.bump()
+
+
 def _account(drive: FakeDrive, handle: str, owner: str = "Anna") -> str:
     (account,) = drive.named(f"{handle} - {owner}", ROOT)
     return account
@@ -90,7 +96,7 @@ def _posted(drive: FakeDrive, handle: str, owner: str = "Anna") -> str:
 
 def _board() -> DriveBoard:
     owner = users.agency_id()
-    return drive_client.storage_of(owner, interactive=True).folders.board()
+    return drive_client.storage_of(owner, interactive=True).uploads.folders.board()
 
 
 def _stored(handle: str = "ann.ig"):
@@ -378,7 +384,7 @@ def test_a_login_deleted_while_its_folder_is_made_is_skipped_and_nothing_is_dele
     def create_then_lose_the_login(parent: str, name: str, **who):
         made = real_create(parent, name, **who)
         if name == "ann.ig - Anna":
-            devices.remove_login(gone_phone, gone)
+            _lose_login(gone)
         return made
 
     monkeypatch.setattr(drive, "create_folder", create_then_lose_the_login)
@@ -416,14 +422,14 @@ def test_a_login_on_two_phones_gets_one_folder(drive):
     assert storage_jobs.sync().created == ["ann.ig - Anna"]
 
 
-def test_deleting_the_login_forgets_its_folders_and_history(drive):
+def test_a_login_off_its_phone_keeps_its_folder_and_history(drive):
     phone = _phone("Phone 01")
     login = _login(phone, "instagram", "ann.ig")
     storage_jobs.sync()
     drive.add_file(_posted(drive, "ann.ig"), "reel.mp4", "video/mp4")
     storage_jobs.sync()
     devices.remove_login(phone, login)
-    assert store.account_folders().folders == []
+    assert [f.login_id for f in store.account_folders().folders] == [login]
     assert drive.named("ann.ig - Anna", ROOT)
 
 
@@ -496,7 +502,7 @@ def test_uploaded_today_tells_clone_uploads_from_files_put_there_by_hand(drive):
     assert (bob.clone, bob.manual, bob.total) == (0, 0, 0)
     saved = (
         drive_client.storage_of(users.agency_id(), interactive=True)
-        .folders.saved_board()
+        .uploads.folders.saved_board()
         .cards
     )
     assert {c.target.handle: c.uploaded_today for c in saved} == cards
@@ -1240,7 +1246,7 @@ def test_removed_on_accounts_it_leaves_the_phones_and_drive_password_kept(drive)
     assert storage_jobs.sync().created == []
 
 
-def test_off_its_last_phone_it_leaves_accounts_and_drive(drive):
+def test_off_its_last_phone_it_keeps_its_account_and_drive_folder(drive):
     phone = _phone("Phone 01")
     login, _ = _tracked_login(phone)
     storage_jobs.sync()
@@ -1249,9 +1255,27 @@ def test_off_its_last_phone_it_leaves_accounts_and_drive(drive):
     r = _client().post(f"/phones/{phone}/logins/{login}/delete")
 
     assert r.status_code == 200
-    assert drive.item(folder).trashed
-    assert "ann.ig" not in [a.handle for a in list_accounts()]
+    assert not drive.item(folder).trashed
+    assert "ann.ig" in [a.handle for a in list_accounts()]
     assert devices.archived_logins() == []
+    assert [x.id for x in devices.phoneless_logins(users.agency_id())] == [login]
+    storage_jobs.sync()
+    assert not drive.item(folder).trashed
+    assert drive.item(folder).name == "ann.ig - Anna"
+    page = _client().get("/drive").text
+    assert f'data-login="{login}"' in page
+    assert "No phone" in page
+    assert f'href="/drive/folders/{folder}"' in page
+    assert "data-no-phone" in page
+    assert store.account_folders().get(login) is not None
+    assert [c.target.login_id for c in _board().cards] == []
+    assert "ann.ig" not in _client().get("/threads").text
+    assert "ann.ig" not in _client().get("/trials").text
+
+    other = _phone("Phone 02")
+    assert _client().put(f"/phones/{other}/logins/{login}", json={}).status_code == 200
+    storage_jobs.sync()
+    assert _account(drive, "ann.ig") == folder
 
 
 def test_off_one_of_two_phones_it_stays_everywhere(drive):
@@ -1267,18 +1291,20 @@ def test_off_one_of_two_phones_it_stays_everywhere(drive):
     assert "ann.ig" in [a.handle for a in list_accounts()]
 
 
-def test_a_deleted_phone_takes_only_its_own_accounts_along(drive):
+def test_a_deleted_phone_moves_its_accounts_to_accounts_without_phones(drive):
     one, two = _phone("Phone 01"), _phone("Phone 02", owner="Bea")
-    _tracked_login(one)
+    login, _ = _tracked_login(one)
     _tracked_login(two, "bea.ig")
     storage_jobs.sync()
     ann, bea = _account(drive, "ann.ig"), _account(drive, "bea.ig", owner="Bea")
 
     _client().post(f"/phones/{one}/delete")
 
-    assert drive.item(ann).trashed
+    assert not drive.item(ann).trashed
     assert not drive.item(bea).trashed
-    assert [a.handle for a in list_accounts()] == ["bea.ig"]
+    assert sorted(a.handle for a in list_accounts()) == ["ann.ig", "bea.ig"]
+    assert [x.id for x in devices.phoneless_logins(users.agency_id())] == [login]
+    assert devices.secrets(login).password.get_secret_value() == "pw"
 
 
 def test_adding_an_archived_account_again_brings_it_back(drive):
@@ -1374,7 +1400,7 @@ def test_a_login_gone_during_a_live_read_loses_only_its_own_posted_files(
     def listed_while_a_phone_goes(parent_ids: list[str]):
         calls.append(parent_ids)
         if len(calls) == 2:
-            devices.delete_device(gone.device.id)
+            _lose_login(gone.login_id)
         return listed(parent_ids)
 
     monkeypatch.setattr(drive, "children_of", listed_while_a_phone_goes)
@@ -1402,7 +1428,7 @@ def _start_sync() -> str:
 def _syncing() -> str | None:
     owner = users.agency_id()
     storage = drive_client.storage_of(owner, interactive=True)
-    return storage.folders.saved_board(viewer=owner).syncing_job_id
+    return storage.uploads.folders.saved_board(viewer=owner).syncing_job_id
 
 
 def test_the_board_names_the_running_sync_and_forgets_it_when_it_ends(drive):
@@ -1428,9 +1454,10 @@ def test_a_vas_board_names_the_owners_running_sync(drive):
         interactive=True,
     )
 
-    assert storage.folders.saved_board(viewer=va.id).syncing_job_id == job_id
+    folders = storage.uploads.folders
+    assert folders.saved_board(viewer=va.id).syncing_job_id == job_id
     finish_job(job_id, {})
-    assert storage.folders.saved_board(viewer=va.id).syncing_job_id is None
+    assert folders.saved_board(viewer=va.id).syncing_job_id is None
 
 
 def test_a_failed_sync_is_not_shown_as_running(drive):

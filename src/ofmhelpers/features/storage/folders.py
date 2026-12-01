@@ -8,8 +8,6 @@ from typing import Never
 from zoneinfo import ZoneInfo
 lazy from pathlib import Path
 
-from pydantic import BaseModel, SkipValidation
-
 from ofmhelpers.cache import enqueue
 from ofmhelpers.config import settings
 from ofmhelpers.db.devices import store as devices
@@ -33,7 +31,6 @@ from ofmhelpers.features.previews.render import previews_dir, write_atomic
 from ofmhelpers.features.storage.constants import StorageConstants, StorageTask
 from ofmhelpers.features.storage.models import BotRoot, _Scanned
 from ofmhelpers.features.storage.schema import _AccountFolder, _RootListing
-from ofmhelpers.features.storage.va_folders import StorageServiceVaFolders
 from ofmhelpers.integrations.signin import SignInError
 from ofmhelpers.integrations.storage import (
     DriveAuthError,
@@ -49,6 +46,7 @@ from ofmhelpers.monitoring.telemetry import in_this_trace
 lazy from ofmhelpers.config.types import AccountFolder
 lazy from ofmhelpers.db.drive_folders.schema import StoredFolders
 lazy from ofmhelpers.features.storage import jobs
+lazy from ofmhelpers.features.storage.va_folders import StorageServiceVaFolders
 
 logger = logging.getLogger(__name__)
 
@@ -92,21 +90,12 @@ def _deleted_by_hand(target: DriveTarget) -> None:
         target.handle,
     )
     store.forget_account_folder(target.login_id)
-    owner, login_id = target.device.user_id, target.login_id
-    tracked = sorted(
-        {
-            login.tracked_account_id
-            for phone in devices.list_devices(owner)
-            for login in phone.logins
-            if login.id == login_id and login.tracked_account_id
-        },
-    )
-    devices.archive_logins([login_id], owner)
-    if tracked:
-        untrack(tracked, owner)
+    devices.archive_logins([target.login_id], target.user_id)
+    if target.tracked_account_id:
+        untrack([target.tracked_account_id], target.user_id)
     logger.info(
         "drive folder of login %s deleted by hand: removed everywhere",
-        login_id,
+        target.login_id,
     )
 
 
@@ -241,13 +230,21 @@ def _keep_thumb(file_id: str, px: int, content: bytes, media_type: str) -> None:
         logger.warning("drive: could not cache preview of %s", file_id, exc_info=True)
 
 
-class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True):
-    client: SkipValidation[StorageClient] | None
-    owner_id: int
-    read_live: bool
-    constants: StorageConstants
-    bot: BotRoot | None
-    va_folders: StorageServiceVaFolders
+class StorageServiceFolders:
+    def __init__(
+        self,
+        *,
+        client: StorageClient | None,
+        owner_id: int,
+        constants: StorageConstants,
+        bot: BotRoot | None,
+        va_folders: StorageServiceVaFolders,
+    ) -> None:
+        self.client = client
+        self.owner_id = owner_id
+        self.constants = constants
+        self.bot = bot
+        self.va_folders = va_folders
 
     def _drive(self) -> StorageClient:
         if self.client is None:
@@ -278,7 +275,7 @@ class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True
             return self.constants.drive_page
 
     def root_name(self) -> str:
-        live = settings.infra.production or self.read_live
+        live = settings.infra.production or self.va_folders.read_live
         c = self.constants
         return c.root_name if live else f"{c.dev_prefix}{c.root_name}"
 
@@ -289,7 +286,7 @@ class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True
         return self.constants.unknown_owner.format(user_id=self.owner_id)
 
     def _is_root(self, folder: DriveFolder) -> bool:
-        if settings.infra.production or self.read_live:
+        if settings.infra.production or self.va_folders.read_live:
             return True
         return folder.name.strip().casefold() == self.root_name().casefold()
 
@@ -322,8 +319,15 @@ class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True
         result: DriveBoard,
         folders: StoredFolders,
         viewer: int | None,
+        *,
+        phoneless: bool,
     ) -> None:
         result.va_folders = self.va_folders.of_owner() if viewer is not None else []
+        targets = (
+            store.board_targets(self.owner_id)
+            if phoneless
+            else store.targets(self.owner_id)
+        )
         result.cards = [
             DriveCard(
                 target=t,
@@ -332,20 +336,22 @@ class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True
                 else None,
                 posted_folder_id=f.posted_folder_id if f else None,
             )
-            for t in store.targets(self.owner_id)
+            for t in targets
         ]
 
     def saved_board(
         self,
         viewer: int | None = None,
         at: dt.datetime | None = None,
+        *,
+        phoneless: bool = False,
     ) -> DriveBoard:
         at = at or now()
         result = self._board_head(at, viewer)
         if not enabled():
             return result
         folders = store.account_folders()
-        self._board_cards(result, folders, viewer)
+        self._board_cards(result, folders, viewer, phoneless=phoneless)
         _saved_board(result, folders)
         _count_uploaded(result, at)
         return result
@@ -847,13 +853,15 @@ class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True
         self,
         viewer: int | None = None,
         at: dt.datetime | None = None,
+        *,
+        phoneless: bool = False,
     ) -> DriveBoard:
         at = at or now()
         result = self._board_head(at, viewer)
         if not enabled():
             return result
         folders = store.account_folders()
-        self._board_cards(result, folders, viewer)
+        self._board_cards(result, folders, viewer, phoneless=phoneless)
         known = {f.folder_id for f in folders.folders}
         known |= {f.folder_id for f in result.va_folders}
         self._list_owner(
@@ -868,7 +876,11 @@ class StorageServiceFolders(BaseModel, frozen=True, arbitrary_types_allowed=True
 
     def thumbnail(self, login_id: int, file_id: str) -> DriveThumb | None:
         target = next(
-            (t for t in store.targets(self.owner_id) if t.login_id == login_id),
+            (
+                target
+                for target in store.board_targets(self.owner_id)
+                if target.login_id == login_id
+            ),
             None,
         )
         folder = store.account_folders().get(login_id) if target else None

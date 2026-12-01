@@ -168,13 +168,10 @@ def _unlocked(client: InstagramClient, reel: Reel) -> Reel:
     media = client.media_logged_in(reel.pk)
     if media is None:
         return reel
-    return reel.model_copy(
-        update={
-            "video_url": media.video_url,
-            "duration_s": media.duration_s,
-            "taken_at": media.taken_at,
-        },
-    )
+    reel.video_url = media.video_url
+    reel.duration_s = media.duration_s
+    reel.taken_at = media.taken_at
+    return reel
 
 
 def unlock_gated(user_id: int) -> None:
@@ -190,7 +187,8 @@ def unlock_gated(user_id: int) -> None:
             logger.warning("unlocking @%s failed", watched.username, exc_info=True)
             continue
         kept = [r for r in reels if r.duration_s is None or r.duration_s <= max_s]
-        replace_result(watched.username, result.model_copy(update={"reels": kept}))
+        result.reels = kept
+        replace_result(watched.username, result)
 
 
 def queue_due_scans() -> list[str]:

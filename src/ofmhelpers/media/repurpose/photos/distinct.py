@@ -4,7 +4,7 @@ import logging
 lazy import random
 
 from PIL import Image, ImageEnhance
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 lazy import numpy as np
 lazy import pdqhash
 
@@ -15,12 +15,14 @@ lazy from ofmhelpers.media.repurpose.photos.models import Retouch
 logger = logging.getLogger(__name__)
 
 
-class Pdq(BaseModel, frozen=True):
+class Pdq(BaseModel):
+    model_config = ConfigDict(frozen=True)
     bits: int
     quality: int
 
 
-class Still(BaseModel, frozen=True):
+class Still(BaseModel):
+    model_config = ConfigDict(frozen=True)
     at: float
     pdq: Pdq
 
@@ -88,7 +90,8 @@ def _retouched(
     return Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8))
 
 
-class Retouched(BaseModel, frozen=True, arbitrary_types_allowed=True):
+class Retouched(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
     picture: Image.Image
     crop: float
     pdq: Pdq

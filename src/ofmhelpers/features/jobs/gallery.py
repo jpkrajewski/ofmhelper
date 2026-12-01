@@ -1,13 +1,14 @@
 # Copyright (C) 2026 jpkrajewski
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.db.jobs.schema import Created
 from ofmhelpers.db.jobs.store import count_hidden_jobs, gallery_page
 lazy from ofmhelpers.db.jobs.schema import GalleryJobs
 
 
-class GalleryAsk(BaseModel, frozen=True):
+class GalleryAsk(BaseModel):
+    model_config = ConfigDict(frozen=True)
     tasks: frozenset[str]
     offset: int
     limit: int

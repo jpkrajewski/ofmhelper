@@ -264,7 +264,7 @@ def record(
     timeout_s: int,
 ) -> None:
     info = probe(src, timeout_s)
-    recording = recording.model_copy(update={"duration_s": info.duration})
+    recording.duration_s = info.duration
     frames = math.ceil(info.duration * profile.video.fps)
     plan = profile.video.timing.plan(random.Random(recording.seed), frames)  # noqa: S311 - not cryptography
     run(

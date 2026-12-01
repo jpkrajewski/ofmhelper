@@ -4,14 +4,13 @@ import logging
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from redis.exceptions import RedisError
 
 from ofmhelpers.cache import get_redis
 from ofmhelpers.config import settings
 from ofmhelpers.db.downloads import store
 from ofmhelpers.db.downloads.schema import SheetQueued
-from ofmhelpers.features.downloads.links import LinkDownloads
 from ofmhelpers.features.refusals import (
     NotFoundError,
     RefusedError,
@@ -19,8 +18,9 @@ from ofmhelpers.features.refusals import (
     TryAgainError,
     UnavailableError,
 )
-from ofmhelpers.features.storage.service import StorageServiceSheet
+lazy from ofmhelpers.features.downloads.links import LinkDownloads
 lazy from ofmhelpers.features.storage.models import SheetColumn
+lazy from ofmhelpers.features.storage.service import StorageServiceSheet
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,8 @@ def today() -> date:
     return datetime.now(ZoneInfo(settings.gdrive.timezone)).date()
 
 
-class Clicker(BaseModel, frozen=True):
+class Clicker(BaseModel):
+    model_config = ConfigDict(frozen=True)
     user_id: int
 
     @property
@@ -98,10 +99,17 @@ class Clicker(BaseModel, frozen=True):
             )
 
 
-class SheetDownloads(BaseModel, frozen=True):
-    clicker: Clicker
-    sheets: StorageServiceSheet
-    links: LinkDownloads
+class SheetDownloads:
+    def __init__(
+        self,
+        *,
+        clicker: Clicker,
+        sheets: StorageServiceSheet,
+        links: LinkDownloads,
+    ) -> None:
+        self.clicker = clicker
+        self.sheets = sheets
+        self.links = links
 
     def cooldown_left(self) -> int:
         return self.clicker.cooldown_left()
@@ -146,4 +154,5 @@ class SheetDownloads(BaseModel, frozen=True):
             day,
             job_id,
         )
-        return answer.model_copy(update={"job_id": job_id})
+        answer.job_id = job_id
+        return answer

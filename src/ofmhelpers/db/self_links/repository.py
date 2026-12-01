@@ -15,6 +15,7 @@ from ofmhelpers.db.models import SelfLinkClickRow, SelfLinkDomainRow, ShortLinkR
 from ofmhelpers.db.owner_scope import mine
 from ofmhelpers.db.session import session_scope
 from ofmhelpers.db.short_links.catalog import DayStat, HourStat
+from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.models import SelfLinkDays, SelfLinkHours
 from ofmhelpers.db.short_links.schema import (
     SelfBreakdownRow,
@@ -113,7 +114,7 @@ class SelfLinkRepository(CachedRepository):
                 s.execute(
                     update(ShortLinkRow)
                     .where(
-                        ShortLinkRow.provider == "self",
+                        ShortLinkRow.provider == LinkProviderKey.SELF,
                         ShortLinkRow.domain == gone.host,
                         ShortLinkRow.user_id == gone.owner_id,
                         ShortLinkRow.status == "active",

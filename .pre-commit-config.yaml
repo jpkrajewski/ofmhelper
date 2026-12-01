@@ -67,6 +67,13 @@ repos:
         entry: docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps -T tests uv run --frozen python scripts/check_no_getattr.py
         language: system
         types: [python]
+      # Owner's semgrep rules (.semgrep.yml): native semgrep (Docker on the Windows
+      # mount took minutes), staged files only; scripts/semgrep.sh scans the repo.
+      - id: semgrep
+        name: owner's semgrep rules (staged files)
+        entry: uvx --quiet --python 3.13 semgrep@1.187.0 scan --config .semgrep.yml --metrics=off --disable-version-check --error -q --emacs
+        language: system
+        types: [python]
       # .env is gitignored; this is the backstop (the Drive key lives there).
       - id: no-env-files
         name: forbid .env files

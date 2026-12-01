@@ -4,7 +4,7 @@ import time
 from typing import Any
 lazy from collections.abc import Sequence
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import (
     Float,
     Integer,
@@ -83,22 +83,28 @@ def _creator_id(s: Session, name: str | None, user_id: int) -> int | None:
     ).scalar_one()
 
 
-class _AccountBaseline(BaseModel, frozen=True):
+class _AccountBaseline(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     account_id: int
     followers: int
     taken_at: float
 
 
-class _PeriodBaseline(_AccountBaseline, frozen=True):
+class _PeriodBaseline(_AccountBaseline):
     days: int
 
 
-class _AccountScan(BaseModel, frozen=True):
+class _AccountScan(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     account_id: int
     taken_at: float
 
 
-class _AccountPostViews(BaseModel, frozen=True):
+class _AccountPostViews(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     account_id: int
     post: PostViews
 

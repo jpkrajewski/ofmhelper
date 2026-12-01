@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-lazy from collections.abc import Iterator
+lazy from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
@@ -100,7 +100,7 @@ def _client() -> TestClient:
 
 def _storage() -> StorageServiceBin:
     owner = users.agency_id()
-    return storage_of(owner, interactive=True).bin
+    return storage_of(owner, interactive=True).recycle_bin
 
 
 def _actor() -> str:
@@ -291,7 +291,10 @@ def test_with_the_queue_down_the_page_still_shows_the_last_scan(drive, monkeypat
     _storage().page()
     _client().post("/storage/bin-moves", data={"part": "SPOOFED"})
 
-    def down(*_args: object, **_kwargs: object) -> None:
+    def down(
+        *_parts: str | dict[str, int | str | None] | Callable[..., Moved],
+        **_options: int | str | None,
+    ) -> None:
         msg = "Connection refused"
         raise RedisConnectionError(msg)
 

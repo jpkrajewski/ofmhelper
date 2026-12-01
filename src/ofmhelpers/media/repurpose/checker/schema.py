@@ -6,14 +6,16 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 
-class AudioScore(BaseModel, frozen=True):
+class AudioScore(BaseModel):
+    model_config = ConfigDict(frozen=True)
     similarity: float
     offset_s: float
     threshold: float
     matched_share: float
 
 
-class TmkScore(BaseModel, frozen=True):
+class TmkScore(BaseModel):
+    model_config = ConfigDict(frozen=True)
     level1: float
     level2: float
     threshold: float
@@ -30,13 +32,15 @@ class HashKind(StrEnum):
     WHASH = "whash"
 
 
-class SequenceMatch(BaseModel, frozen=True):
+class SequenceMatch(BaseModel):
+    model_config = ConfigDict(frozen=True)
     share: float
     scale: float
     offset_s: float
 
 
-class HashScore(BaseModel, frozen=True):
+class HashScore(BaseModel):
+    model_config = ConfigDict(frozen=True)
     kind: HashKind
     bits: int
     threshold: int
@@ -47,7 +51,8 @@ class HashScore(BaseModel, frozen=True):
     sequence: SequenceMatch
 
 
-class DescriptorScore(BaseModel, frozen=True):
+class DescriptorScore(BaseModel):
+    model_config = ConfigDict(frozen=True)
     kind: str = "sscd"
     threshold: float
     nearest: list[float]

@@ -73,7 +73,7 @@ def publish_post(*, post_id: int, job_id: str = "") -> PublishedPin:  # noqa: AR
         source=post.source,
         attempt=post.attempts,
     ) as span:
-        review = storage_of(channel.user_id, interactive=False).review
+        review = storage_of(channel.user_id, interactive=False).uploads.review
         pin = _publish(channel, post, review)
         span.set_attribute("pin_id", pin.pin_id)
     return pin

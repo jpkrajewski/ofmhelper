@@ -2,22 +2,32 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.db.picture_presets.schema import PicturePreset
+from ofmhelpers.features.forms import PaidForm
 from ofmhelpers.features.jobs.models import TaskCard
 from ofmhelpers.features.jobs.schema import JobsQueued
 from ofmhelpers.features.pictures import service
-from ofmhelpers.features.pictures.service import LABEL, TASK, run_picture
+from ofmhelpers.features.pictures.models import (
+    PictureRunForm,
+    PictureSubmission,
+    PresetEditSubmission,
+    PresetSubmission,
+)
+from ofmhelpers.features.pictures.service import (
+    LABEL,
+    TASK,
+    run_picture,
+)
 from ofmhelpers.features.pictures.targets import (
     PICTURE_TARGETS,
     PRESET_ASPECTS,
     PictureTarget,
     aspect_of,
-    default_provider,
     nearest_aspect,
     run_aspect,
 )
@@ -29,9 +39,9 @@ from ofmhelpers.web.dependencies import (
     ApiKeys,
     AssetsRoot,
     OwnerId,
+    PaidFormReader,
     Viewing,
 )
-from ofmhelpers.web.forms import FormModel, ImageFiles, PaidForm, Stripped
 from ofmhelpers.web.gallery import Gallery, GalleryParams
 from ofmhelpers.web.routers.task_helpers import add_job_routes
 from ofmhelpers.web.templates_config import render, render_polled
@@ -45,7 +55,6 @@ __all__ = [
     "PictureTarget",
     "_resolution",
     "aspect_of",
-    "default_provider",
     "describe",
     "nearest_aspect",
     "router",
@@ -62,17 +71,6 @@ router: APIRouter = APIRouter(
 gallery = Gallery({TASK})
 
 _IMAGE_CACHE = {"Cache-Control": "private, max-age=60"}
-
-
-class PresetForm(FormModel):
-    name: Stripped = Field(min_length=1, max_length=80)
-    prompt: Stripped = Field(min_length=1, max_length=20000)
-    aspect_ratio: str = Field("", max_length=16)
-    images: ImageFiles
-
-
-class PresetEditForm(PresetForm):
-    keep: list[int] = Field(default_factory=list)
 
 
 class PresetDeleted(BaseModel):
@@ -136,7 +134,7 @@ def preset_image(preset_id: int, index: int, owner_id: OwnerId) -> FileResponse:
 
 @router.post("/presets", status_code=201)
 def create_preset(
-    form: Annotated[PresetForm, Form()],
+    form: Annotated[PresetSubmission, Form()],
     owner_id: OwnerId,
     assets_root: AssetsRoot,
 ) -> PicturePreset:
@@ -146,7 +144,7 @@ def create_preset(
 @router.post("/presets/{preset_id}")
 def update_preset(
     preset_id: int,
-    form: Annotated[PresetEditForm, Form()],
+    form: Annotated[PresetEditSubmission, Form()],
     owner_id: OwnerId,
     assets_root: AssetsRoot,
 ) -> PicturePreset:
@@ -158,16 +156,25 @@ def delete_preset(preset_id: int, owner_id: OwnerId) -> PresetDeleted:
     return PresetDeleted(deleted=service.delete_preset(preset_id, owner_id))
 
 
-class PictureRunForm(PaidForm):
-    provider: str = Field(default_factory=default_provider)
-    preset: int
-    pictures: ImageFiles
-    pictures_manifest: str = "[]"
+PicturePaidFormFields = Annotated[
+    PaidForm,
+    Depends(PaidFormReader(offered=tuple(PICTURE_TARGETS))),
+]
+
+
+def _picture_run_form(
+    paid_form: PicturePaidFormFields,
+    submitted: Annotated[PictureSubmission, Form()],
+) -> PictureRunForm:
+    return PictureRunForm(paid_form=paid_form, submitted=submitted)
+
+
+PictureRunFormFields = Annotated[PictureRunForm, Depends(_picture_run_form)]
 
 
 @router.post("/run", status_code=202)
 def run(
-    form: Annotated[PictureRunForm, Form()],
+    form: PictureRunFormFields,
     actor: Actor,
     owner_id: OwnerId,
     assets_root: AssetsRoot,

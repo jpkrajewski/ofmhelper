@@ -5,7 +5,7 @@ import random
 import time
 from itertools import groupby
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.cache.queue import active_job_ids
 from ofmhelpers.config import settings
@@ -76,11 +76,12 @@ def _schedule(channel: Channel) -> str:
 
 
 def _sources(user_id: int, storage: StorageService) -> Sources:
-    return Sources(user_id=user_id, folders=storage.folders, review=storage.review)
+    uploads = storage.uploads
+    return Sources(user_id=user_id, folders=uploads.folders, review=uploads.review)
 
 
 def fill_many(storage: StorageService, channels: list[Channel]) -> int:
-    return _fill(_sources(storage.review.owner_id, storage), channels)
+    return _fill(_sources(storage.uploads.review.owner_id, storage), channels)
 
 
 def _fill(sources: Sources, channels: list[Channel]) -> int:
@@ -128,7 +129,8 @@ def _after(now: float) -> float:
     return now + slot_s() * random.uniform(1 - j, 1 + j)  # noqa: S311
 
 
-class _Pin(BaseModel, frozen=True):
+class _Pin(BaseModel):
+    model_config = ConfigDict(frozen=True)
     title: str
     caption: str
     link: str

@@ -5,6 +5,7 @@ import logging
 import random
 import uuid
 from datetime import datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict
@@ -118,15 +119,22 @@ class _Work(BaseModel):
 
     va: User
 
-    def _row(self, task: str, at: float, source: Job, meta: JobMeta) -> RecordedJob:
-        cost = cost_of(source.params, meta.generations)
+    def _row(
+        self,
+        task: str,
+        at: float,
+        source: Job,
+        params: dict[str, Any],
+        meta: JobMeta,
+    ) -> RecordedJob:
+        cost = cost_of(params, meta.generations)
         return RecordedJob(
             id=_new_id(),
             task=task,
             user_id=self.va.id,
             created_at=at,
             finished_at=at + 240,
-            params=source.params,
+            params=params,
             result=source.result,
             meta=meta,
             cost_usd=cost.usd,
@@ -149,7 +157,8 @@ class _Work(BaseModel):
         return self._row(
             "clone",
             at,
-            source.model_copy(update={"params": params}),
+            source,
+            params,
             meta,
         )
 
@@ -179,7 +188,8 @@ class _Work(BaseModel):
         return self._row(
             source.task,
             at,
-            source.model_copy(update={"params": params}),
+            source,
+            params,
             JobMeta(generations=[made]),
         )
 

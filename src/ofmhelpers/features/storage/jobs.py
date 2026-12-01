@@ -4,6 +4,7 @@ import logging
 from collections import defaultdict
 lazy from collections.abc import Callable
 
+from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.drive_folders import store as drive_folders
 from ofmhelpers.db.drive_folders.schema import SyncReport
 from ofmhelpers.db.drive_uploads import store as uploads
@@ -29,7 +30,7 @@ logger = logging.getLogger(__name__)
 def _by_owner(targets: list[DriveTarget]) -> list[_OwnerTargets]:
     grouped: dict[int, list[DriveTarget]] = defaultdict(list)
     for target in targets:
-        grouped[target.device.user_id].append(target)
+        grouped[target.user_id].append(target)
     return [_OwnerTargets(user_id=u, targets=t) for u, t in grouped.items()]
 
 
@@ -80,17 +81,17 @@ def sync(owner: int | None = None) -> SyncReport:
     def each_owner(report: SyncReport) -> None:
         for found in _owners(owner):
             storage = storage_of(found.user_id, interactive=False)
-            storage.folders.sync_owner(found.targets, report)
+            storage.uploads.folders.sync_owner(found.targets, report)
 
     return _synced(each_owner)
 
 
 def queue_sync(owner: int) -> None:
-    saved_storage(owner).folders.queue_sync()
+    saved_storage(owner).uploads.folders.queue_sync()
 
 
 def run_scan(user_id: int, job_id: str) -> StorageUsage:
-    usage = storage_of(user_id, interactive=False).bin.scan()
+    usage = storage_of(user_id, interactive=False).recycle_bin.scan()
     logger.info(
         "storage scan %s of %s: %s account folders",
         job_id,
@@ -107,7 +108,8 @@ def run_bin(
     folder_id: str | None = None,
 ) -> Moved:
     move = BinMove.model_validate({"part": part, "folder_id": folder_id})
-    moved = storage_of(user_id, interactive=False).bin.move(move.part, move.folder_id)
+    recycle_bin = storage_of(user_id, interactive=False).recycle_bin
+    moved = recycle_bin.move(move.part, move.folder_id)
     logger.info(
         "storage move %s of %s: %s items, %s bytes of %s to the bin",
         job_id,
@@ -117,11 +119,6 @@ def run_bin(
         moved.part,
     )
     return moved
-
-
-def _folder_owner(login_id: int) -> int | None:
-    found = next((t for t in drive_folders.targets() if t.login_id == login_id), None)
-    return found.device.user_id if found else None
 
 
 def _va_target(va_id: int) -> VaTarget | None:
@@ -143,15 +140,15 @@ def upload_files(upload_ids: list[int]) -> None:
         if uploader is None:
             logger.warning("drive upload %s has no uploader: skipped", upload_id)
             continue
-        constants = saved_storage(uploader).constants
+        constants = saved_storage(uploader).uploads.constants
         owner_id: int | None = None
         folder: Folder | None = None
         if upload.va_id is not None:
             if (target := _va_target(upload.va_id)) is not None:
                 owner_id, folder = target.owner_id, target.folder
         elif upload.login_id is not None:
-            owner_id = _folder_owner(upload.login_id)
             folder = folders.get(upload.login_id)
+            owner_id = devices.owner_of_login(upload.login_id) if folder else None
         if folder is None or owner_id is None:
             uploads.finish(
                 upload_id,

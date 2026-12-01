@@ -3,7 +3,7 @@
 import base64
 import json
 import time
-from typing import Protocol, runtime_checkable
+from abc import ABC, abstractmethod
 
 import requests
 from pydantic import BaseModel, ValidationError, field_validator
@@ -38,9 +38,9 @@ class TokenReply(BaseModel):
     refresh_token: str | None = None
 
 
-@runtime_checkable
-class Provider(Protocol):
+class Provider(ABC):
     @property
+    @abstractmethod
     def name(self) -> str: ...
 
     label: str
@@ -49,8 +49,10 @@ class Provider(Protocol):
     linkable: bool
     connects_drive: bool
 
+    @abstractmethod
     def configured(self) -> bool: ...
 
+    @abstractmethod
     def consent_url(
         self,
         redirect_uri: str,
@@ -61,8 +63,10 @@ class Provider(Protocol):
         challenge: str,
     ) -> str: ...
 
+    @abstractmethod
     def exchange(self, code: str, redirect_uri: str, verifier: str) -> TokenReply: ...
 
+    @abstractmethod
     def identity(self, reply: TokenReply, nonce: str) -> Identity: ...
 
 

@@ -54,14 +54,16 @@ def makers(viewer: Viewer) -> list[Maker]:
 def _managing(manager: User) -> Viewer:
     employer = users.get_user(manager.owner_id) if manager.owner_id else None
     seen = employer if employer is not None and employer.active else manager
-    return _own(seen).model_copy(
-        update={
-            "by": _as_session(manager),
-            "acts": False,
-            "pages": Role.MANAGER,
-            "keys_of": None,
-            "label": manager.label,
-        },
+    own = _own(seen)
+    return Viewer(
+        user=own.user,
+        user_ids=own.user_ids,
+        team_ids=own.team_ids,
+        keys_of=None,
+        by=_as_session(manager),
+        label=manager.label,
+        acts=False,
+        pages=Role.MANAGER,
     )
 
 
@@ -74,7 +76,17 @@ def viewer_for(user: User, viewing: int | None) -> Viewer:
     if viewed is None or not viewed.active:
         return _own(user)
     theirs = viewed.role == Role.VA and viewed.owner_id == user.id
-    return _own(viewed).model_copy(update={"by": _as_session(user), "acts": theirs})
+    own = _own(viewed)
+    return Viewer(
+        user=own.user,
+        user_ids=own.user_ids,
+        team_ids=own.team_ids,
+        keys_of=own.keys_of,
+        by=_as_session(user),
+        label=own.label,
+        acts=theirs,
+        pages=own.pages,
+    )
 
 
 def viewable(user_id: int, me_id: int) -> User:

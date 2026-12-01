@@ -3,19 +3,17 @@
 import datetime as dt
 import logging
 
-from pydantic import BaseModel, ConfigDict
-
 from ofmhelpers.config.types import AccountFolder
 from ofmhelpers.db.distribution.schema import NewPost, PostKind, PostSource
 from ofmhelpers.db.tracked_accounts.store import list_accounts
-from ofmhelpers.features.storage.service import (
-    StorageServiceFolders,
-    StorageServiceReview,
-)
 lazy from ofmhelpers.db.distribution.schema import ModelPreset
 lazy from ofmhelpers.db.drive_folders.models import DriveCard
 lazy from ofmhelpers.db.drive_folders.schema import DriveFile
 lazy from ofmhelpers.features.storage.models import ReviewPlace
+lazy from ofmhelpers.features.storage.service import (
+    StorageServiceFolders,
+    StorageServiceReview,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -42,12 +40,17 @@ def _posts(files: list[DriveFile], source: PostSource, preset: str) -> list[NewP
     ]
 
 
-class Sources(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    user_id: int
-    folders: StorageServiceFolders
-    review: StorageServiceReview
+class Sources:
+    def __init__(
+        self,
+        *,
+        user_id: int,
+        folders: StorageServiceFolders,
+        review: StorageServiceReview,
+    ) -> None:
+        self.user_id = user_id
+        self.folders = folders
+        self.review = review
 
     def cards(self) -> list[DriveCard]:
         board = self.folders.saved_board(viewer=self.user_id)

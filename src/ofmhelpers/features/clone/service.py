@@ -5,7 +5,7 @@ import subprocess
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict
@@ -36,7 +36,8 @@ from ofmhelpers.media.exports import exports
 from ofmhelpers.monitoring.telemetry import in_this_trace
 lazy from ofmhelpers.db.drive_folders.schema import DriveUpload
 lazy from ofmhelpers.db.jobs.schema import Job
-lazy from ofmhelpers.features.assets.models import ImageUpload, MediaUpload, VideoUpload
+lazy from ofmhelpers.features.assets.models import MediaUpload
+lazy from ofmhelpers.features.clone.models import CloneForm
 lazy from ofmhelpers.features.storage.service import StorageServiceUploads
 
 TASK = "clone"
@@ -193,20 +194,6 @@ def plan_runs(  # noqa: PLR0913, PLR0917
     ]
 
 
-class Submitted(Protocol):
-    provider: str
-    api_key: str
-    export: str
-    resolution: str
-    prompt: str
-    audio: bool
-    mirror: bool
-    image: list[ImageUpload]
-    image_manifest: str
-    videos: list[VideoUpload]
-    videos_manifest: str
-
-
 class Submit(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -234,21 +221,22 @@ class Submit(BaseModel):
             actor=self.actor,
         )
 
-    def start(self, form: Submitted) -> list[str]:
+    def start(self, form: CloneForm) -> list[str]:
+        submitted = form.submitted
         choices = check_choices(
-            form.provider,
-            form.api_key,
-            form.export,
-            form.resolution,
+            form.paid_form.provider,
+            form.paid_form.api_key,
+            submitted.export,
+            submitted.resolution,
             self.owner,
         )
         runs = plan_runs(
             choices,
-            form.prompt,
-            form.audio,
-            form.mirror,
-            self._picked(form.image_manifest, form.image),
-            self._picked(form.videos_manifest, form.videos),
+            submitted.prompt,
+            submitted.audio,
+            submitted.mirror,
+            self._picked(submitted.image_manifest, submitted.image),
+            self._picked(submitted.videos_manifest, submitted.videos),
             self.probe,
         )
         return [self._queue(run, choices.api_key) for run in runs]

@@ -23,6 +23,7 @@ from ofmhelpers.integrations.storage.base import (
     DriveFullError,
     FolderGoneError,
     FolderTrashedError,
+    StorageClient,
 )
 from ofmhelpers.integrations.storage.gdrive.constants import gdrive_constants
 from ofmhelpers.integrations.storage.gdrive.models import SHEET_MIME
@@ -80,7 +81,7 @@ def _thumb_jpeg() -> bytes:
     return out.getvalue()
 
 
-class FakeDrive:
+class FakeDrive(StorageClient):
     def __init__(self, state_dir: str | Path | None = None) -> None:
         self._path = Path(state_dir) / _STATE_FILE if state_dir else None
         self._memory = FakeDriveState()
@@ -558,7 +559,7 @@ def fake_drive() -> FakeDrive:
     return _fake_drive(settings.infra.fakes_dir, settings.gdrive.root_folder_id)
 
 
-class FakePersonDrive:
+class FakePersonDrive(StorageClient):
     def __init__(self, drive: FakeDrive, email: str) -> None:
         self._drive = drive
         self.email = email

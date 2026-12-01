@@ -3,7 +3,7 @@
 import json
 lazy from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.media.ffmpeg import binary, run
 from ofmhelpers.media.size import Size
@@ -18,7 +18,8 @@ def _rate(fraction: str) -> float | None:
     return value if value > 0 else None
 
 
-class Source(BaseModel, frozen=True):
+class Source(BaseModel):
+    model_config = ConfigDict(frozen=True)
     duration: float
     width: int
     height: int

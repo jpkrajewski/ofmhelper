@@ -2,6 +2,7 @@
 
 import re
 from datetime import date, timedelta
+lazy from collections.abc import Callable
 lazy from pathlib import Path
 
 import pytest
@@ -18,9 +19,9 @@ from ofmhelpers.db.users.schema import Role, UserForm
 from ofmhelpers.db.users.store import _repository as user_repository
 from ofmhelpers.features.assets import store as asset_store
 from ofmhelpers.features.downloads import links, sheet
+from ofmhelpers.features.storage.client import storage_from
 from ofmhelpers.features.storage.constants import StorageConstants
 from ofmhelpers.features.storage.models import StorageAccess
-from ofmhelpers.features.storage.service import StorageService
 from ofmhelpers.integrations.storage import (
     RECONNECT,
     DriveError,
@@ -73,7 +74,7 @@ def _client(email: str = OWNER, *, google: bool = True) -> TestClient:
 
 def root_name() -> str:
     access = StorageAccess(owner_id=1, client=None, constants=StorageConstants())
-    return StorageService.compose(access).folders.root_name()
+    return storage_from(access).uploads.folders.root_name()
 
 
 def _root(email: str) -> str:
@@ -216,7 +217,10 @@ def test_links_queued_stay_new_when_the_queue_failed(downloads, monkeypatch):
     client = _client()
     _type(OWNER, A)
 
-    def down(*_args: object, **_kwargs: object) -> None:
+    def down(
+        _run: Callable[..., None],
+        _arguments: tuple[str, Callable[..., None], dict[str, str | int]],
+    ) -> None:
         msg = "queue is down"
         raise ConnectionError(msg)
 

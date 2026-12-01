@@ -8,7 +8,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from PIL import Image
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.media.hdr import sdr_filters
 from ofmhelpers.media.recorder import load_profile
@@ -56,7 +56,8 @@ def _shots(
     return shots[::-1]
 
 
-class _Video(BaseModel, frozen=True):
+class _Video(BaseModel):
+    model_config = ConfigDict(frozen=True)
     path: Path
     to_sdr: str
     timeout_s: int

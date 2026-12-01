@@ -1,6 +1,8 @@
 # Copyright (C) 2026 jpkrajewski
 
 import pytest
+import requests
+from pydantic import SecretStr
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.senders.telegram import TelegramClient, TelegramError
@@ -11,13 +13,13 @@ _WRONG_TOKEN = "123456789:AAWrongTokenWrongTokenWrongTokenWro"
 
 
 @pytest.fixture
-def token(backend) -> str:
+def token(backend) -> SecretStr:
     if backend == "fake":
-        return TOKEN
+        return SecretStr(TOKEN)
     found = settings.telegram.bot_token
     if found is None:
         pytest.skip("no OFM_TELEGRAM_BOT_TOKEN in .env")
-    return found.get_secret_value()
+    return found
 
 
 @pytest.fixture
@@ -32,7 +34,7 @@ def chat(backend) -> str:
 
 
 def test_the_token_names_its_bot(token):
-    bot = TelegramClient(token).me()
+    bot = TelegramClient(token.get_secret_value()).me()
 
     assert bot.is_bot
     assert bot.username
@@ -45,12 +47,31 @@ def test_a_wrong_token_is_refused_without_quoting_it(backend):
     assert _WRONG_TOKEN not in str(raised.value)
 
 
+def test_a_dropped_connection_says_why_without_quoting_the_token(monkeypatch, caplog):
+    client = TelegramClient(_WRONG_TOKEN)
+
+    def handshake_reset(url, **_kwargs):
+        msg = f"Max retries exceeded with url: {url} (SSLEOFError: EOF in violation)"
+        raise requests.exceptions.SSLError(msg)
+
+    monkeypatch.setattr(client._session, "post", handshake_reset)
+    with caplog.at_level("WARNING"), pytest.raises(TelegramError) as raised:
+        client.me()
+
+    assert "SSLError: Max retries exceeded" in str(raised.value)
+    assert "SSLEOFError" in caplog.text
+    assert _WRONG_TOKEN not in str(raised.value) + caplog.text
+
+
 def test_a_message_reaches_a_chat(token, chat):
-    sent = TelegramClient(token).send_message(chat, "Ascend: Telegram check")
+    sent = TelegramClient(token.get_secret_value()).send_message(
+        chat,
+        "Ascend: Telegram check",
+    )
 
     assert str(sent.chat.id) == chat
     assert sent.text == "Ascend: Telegram check"
 
 
 def test_the_chats_that_wrote_can_be_listed(token):
-    assert isinstance(TelegramClient(token).chats(), list)
+    assert isinstance(TelegramClient(token.get_secret_value()).chats(), list)

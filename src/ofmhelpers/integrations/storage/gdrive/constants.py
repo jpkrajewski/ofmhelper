@@ -2,10 +2,12 @@
 
 from functools import lru_cache
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
-class GDriveConstants(BaseModel, frozen=True):
+class GDriveConstants(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     sheet_mime: str = "application/vnd.google-apps.spreadsheet"
     folder_url: str = "https://drive.google.com/drive/folders/{}"
 

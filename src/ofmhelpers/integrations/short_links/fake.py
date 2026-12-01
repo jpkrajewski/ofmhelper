@@ -13,11 +13,11 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 lazy from collections.abc import Iterator, Mapping
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 lazy import requests
 
 from ofmhelpers.config import settings
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.integrations.short_links.providers.bouncy_wire import (
     BouncyCreate,
     BouncyLink,
@@ -54,7 +54,9 @@ def _days(start: str, end: str) -> list[date]:
     return [first + timedelta(d) for d in range((last - first).days + 1)]
 
 
-class Traffic(BaseModel, frozen=True):
+class Traffic(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     views: int = 0
     clicks: int = 0
 
@@ -515,14 +517,26 @@ def fake_bouncy() -> FakeBouncy:
     return _fake_bouncy(settings.infra.fakes_dir)
 
 
-def routes() -> list[FakeRoute]:
-    def oopsie(request: requests.PreparedRequest, _: Mapping[str, str]) -> FakeReply:
+class OopsieHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
         return fake_oopsie().handle(request)
 
-    def bouncy(request: requests.PreparedRequest, _: Mapping[str, str]) -> FakeReply:
+
+class BouncyHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
         return fake_bouncy().handle(request)
 
+
+def routes() -> list[FakeRoute]:
     return [
-        FakeRoute(host="oopsie.bio", handler=oopsie),
-        FakeRoute(host="api.bouncy.ai", handler=bouncy),
+        FakeRoute(host="oopsie.bio", handler=OopsieHandler()),
+        FakeRoute(host="api.bouncy.ai", handler=BouncyHandler()),
     ]

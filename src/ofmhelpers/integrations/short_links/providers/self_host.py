@@ -6,6 +6,7 @@ lazy from datetime import date
 from ofmhelpers.config import settings
 from ofmhelpers.db.self_links import store
 from ofmhelpers.db.short_links.catalog.schema import RemoteListing
+from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.integrations.short_links import RemoteLink, Usage
 from ofmhelpers.integrations.short_links.providers.base import (
     LinkProvider,
@@ -15,7 +16,7 @@ lazy from ofmhelpers.integrations.short_links import LinkDays, LinkHours, NewLin
 
 
 class SelfProvider(LinkProvider):
-    key = "self"
+    key = LinkProviderKey.SELF
 
     def __init__(self, api_key: str) -> None:
         self.api_key = api_key

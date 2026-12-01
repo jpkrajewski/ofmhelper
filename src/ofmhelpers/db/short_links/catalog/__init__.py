@@ -43,18 +43,17 @@ def _read(name: str) -> str:
 @lru_cache(maxsize=1)
 def provider_infos() -> MappingProxyType[str, ProviderInfo]:
     found = TypeAdapter(dict[str, ProviderInfo]).validate_json(_read("providers.json"))
-    return MappingProxyType(
-        {key: info.model_copy(update={"key": key}) for key, info in found.items()},
-    )
+    return MappingProxyType(found)
 
 
 @lru_cache(maxsize=1)
 def targets() -> MappingProxyType[str, Target]:
     found = TypeAdapter(dict[str, Target]).validate_json(_read("targets.json"))
-    return MappingProxyType(
-        {key: t.model_copy(update={"key": key}) for key, t in found.items()},
-    )
+    return MappingProxyType(found)
 
 
 def detect_target(url: str) -> str | None:
-    return next((t.key for t in targets().values() if t.matches(url)), None)
+    for key, target in targets().items():
+        if target.matches(url):
+            return key
+    return None

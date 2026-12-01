@@ -15,7 +15,7 @@ from ofmhelpers.features.vas.models import (
     Column,
     OwnerSpend,
     Period,
-    ShownZone,
+    TimeZone,
     VaDay,
     VaSpend,
     VasView,
@@ -151,7 +151,7 @@ def page_view(
     user_ids: Collection[int],
     *,
     everyone: bool,
-    zone: ShownZone,
+    zone: TimeZone,
     now: datetime | None = None,
 ) -> VasView:
     at = (now or datetime.now(UTC)).astimezone(ZoneInfo(zone.zone))

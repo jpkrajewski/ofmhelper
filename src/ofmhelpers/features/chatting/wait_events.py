@@ -4,7 +4,7 @@ import hashlib
 import logging
 import time
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.chats import store as chats
@@ -37,7 +37,8 @@ def waited(seconds: float) -> str:
     return f"{seconds // _DAY}d {seconds % _DAY // _HOUR}h"
 
 
-class _Waiting(BaseModel, frozen=True):
+class _Waiting(BaseModel):
+    model_config = ConfigDict(frozen=True)
     by_model: dict[_Model, list[OpenWait]]
 
 
@@ -110,7 +111,8 @@ def _untold(
     return rechecks.untold(due)
 
 
-class _Told(BaseModel, frozen=True):
+class _Told(BaseModel):
+    model_config = ConfigDict(frozen=True)
     models: int = 0
     unread: frozenset[ChatKey] = frozenset()
 

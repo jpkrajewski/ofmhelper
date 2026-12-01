@@ -11,6 +11,7 @@ from signin import make_user
 from ofmhelpers.config import settings
 from ofmhelpers.features.refusals import UnavailableError
 from ofmhelpers.features.storage import sheet as sheet_module
+from ofmhelpers.features.storage.client import storage_from
 from ofmhelpers.features.storage.constants import StorageConstants
 from ofmhelpers.features.storage.models import StorageAccess
 from ofmhelpers.features.storage.service import StorageService
@@ -36,11 +37,11 @@ def _storage() -> tuple[StorageService, int]:
         client=fake_person(f"fake-refresh:{EMAIL}"),
         constants=StorageConstants(),
     )
-    return StorageService.compose(access), user.id
+    return storage_from(access), user.id
 
 
 def _files_named(drive: FakeDrive, storage: StorageService) -> list[str]:
-    root = storage.folders.ensure_root()
+    root = storage.uploads.folders.ensure_root()
     return drive.named(NAME, root)
 
 

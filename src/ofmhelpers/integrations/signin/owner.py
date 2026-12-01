@@ -6,7 +6,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.users.schema import Identity
-from ofmhelpers.integrations.signin.base import SignInError, TokenReply
+from ofmhelpers.integrations.signin.base import Provider, SignInError, TokenReply
 
 _CODE_TTL_S = 60
 SUBJECT = "app-owner"
@@ -31,7 +31,7 @@ def owner_code(nonce: str) -> str:
     return _codes().dumps(nonce)
 
 
-class Owner:
+class Owner(Provider):
     label = "Big G Login"
     callback_method = "GET"
     local_consent = True

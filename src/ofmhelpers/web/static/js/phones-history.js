@@ -38,43 +38,10 @@
             .catch(() => fail(errorBox, "Could not load the history. Try again."));
     }
 
-    function ask(confirmBox, question, when) {
-        question.textContent = `Go back to the phones as they were on ${when}? Accounts and passwords added since will be removed.`;
-        confirmBox.returnValue = "";
-        confirmBox.showModal();
-        return new Promise((resolve) => {
-            confirmBox.addEventListener(
-                "close",
-                () => resolve(confirmBox.returnValue === "confirm"),
-                { once: true },
-            );
-        });
-    }
-
-    function restore(line, errorBox) {
-        return fetch(`${ENDPOINT}/${line.dataset.revisionId}/restoration`, { method: "POST" })
-            .then((response) => {
-                if (response.ok) {
-                    window.location.reload();
-                    return null;
-                }
-                return response
-                    .json()
-                    .catch(() => ({}))
-                    .then((body) => {
-                        const said = typeof body.detail === "string" ? body.detail : "";
-                        fail(errorBox, said || "Could not restore. Nothing was changed.");
-                    });
-            })
-            .catch(() => fail(errorBox, "Could not restore. Nothing was changed."));
-    }
-
     document.addEventListener("DOMContentLoaded", () => {
         const dialog = document.getElementById("ph-history");
         const list = document.getElementById("ph-revisions");
         const errorBox = document.getElementById("ph-history-error");
-        const confirmBox = document.getElementById("ph-restore-confirm");
-        const question = document.getElementById("ph-restore-question");
         const opener = document.getElementById("ph-history-open");
         if (!dialog || !list || !opener) return;
 
@@ -83,18 +50,5 @@
             load(list, errorBox);
         });
         document.getElementById("ph-history-close").addEventListener("click", () => dialog.close());
-        list.addEventListener("click", (e) => {
-            const button = e.target.closest(".ph-revision-restore");
-            const line = button?.closest(".ph-revision");
-            if (!line) return;
-            const when = line.querySelector("time").textContent;
-            ask(confirmBox, question, when).then((yes) => {
-                if (!yes) return;
-                button.disabled = true;
-                restore(line, errorBox).finally(() => {
-                    button.disabled = false;
-                });
-            });
-        });
     });
 })();

@@ -55,7 +55,9 @@ class DriveFile(BaseModel):
         return f"https://drive.google.com/file/d/{self.id}/view"
 
 
-class PostedSeen(BaseModel, frozen=True):
+class PostedSeen(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     login_id: int
     folder_id: str
     files: list[DriveFile]

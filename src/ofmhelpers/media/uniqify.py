@@ -6,7 +6,7 @@ import random
 from enum import StrEnum
 lazy from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.media.ffmpeg import binary, run
 
@@ -46,7 +46,8 @@ _NEUTRAL = {
 }
 
 
-class StrengthPreset(BaseModel, frozen=True):
+class StrengthPreset(BaseModel):
+    model_config = ConfigDict(frozen=True)
     speed: Range
     saturation: Range
     contrast: Range

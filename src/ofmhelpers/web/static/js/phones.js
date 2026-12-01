@@ -13,9 +13,9 @@
         el.appendChild(line);
     }
 
-    async function request(url, body) {
+    async function request(url, body, method = "POST") {
         const options = body === undefined ? {} : {
-            method: "POST",
+            method,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
         };
@@ -31,14 +31,17 @@
             const message = typeof detail === "string" ? detail
                 : Array.isArray(detail) && detail.length ? detail[0].msg.replace(/^Value error, /, "")
                 : `Request failed (${response.status})`;
-            throw new Error(message);
+            const failure = new Error(message);
+            failure.status = response.status;
+            throw failure;
         }
         return data;
     }
 
     const cardOf = (el) => el.closest(".ph-card");
     const rowOf = (el) => el.closest(".ph-login");
-    const secretOf = (row) => request(`/phones/logins/${row.dataset.loginId}/secret`);
+    const secretsAt = document.querySelector("[data-secrets]")?.dataset.secrets ?? "/phones/logins";
+    const secretOf = (row) => request(`${secretsAt}/${row.dataset.loginId}/secret`);
 
     function flash(button) {
         button.classList.add("is-done");
@@ -306,7 +309,7 @@
         button.addEventListener("click", () => {
             const card = cardOf(button);
             const name = JSON.parse(card.dataset.phone).label;
-            act(`/phones/${card.dataset.id}/delete`, `Delete ${name} for good? Logins no other phone has are deleted with it. Retire keeps everything instead.`);
+            act(`/phones/${card.dataset.id}/delete`, `Delete ${name}? Logins no other phone has move to Accounts without phones with their passwords, recovery codes and Drive folders.`);
         });
     });
 
@@ -379,6 +382,9 @@
     const pick = $("ph-pick");
     if (pick) {
         const handle = pick.dataset.handle;
+        const pickName = pick.dataset.name;
+        const loginId = pick.dataset.login;
+        const onePerPhone = pick.dataset.onePerPhone === "true";
         const confirmBox = $("ph-pick-confirm");
         const question = $("ph-pick-question");
         const pickSubmit = $("ph-pick-submit");
@@ -394,10 +400,10 @@
                 const others = (card.dataset.has || "").split(",").filter((h) => h && h !== handle);
                 const old = others.map((h) => `@${h}`).join(", ");
                 target = card;
-                replace = others.length > 0;
+                replace = onePerPhone && others.length > 0;
                 question.textContent = replace
-                    ? `${name} already has ${old}. Replace it with @${handle}? If no other phone has ${old}, it leaves Accounts, its Drive folder goes to the trash and its saved password is deleted.`
-                    : `Connect @${handle} to ${name}?`;
+                    ? `${name} already has ${old}. Replace it with @${handle}? ${old} moves to Accounts without phones.`
+                    : `Connect ${pickName} to ${name}?`;
                 pickSubmit.textContent = replace ? "Replace" : "Connect";
                 pickError.hidden = true;
                 pickSubmit.disabled = false;
@@ -410,10 +416,14 @@
             if (!target) return;
             pickSubmit.disabled = true;
             try {
-                await request(`/phones/${target.dataset.id}/accounts`, {
-                    account_id: Number(pick.dataset.account),
-                    replace,
-                });
+                if (loginId) {
+                    await request(`/phones/${target.dataset.id}/logins/${loginId}`, { replace }, "PUT");
+                } else {
+                    await request(`/phones/${target.dataset.id}/accounts`, {
+                        account_id: Number(pick.dataset.account),
+                        replace,
+                    });
+                }
                 window.location.href = `/phones#phone-${target.dataset.id}`;
             } catch (error) {
                 pickError.textContent = error.message;
@@ -423,15 +433,40 @@
         });
     }
 
+    const removeBox = $("ph-remove-confirm");
+    const removeSubmit = $("ph-remove-submit");
+    const removeError = $("ph-remove-error");
+    let removeUrl = "";
     document.querySelectorAll(".ph-login-remove").forEach((button) => {
         button.addEventListener("click", () => {
             const row = rowOf(button);
             const card = cardOf(button);
             const name = JSON.parse(row.dataset.login).username;
-            act(
-                `/phones/${card.dataset.id}/logins/${row.dataset.loginId}/delete`,
-                `Remove ${name} from this phone? If no other phone has it, its password and recovery codes are deleted for good, it leaves Accounts and its Drive folder goes to the trash.`,
-            );
+            const phone = JSON.parse(card.dataset.phone).label;
+            removeUrl = `/phones/${card.dataset.id}/logins/${row.dataset.loginId}/delete`;
+            $("ph-remove-question").textContent = row.dataset.others
+                ? `Remove ${name} from ${phone}? It stays on ${row.dataset.others}.`
+                : `Remove ${name} from ${phone}? It moves to Accounts without phones with its password, recovery codes and Drive folder.`;
+            removeError.hidden = true;
+            removeSubmit.disabled = false;
+            removeBox.showModal();
         });
+    });
+    $("ph-remove-back").addEventListener("click", () => removeBox.close());
+    removeSubmit.addEventListener("click", async (event) => {
+        event.preventDefault();
+        removeSubmit.disabled = true;
+        try {
+            await request(removeUrl, {});
+            window.location.reload();
+        } catch (error) {
+            if (error.status === 404) {
+                window.location.reload();
+                return;
+            }
+            removeError.textContent = error.message;
+            removeError.hidden = false;
+            removeSubmit.disabled = false;
+        }
     });
 })();

@@ -3,6 +3,7 @@
 import logging
 
 from ofmhelpers.config import settings
+from ofmhelpers.integrations.senders.base import Sender
 from ofmhelpers.integrations.senders.telegram.client import (
     TelegramClient,
     TelegramError,
@@ -49,7 +50,7 @@ def message_text(event: Event) -> str:
     return _GAP.join(part for part in (title, body, link) if part)
 
 
-class TelegramSender:
+class TelegramSender(Sender):
     name = "telegram"
 
     def targets(self) -> list[str]:

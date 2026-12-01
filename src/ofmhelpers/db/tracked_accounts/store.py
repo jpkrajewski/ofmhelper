@@ -19,7 +19,8 @@ def _repository() -> TrackedAccountRepository:
 def _account(row: TrackedAccount) -> TrackedAccount:
     claimed = row.claimed_at
     since = time.time() - settings.accounts.claim_ttl_s
-    return row.model_copy(update={"syncing": claimed is not None and claimed > since})
+    row.syncing = claimed is not None and claimed > since
+    return row
 
 
 def list_accounts(owner: int | None = None) -> list[TrackedAccount]:

@@ -3,7 +3,7 @@
 import re
 lazy from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.media.ffmpeg import run, run_log
 
@@ -18,7 +18,8 @@ _MAX = re.compile(r"max_volume: (-?[\d.]+)")
 class BrokenAudioError(RuntimeError): ...
 
 
-class AudioLevels(BaseModel, frozen=True):
+class AudioLevels(BaseModel):
+    model_config = ConfigDict(frozen=True)
     mean_db: float
     max_db: float
 

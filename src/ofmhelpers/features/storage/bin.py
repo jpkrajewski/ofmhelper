@@ -3,7 +3,6 @@
 import logging
 import time
 
-from pydantic import BaseModel, SkipValidation
 from redis.exceptions import RedisError
 
 from ofmhelpers.cache.lock import lock_held, locked
@@ -19,7 +18,6 @@ from ofmhelpers.features.refusals import (
     TryAgainError,
 )
 from ofmhelpers.features.storage.constants import StorageConstants, StorageTask
-from ofmhelpers.features.storage.folders import StorageServiceFolders
 from ofmhelpers.features.storage.models import (
     BinMove,
     BinPart,
@@ -32,6 +30,7 @@ from ofmhelpers.features.storage.models import (
 )
 from ofmhelpers.features.storage.schema import MoveStarted
 from ofmhelpers.integrations.storage import FolderGoneError, StorageClient
+lazy from ofmhelpers.features.storage.folders import StorageServiceFolders
 lazy from ofmhelpers.features.storage.jobs import run_bin, run_scan
 
 logger = logging.getLogger(__name__)
@@ -45,12 +44,21 @@ def _ended(job: Job | None, status: JobStatus) -> bool:
     return job is not None and job.status is status
 
 
-class StorageServiceBin(BaseModel, frozen=True, arbitrary_types_allowed=True):
-    user_id: int
-    client: SkipValidation[StorageClient] | None
-    read_live: bool
-    constants: StorageConstants
-    folders: StorageServiceFolders
+class StorageServiceBin:
+    def __init__(
+        self,
+        *,
+        user_id: int,
+        client: StorageClient | None,
+        read_live: bool,
+        constants: StorageConstants,
+        folders: StorageServiceFolders,
+    ) -> None:
+        self.user_id = user_id
+        self.client = client
+        self.read_live = read_live
+        self.constants = constants
+        self.folders = folders
 
     @property
     def actor(self) -> str:

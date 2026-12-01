@@ -73,7 +73,7 @@ class OriginalExport(Export):
 class CapcutExport(Export):
     def render(self, src: Path, options: ExportOptions) -> Path:
         dst = self._dst(src, options, ".mp4")
-        preset = DEFAULT_PRESET.model_copy(update={"mirror": options.mirror})
+        preset = DEFAULT_PRESET.mirrored(mirror=options.mirror)
         apply_preset(src, dst, preset, settings.exports.timeout_s)
         return dst
 
@@ -87,7 +87,8 @@ class DeviceExport(Export):
         recording = Recording.ending_now(
             ZoneInfo(cfg.device_timezone),
             cfg.device_place,
-        ).model_copy(update={"mirror": options.mirror})
+        )
+        recording.mirror = options.mirror
         record(src, dst, load_profile(self.profile), recording, cfg.timeout_s)
         return dst
 

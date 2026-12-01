@@ -2,12 +2,14 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Form, Path, Query, Request
+from fastapi import APIRouter, Depends, Form, Path, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from ofmhelpers.features.clone_long import page as clone_long
 from ofmhelpers.features.clone_long.constants import CloneLongTask, clone_long_constants
+from ofmhelpers.features.clone_long.models import LongCloneForm, LongCloneSubmission
+from ofmhelpers.features.forms import FormModel, Stripped
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import (
     Access,
@@ -15,15 +17,8 @@ from ofmhelpers.web.dependencies import (
     ApiKeys,
     AssetsRoot,
     LongClones,
+    PaidFormFields,
     Viewing,
-)
-from ofmhelpers.web.forms import (
-    FormModel,
-    ImageFiles,
-    PaidForm,
-    Stripped,
-    Upper,
-    VideoFiles,
 )
 from ofmhelpers.web.gallery import Gallery, GalleryParams
 from ofmhelpers.web.idempotency import Idempotent, IdempotentRoute
@@ -45,13 +40,14 @@ gallery = Gallery({CloneLongTask.RUN})
 JobId = Annotated[str, Path(pattern=r"^[0-9a-f]{8,32}$")]
 
 
-class LongCloneForm(PaidForm):
-    prompt: Stripped = Field("", max_length=2000)
-    resolution: Upper = clone_long_constants().default_resolution
-    image: ImageFiles
-    image_manifest: str = "[]"
-    video: VideoFiles
-    video_manifest: str = "[]"
+def _long_clone_form(
+    paid_form: PaidFormFields,
+    submitted: Annotated[LongCloneSubmission, Form()],
+) -> LongCloneForm:
+    return LongCloneForm(paid_form=paid_form, submitted=submitted)
+
+
+LongCloneFormFields = Annotated[LongCloneForm, Depends(_long_clone_form)]
 
 
 class PieceForm(FormModel):
@@ -111,7 +107,7 @@ def one_card(request: Request, job_id: JobId, viewer: Viewing) -> Response:
 
 
 @router.post("/run", status_code=202, dependencies=[Idempotent])
-def run(form: Annotated[LongCloneForm, Form()], service: LongClones) -> LongCloneQueued:
+def run(form: LongCloneFormFields, service: LongClones) -> LongCloneQueued:
     return LongCloneQueued(job_id=service.start(form))
 
 

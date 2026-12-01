@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class MoveStarted(BaseModel):
@@ -30,22 +30,26 @@ class DriveSpace(BaseModel):
     buy_url: str
 
 
-class _Creators(BaseModel, frozen=True):
+class _Creators(BaseModel):
+    model_config = ConfigDict(frozen=True)
     by_handle: dict[str, str]
 
     def of(self, handle: str) -> str | None:
         return self.by_handle.get(handle)
 
 
-class _UploadFile(BaseModel, frozen=True):
+class _UploadFile(BaseModel):
+    model_config = ConfigDict(frozen=True)
     index: int
     path: Path
 
 
-class _AccountFolder(BaseModel, frozen=True):
+class _AccountFolder(BaseModel):
+    model_config = ConfigDict(frozen=True)
     folder_id: str
     kept: bool
 
 
-class _RootListing(BaseModel, frozen=True):
+class _RootListing(BaseModel):
+    model_config = ConfigDict(frozen=True)
     names: dict[str, str]

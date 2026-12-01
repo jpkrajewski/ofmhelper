@@ -11,7 +11,7 @@ PROVIDERS = (
 )
 CONNECT_FLOWS = frozenset({"features/storage/dropbox_connect.py"})
 FACTORY = f"{STORAGE}.client"
-COMPOSER = "features/storage/service.py"
+BUILDER = "features/storage/client.py"
 COMPOSITION_ROOTS = frozenset(
     {
         "web/dependencies.py",
@@ -50,7 +50,12 @@ RAW_CLIENT = frozenset(
     },
 )
 RAW_CLIENT_OWNERS = ("features/storage/", "integrations/", "features/fakes.py")
-COMPOSE = "compose"
+CONSTRUCTOR = "__init__"
+STORAGE_PREFIX = "StorageService"
+SERVICE_SUFFIX = "Service"
+SELF_NAMES = frozenset({"self", "cls"})
+FACTORY_DECORATORS = frozenset({"classmethod", "staticmethod"})
+MODEL_BASE = "BaseModel"
 NOT_MOVED_YET = frozenset(
     {
         "features/trials/folder.py",
@@ -113,23 +118,18 @@ def names_in(node: ast.AST) -> set[str]:
     }
 
 
-def composers(tree: ast.Module) -> set[ast.AST]:
+def constructors(tree: ast.Module) -> set[ast.AST]:
     return {
         method
         for node in ast.walk(tree)
         if isinstance(node, ast.ClassDef)
         for method in node.body
-        if isinstance(method, ast.FunctionDef)
-        and method.name == COMPOSE
-        and any(
-            isinstance(d, ast.Name) and d.id == "classmethod"
-            for d in method.decorator_list
-        )
+        if isinstance(method, ast.FunctionDef) and method.name == CONSTRUCTOR
     }
 
 
 def functions_taking_storage(tree: ast.Module) -> set[str]:
-    exempt = composers(tree)
+    exempt = constructors(tree)
     return {
         node.name
         for node in ast.walk(tree)
@@ -139,6 +139,128 @@ def functions_taking_storage(tree: ast.Module) -> set[str]:
         if arg.annotation is not None
         and any(n.startswith("StorageService") for n in names_in(arg.annotation))
     }
+
+
+def called_name(call: ast.Call) -> str:
+    func = call.func
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return ""
+
+
+def is_service_name(name: str) -> bool:
+    return name.startswith(STORAGE_PREFIX) or name.endswith(SERVICE_SUFFIX)
+
+
+def names_storage(annotation: ast.expr | None) -> bool:
+    if annotation is None:
+        return False
+    return any(name.startswith(STORAGE_PREFIX) for name in names_in(annotation))
+
+
+def classes(tree: ast.Module) -> list[ast.ClassDef]:
+    return [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
+
+
+def base_names(cls: ast.ClassDef) -> set[str]:
+    found: set[str] = set()
+    for base in cls.bases:
+        found |= names_in(base)
+    return found
+
+
+def injected(function: ast.FunctionDef) -> list[ast.arg]:
+    args = function.args
+    return [
+        arg
+        for arg in [*args.posonlyargs, *args.args, *args.kwonlyargs]
+        if arg.arg not in SELF_NAMES
+    ]
+
+
+def takes_storage_parts(cls: ast.ClassDef) -> bool:
+    for method in cls.body:
+        if isinstance(method, ast.FunctionDef) and method.name == CONSTRUCTOR:
+            for arg in injected(method):
+                if names_storage(arg.annotation):
+                    return True
+    return False
+
+
+def is_service_class(cls: ast.ClassDef) -> bool:
+    return is_service_name(cls.name) or takes_storage_parts(cls)
+
+
+def builds_or_unpacks_a_part(cls: ast.ClassDef, init: ast.FunctionDef) -> bool:
+    checked = is_service_class(cls)
+    part_names: set[str] = set()
+    for arg in injected(init):
+        part_names.add(arg.arg)
+    for node in ast.walk(init):
+        if isinstance(node, ast.Call) and is_service_name(called_name(node)):
+            return True
+        if (
+            checked
+            and isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in part_names
+        ):
+            return True
+    return False
+
+
+def constructors_that_build_parts(tree: ast.Module) -> set[str]:
+    found: set[str] = set()
+    for cls in classes(tree):
+        for method in cls.body:
+            if (
+                isinstance(method, ast.FunctionDef)
+                and method.name == CONSTRUCTOR
+                and builds_or_unpacks_a_part(cls, method)
+            ):
+                found.add(f"{cls.name}.{CONSTRUCTOR}")
+    return found
+
+
+def is_factory(method: ast.stmt) -> bool:
+    if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef):
+        return False
+    for decorator in method.decorator_list:
+        if names_in(decorator) & FACTORY_DECORATORS:
+            return True
+    return False
+
+
+def alternate_constructors(tree: ast.Module) -> set[str]:
+    found: set[str] = set()
+    for cls in classes(tree):
+        if not is_service_class(cls):
+            continue
+        own = {"cls", cls.name}
+        for method in cls.body:
+            if not is_factory(method):
+                continue
+            for node in ast.walk(method):
+                if isinstance(node, ast.Call) and called_name(node) in own:
+                    found.add(f"{cls.name}.{method.name}")
+    return found
+
+
+def models_holding_storage(tree: ast.Module) -> set[str]:
+    found: set[str] = set()
+    for cls in classes(tree):
+        if MODEL_BASE not in base_names(cls):
+            continue
+        for field in cls.body:
+            if (
+                isinstance(field, ast.AnnAssign)
+                and isinstance(field.target, ast.Name)
+                and names_storage(field.annotation)
+            ):
+                found.add(f"{cls.name}.{field.target.id}")
+    return found
 
 
 def builds_storage_constants(tree: ast.Module) -> bool:
@@ -231,13 +353,125 @@ def test_preview_worker_jobs_take_only_the_storage_that_reads_no_secret():
     check(found, set())
 
 
-def test_only_compose_builds_a_storage_service():
+def test_only_the_factory_builds_a_storage_service():
     found = {
         name
         for name, tree in trees().items()
-        if name != COMPOSER and builds_a_service(tree)
+        if name != BUILDER and builds_a_service(tree)
     }
     check(found, set())
+
+
+def test_no_constructor_builds_a_part_or_unpacks_an_injected_one():
+    found: set[str] = set()
+    for name, tree in trees().items():
+        for constructor in constructors_that_build_parts(tree):
+            found.add(f"{name}::{constructor}")
+    check(found, set())
+
+
+def test_no_service_class_has_an_alternate_constructor():
+    found: set[str] = set()
+    for name, tree in trees().items():
+        for method in alternate_constructors(tree):
+            found.add(f"{name}::{method}")
+    check(found, set())
+
+
+def test_no_model_holds_a_storage_service():
+    found: set[str] = set()
+    for name, tree in trees().items():
+        for field in models_holding_storage(tree):
+            found.add(f"{name}::{field}")
+    check(found, set())
+
+
+def test_the_constructor_rules_see_what_they_look_for():
+    unpacks = ast.parse(
+        "class StorageService:\n"
+        "    def __init__(self, *, uploads: StorageServiceUploads) -> None:\n"
+        "        self.constants = uploads.constants\n"
+        "class DownloadService:\n"
+        "    def __init__(self, *, media: LinkDownloads) -> None:\n"
+        "        self.again = media.again\n"
+        "class Feature:\n"
+        "    def __init__(self, *, media: LinkDownloads) -> None:\n"
+        "        self.again = media.again\n"
+        "class Builds:\n"
+        "    def __init__(self, *, owner_id: int) -> None:\n"
+        "        self.folders = StorageServiceFolders(owner_id=owner_id)\n"
+        "class Model(BaseModel):\n"
+        "    def __init__(self, *, sheet: StorageServiceSheet) -> None:\n"
+        "        self.root = sheet.folders\n"
+        "class Clean:\n"
+        "    def __init__(self, *, folders: StorageServiceFolders) -> None:\n"
+        "        self.folders = folders\n"
+        "class Settings(BaseModel):\n"
+        "    def __init__(self, *, source: Source) -> None:\n"
+        "        self.name = source.name\n",
+    )
+    assert constructors_that_build_parts(unpacks) == {
+        "StorageService.__init__",
+        "DownloadService.__init__",
+        "Builds.__init__",
+        "Model.__init__",
+    }
+
+
+def test_the_alternate_constructor_rule_sees_what_it_looks_for():
+    factories = ast.parse(
+        "class StorageService:\n"
+        "    @classmethod\n"
+        "    def compose(cls, access):\n"
+        "        return cls(uploads=access)\n"
+        "class Feature:\n"
+        "    def __init__(self, *, folders: StorageServiceFolders) -> None:\n"
+        "        self.folders = folders\n"
+        "    @staticmethod\n"
+        "    def make():\n"
+        "        return Feature(folders=None)\n"
+        "class DownloadService(Base):\n"
+        "    @classmethod\n"
+        "    def of(cls, actor: str) -> DownloadService:\n"
+        "        part = cls(actor=actor)\n"
+        "        return part\n"
+        "class Point(BaseModel):\n"
+        "    @classmethod\n"
+        "    def of(cls, x: int) -> Point:\n"
+        "        return cls(x=x)\n"
+        "class Plain:\n"
+        "    @classmethod\n"
+        "    def name(cls) -> str:\n"
+        "        return str(cls)\n"
+        "class Client:\n"
+        "    @classmethod\n"
+        "    def from_env(cls, key: str) -> Client:\n"
+        "        return cls(key)\n",
+    )
+    assert alternate_constructors(factories) == {
+        "StorageService.compose",
+        "Feature.make",
+        "DownloadService.of",
+    }
+
+
+def test_the_model_field_rule_sees_what_it_looks_for():
+    models = ast.parse(
+        "class Part(BaseModel):\n"
+        "    storage: StorageService\n"
+        "    sheet: service.StorageServiceSheet | None = None\n"
+        "    name: str\n"
+        "class Frozen(pydantic.BaseModel):\n"
+        "    model_config = ConfigDict(frozen=True)\n"
+        "    folders: list[StorageServiceFolders]\n"
+        "class Plain:\n"
+        "    storage: StorageService\n",
+    )
+    assert models_holding_storage(models) == {
+        "Part.storage",
+        "Part.sheet",
+        "Frozen.folders",
+    }
 
 
 def test_other_code_reaches_storage_only_through_its_public_modules():
@@ -255,26 +489,34 @@ def test_the_rules_see_what_they_look_for():
         "from ofmhelpers.features.storage import folders\n"
         "from ofmhelpers.features.storage.review import StorageServiceReview\n"
         "from ofmhelpers.integrations.storage.gdrive import connect\n"
-        "StorageServiceReview(client=None)\n"
-        "StorageService.compose(access)\n",
+        "StorageServiceReview(client=None)\n",
     )
 
     assert storage_modules(tree) == {"folders", "review"}
     assert builds_a_service(tree)
     assert any(m.startswith(PROVIDERS) for m in imported(tree))
-    assert not builds_a_service(ast.parse("StorageService.compose(access)\n"))
+    assert not builds_a_service(ast.parse("storage_from(access)\n"))
     taking = ast.parse(
         "from ofmhelpers.integrations.storage import DriveSheet\n"
         "def read(folders: StorageServiceFolders | None, day: date) -> None: ...\n"
         "def page(*, uploads: service.StorageServiceUploads) -> None: ...\n"
         "def route(storage: Storage) -> None: ...\n"
-        "def compose(storage: StorageService) -> None: ...\n"
         "class Part(BaseModel):\n"
         "    storage: StorageService\n"
         "    @classmethod\n"
-        "    def compose(cls, storage: StorageService) -> Part: ...\n",
+        "    def compose(cls, storage: StorageService) -> Part: ...\n"
+        "class Feature:\n"
+        "    def __init__(self, *, folders: StorageServiceFolders) -> None: ...\n"
+        "    def run(self, storage: StorageService) -> None: ...\n"
+        "def __init__(storage: StorageService) -> None: ...\n",
     )
-    assert functions_taking_storage(taking) == {"read", "page", "compose"}
+    assert functions_taking_storage(taking) == {
+        "read",
+        "page",
+        "compose",
+        "run",
+        "__init__",
+    }
     assert raw_client_imports(taking) == {"DriveSheet"}
     assert builds_storage_constants(ast.parse("c = StorageConstants()\n"))
     assert builds_storage_constants(ast.parse("c = constants.StorageConstants()\n"))

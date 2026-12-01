@@ -16,7 +16,7 @@ class ImageLimits(BaseModel):
     def with_max_bytes(self, max_bytes: int | None) -> ImageLimits:
         if not max_bytes:
             return self
-        return self.model_copy(update={"max_bytes": max_bytes})
+        return ImageLimits(max_bytes=max_bytes, max_side=self.max_side)
 
 
 class _Frozen(BaseModel):
@@ -37,11 +37,12 @@ class GeoPoint(_Frozen):
 
     def moved(self, north_m: float, east_m: float) -> GeoPoint:
         lon_m = _M_PER_DEGREE * math.cos(math.radians(self.latitude))
-        return self.model_copy(
-            update={
-                "latitude": self.latitude + north_m / _M_PER_DEGREE,
-                "longitude": self.longitude + east_m / lon_m,
-            },
+        shifted_latitude = self.latitude + north_m / _M_PER_DEGREE
+        shifted_longitude = self.longitude + east_m / lon_m
+        return GeoPoint(
+            latitude=max(-90.0, min(90.0, shifted_latitude)),
+            longitude=(shifted_longitude + 180.0) % 360.0 - 180.0,
+            altitude_m=self.altitude_m,
         )
 
 

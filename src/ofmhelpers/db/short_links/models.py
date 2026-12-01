@@ -158,8 +158,9 @@ class LinkQuery(BaseModel):
         path: str = "/links",
         changes: dict[str, object] | None = None,
     ) -> str:
-        update = {"page": 1, **(changes or {})}
-        data = self.model_copy(update=update).model_dump(mode="json")
+        data = self.model_dump(mode="json")
+        data["page"] = 1
+        data.update(changes or {})
         defaults = LinkQuery().model_dump(mode="json")
         params = {
             k: v for k, v in data.items() if v not in (None, "") and v != defaults[k]
@@ -219,6 +220,7 @@ class LinkSummary(BaseModel):
 class ProviderState(BaseModel):
     key: str
     label: str
+    domains: list[str]
     has_key: bool
     synced_at: float | None = None
     syncing: bool = False

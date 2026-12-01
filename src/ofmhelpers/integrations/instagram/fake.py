@@ -10,10 +10,10 @@ from urllib.parse import parse_qs, urlsplit
 lazy from collections.abc import Mapping
 
 import requests
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.integrations.instagram.models import GLOBAL_CDN_HOST
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
 
 HOST = "www.instagram.com"
@@ -96,7 +96,9 @@ def _pk(posted_at: float, profile: int, reel: int) -> str:
     return str((ms << _ID_TIME_SHIFT) | (profile << 8) | reel)
 
 
-class _Page(BaseModel, frozen=True):
+class _Page(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     rows: list[FakeRow]
     cursor: str | None
 
@@ -462,14 +464,26 @@ def fake_instagram() -> FakeInstagram:
     return FakeInstagram()
 
 
+class InstagramApiHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        proxies: Mapping[str, str],
+    ) -> FakeReply:
+        return fake_instagram().handle(request, proxies)
+
+
+class InstagramCdnHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        return cdn_reply(request.url or "")
+
+
 def routes() -> list[FakeRoute]:
     return [
-        FakeRoute(
-            host=HOST,
-            handler=lambda request, proxies: fake_instagram().handle(request, proxies),
-        ),
-        FakeRoute(
-            host=GLOBAL_CDN_HOST,
-            handler=lambda request, _proxies: cdn_reply(request.url or ""),
-        ),
+        FakeRoute(host=HOST, handler=InstagramApiHandler()),
+        FakeRoute(host=GLOBAL_CDN_HOST, handler=InstagramCdnHandler()),
     ]

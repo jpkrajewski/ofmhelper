@@ -2,10 +2,12 @@
 
 from functools import lru_cache
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
-class StorageClientConstants(BaseModel, frozen=True):
+class StorageClientConstants(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     read_only: str = (
         "read-live mode (OFM_DRIVE_READ_LIVE): writing to the live Drive is off"
     )

@@ -11,7 +11,7 @@ lazy from collections.abc import Mapping
 import requests
 
 from ofmhelpers.integrations.ai_providers.apiyi.fake_families import FakeFamilies
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
 
 FAKE_KEY = "sk-fakeApiyiKey0123456789abcdefghijklmnopqrstuv"
@@ -176,22 +176,33 @@ def fake_apiyi() -> FakeApiyi:
     return FakeApiyi()
 
 
-def _files(request: requests.PreparedRequest, _proxies: Mapping[str, str]) -> FakeReply:
-    if request.headers.get("Authorization"):
-        return FakeReply(body=b"AccessDenied", status=403)
-    if urlsplit(request.url or "").path.endswith(".png"):
-        return FakeReply(
-            body=fake_media.image(fmt="PNG"),
-            headers={"Content-Type": "image/png"},
-        )
-    return FakeReply(body=fake_media.mp4(), headers={"Content-Type": "video/mp4"})
+class ApiyiFilesHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        if request.headers.get("Authorization"):
+            return FakeReply(body=b"AccessDenied", status=403)
+        if urlsplit(request.url or "").path.endswith(".png"):
+            return FakeReply(
+                body=fake_media.image(fmt="PNG"),
+                headers={"Content-Type": "image/png"},
+            )
+        return FakeReply(body=fake_media.mp4(), headers={"Content-Type": "video/mp4"})
+
+
+class ApiyiApiHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        return fake_apiyi().handle(request)
 
 
 def routes() -> list[FakeRoute]:
-    def api(request: requests.PreparedRequest, _: Mapping[str, str]) -> FakeReply:
-        return fake_apiyi().handle(request)
-
     return [
-        FakeRoute(host=HOST, handler=api),
-        FakeRoute(host=FILES_HOST, handler=_files),
+        FakeRoute(host=HOST, handler=ApiyiApiHandler()),
+        FakeRoute(host=FILES_HOST, handler=ApiyiFilesHandler()),
     ]

@@ -15,7 +15,7 @@ lazy import requests
 lazy from _typeshed import SupportsRead
 
 from ofmhelpers.integrations.instagram.fake import CDN, fake_instagram
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.integrations.x import fake as x_fake
 from ofmhelpers.integrations.x.schema import SNOWFLAKE_EPOCH_MS
 
@@ -342,8 +342,14 @@ def fake_apify() -> FakeApify:
     return FakeApify()
 
 
-def routes() -> list[FakeRoute]:
-    def apify(request: requests.PreparedRequest, _: Mapping[str, str]) -> FakeReply:
+class ApifyHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
         return fake_apify().handle(request)
 
-    return [FakeRoute(host=HOST, handler=apify)]
+
+def routes() -> list[FakeRoute]:
+    return [FakeRoute(host=HOST, handler=ApifyHandler())]

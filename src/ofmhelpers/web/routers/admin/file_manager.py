@@ -13,9 +13,9 @@ from ofmhelpers.features.clone_links.constants import CloneLinksTask
 from ofmhelpers.features.files import disk, library
 from ofmhelpers.features.files.disk import DEFAULT_ROOT
 from ofmhelpers.features.files.library import UPLOADS, Library, Section
+from ofmhelpers.features.forms import FormModel
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access
-from ofmhelpers.web.forms import FormModel
 from ofmhelpers.web.responses import PRIVATE_FOR_A_DAY, see_other
 from ofmhelpers.web.routers.registry import DOWNLOAD_TOOLS, GENERATE_TOOLS, TOOLS
 from ofmhelpers.web.routers.task_helpers import media_response

@@ -4,7 +4,7 @@ import datetime as dt
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class StorageTask(StrEnum):
@@ -15,11 +15,13 @@ class StorageTask(StrEnum):
     SPOOFED = "repurpose"
 
 
-class PostingConstants(BaseModel, frozen=True):
+class PostingConstants(BaseModel):
+    model_config = ConfigDict(frozen=True)
     day: dt.timedelta = dt.timedelta(days=1)
 
 
-class StorageConstants(BaseModel, frozen=True):
+class StorageConstants(BaseModel):
+    model_config = ConfigDict(frozen=True)
     bin_url: str = "https://drive.google.com/drive/trash"
     no_drive: str = "Connect Google Drive first"
     connect_first: str = "Connect Google Drive on your Account page first"

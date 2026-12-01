@@ -4,7 +4,7 @@ import logging
 import time
 lazy from collections.abc import Callable
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.apify import (
@@ -54,7 +54,9 @@ def tweet_input(handle: str, since: float) -> TweetSearchInput:
     )
 
 
-class _Window(BaseModel, frozen=True):
+class _Window(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     since: float
     now: float
     capped: bool

@@ -29,6 +29,7 @@ from ofmhelpers.db.devices.schema import AddedLogin
 from ofmhelpers.db.encrypted import VaultError
 from ofmhelpers.db.session import session_scope
 from ofmhelpers.db.tracked_accounts.store import list_accounts, track
+from ofmhelpers.db.users import store as users
 from ofmhelpers.features.phones.catalog.render import render
 from ofmhelpers.web.main import app
 
@@ -409,17 +410,18 @@ def test_edit_retire_restore():
     assert not store.update_device(999, fields)
 
 
-def test_delete_takes_only_the_logins_no_other_phone_has():
+def test_delete_takes_the_phone_and_keeps_every_login():
     first = _phone()
     second = _phone("Phone 02")
     shared = _add_login(first, "icloud", "both@icloud.com")
     store.add_login(second, LoginFields(service="icloud", username="both@icloud.com"))
-    _add_login(first, "gmail", "only@gmail.com")
+    only = _add_login(first, "gmail", "only@gmail.com")
     assert store.delete_device(first)
     left = store.list_devices()
     assert [d.label for d in left] == ["Phone 02"]
     assert [x.id for x in left[0].logins] == [shared]
-    assert _count("logins") == 1
+    assert _count("logins") == 2
+    assert [x.id for x in store.phoneless_logins(left[0].user_id)] == [only]
     assert not store.delete_device(first)
 
 
@@ -475,15 +477,18 @@ def test_custom_logins_are_told_apart_by_provider():
     assert labels == ["Shopify", "Etsy"]
 
 
-def test_removing_a_login_keeps_it_where_it_is_still_used():
+def test_removing_a_login_from_its_last_phone_keeps_it_without_a_phone():
     first = _phone()
     second = _phone("Phone 02")
-    login_id = _add_login(first, "gmail", "a@b.c")
+    login_id = _add_login(first, "gmail", "a@b.c", password="pw")
     store.add_login(second, LoginFields(service="gmail", username="a@b.c"))
     assert store.remove_login(first, login_id)
-    assert _count("logins") == 1
+    assert store.phoneless_logins(store.list_devices()[0].user_id) == []
     assert store.remove_login(second, login_id)
-    assert _count("logins") == 0
+    owner = store.owner_of_login(login_id)
+    assert owner is not None
+    assert [x.id for x in store.phoneless_logins(owner)] == [login_id]
+    assert store.secrets(login_id).password.get_secret_value() == "pw"
     assert not store.remove_login(second, login_id)
     assert store.add_login(999, LoginFields(service="gmail", username="z@b.c")) is None
 
@@ -732,9 +737,16 @@ def _rows(sheet) -> list[dict]:
 def test_va_exports_every_active_phone_with_its_logins(va):
     device = _phone(phone_number="+1 555 0100")
     _add_login(device, "icloud", "p1@icloud.com", password="ic-pw")
-    _add_login(device, "gmail", "one@gmail.com", password="g1")
+    _add_login(device, "gmail", "one@gmail.com", password="g1", notes="recovery mail")
     _add_login(device, "gmail", "two@gmail.com", password="g2")
-    _add_login(device, "instagram", "yuki", password="=SUM(A1)", backup_codes="1\n2")
+    _add_login(
+        device,
+        "instagram",
+        "yuki",
+        password="=SUM(A1)",
+        backup_codes="1\n2",
+        notes="2FA on",
+    )
     _add_login(device, "custom", "me", provider="Shopify", password="s")
     gone = _phone("Phone 99")
     _add_login(gone, "gmail", "old@gmail.com")
@@ -755,6 +767,8 @@ def test_va_exports_every_active_phone_with_its_logins(va):
     assert row["Gmail password"] == "g1\ng2"
     assert row["Instagram backup codes"] == "1\n2"
     assert row["Instagram password"] == "=SUM(A1)"
+    assert row["Instagram notes"] == "2FA on"
+    assert row["Gmail notes"] == "recovery mail\n"
     assert row["Other"] == "Shopify: me"
     assert "Yahoo" not in row
 
@@ -767,6 +781,37 @@ def test_va_exports_every_active_phone_with_its_logins(va):
         ("Shopify", "me"),
     ]
     assert {x["Phone"] for x in logins} == {"Phone 01"}
+
+
+def test_a_removed_account_keeps_its_first_phone_number_in_notes_and_in_the_export(va):
+    first = _phone(phone_number="+1 555 0100")
+    second = _phone("Phone 02", phone_number="+1 555 0199")
+    yuki = _add_login(first, "instagram", "yuki", notes="2FA on")
+    mail = _add_login(first, "gmail", "a@gmail.com", password="g1")
+    _add_login(second, "gmail", "a@gmail.com")
+    _add_login(first, "icloud", "kept@icloud.com")
+
+    for login in (yuki, yuki, mail):
+        va.post(f"/phones/{first}/logins/{login}/delete")
+    va.post(f"/phones/{second}/logins/{mail}/delete")
+    assert va.put(f"/phones/{second}/logins/{yuki}", json={}).status_code == 200
+    assert va.post(f"/phones/{second}/logins/{yuki}/delete").status_code == 200
+
+    notes = {x.username: x.notes for x in store.phoneless_logins(users.agency_id())}
+    assert notes == {"yuki": "2FA on\n+1 555 0100", "a@gmail.com": "+1 555 0100"}
+    phones = _rows(_workbook(va)["Phones"])
+    assert [(x["Phone"], x["Phone number"]) for x in phones] == [
+        ("Phone 01", "+1 555 0100"),
+        ("Phone 02", "+1 555 0199"),
+        ("No phone", "+1 555 0100"),
+    ]
+    assert (phones[2]["Instagram"], phones[2]["Gmail"]) == ("yuki", "a@gmail.com")
+    assert (phones[2]["Model"], phones[2]["Gmail password"]) == (None, "g1")
+
+    kept = next(x.id for x in store.get_device(first).logins)
+    assert va.post(f"/phones/{first}/delete").status_code == 200
+    notes = {x.id: x.notes for x in store.phoneless_logins(users.agency_id())}
+    assert notes[kept] == "+1 555 0100"
 
 
 def test_export_with_no_phones_still_has_both_headers(va):
@@ -850,3 +895,54 @@ def test_the_phone_list_comes_from_the_cache_until_a_phone_changes():
     assert len(fresh.reading("devices")) == len(first.reading("devices")) == 2
     assert device.retired
     assert [x.username for x in device.logins] == ["anna"]
+
+
+def test_a_login_without_a_phone_is_assigned_back_with_its_password(admin):
+    phone = _phone()
+    other = _phone("Phone 02")
+    login_id = _add_login(phone, "gmail", "a@b.c", password="pw")
+    assert admin.post(f"/phones/{phone}/logins/{login_id}/delete").status_code == 200
+
+    page = admin.get("/phones").text
+    assert "Accounts without phones (1)" in page
+    assert f'href="/phones?place={login_id}"' in page
+    picking = admin.get(f"/phones?place={login_id}").text
+    assert 'id="ph-pick"' in picking
+    assert f'data-login="{login_id}"' in picking
+
+    assert admin.put(f"/phones/{other}/logins/{login_id}", json={}).status_code == 200
+    assert admin.put(f"/phones/{other}/logins/{login_id}", json={}).status_code == 200
+    (moved,) = [d for d in store.list_devices() if d.id == other]
+    assert [x.id for x in moved.logins] == [login_id]
+    assert "Accounts without phones" not in admin.get("/phones").text
+    assert admin.get(f"/phones/logins/{login_id}/secret").json()["password"] == "pw"
+
+
+def test_a_login_is_assigned_only_to_its_owners_live_phone(admin):
+    phone = _phone()
+    login_id = _add_login(phone, "gmail", "a@b.c")
+    admin.post(f"/phones/{phone}/logins/{login_id}/delete")
+    assert admin.put(f"/phones/999/logins/{login_id}", json={}).status_code == 404
+    assert admin.put(f"/phones/{phone}/logins/999", json={}).status_code == 404
+    admin.post(f"/phones/{phone}/retire")
+    assert admin.put(f"/phones/{phone}/logins/{login_id}", json={}).status_code == 409
+    stranger = TestClient(app)
+    sign_in(stranger, "stranger@example.com")
+    assert (
+        stranger.put(f"/phones/{phone}/logins/{login_id}", json={}).status_code == 404
+    )
+
+
+def test_deleting_a_phone_keeps_the_accounts_without_phones():
+    kept = _phone()
+    login_id = _add_login(kept, "gmail", "a@b.c")
+    store.remove_login(kept, login_id)
+    gone = _phone("Phone 02")
+    _add_login(gone, "gmail", "only@b.c")
+    assert store.delete_device(gone)
+    owner = store.owner_of_login(login_id)
+    assert owner is not None
+    assert sorted(x.username for x in store.phoneless_logins(owner)) == [
+        "a@b.c",
+        "only@b.c",
+    ]

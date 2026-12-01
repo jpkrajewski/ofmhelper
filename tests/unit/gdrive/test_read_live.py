@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ofmhelpers.features.storage.client import read_live
+from ofmhelpers.features.storage.client import read_live, storage_from
 from ofmhelpers.features.storage.constants import StorageConstants
 from ofmhelpers.features.storage.models import StorageAccess
 from ofmhelpers.features.storage.service import StorageService
@@ -17,12 +17,13 @@ from ofmhelpers.integrations.storage import (
 from ofmhelpers.integrations.storage.gdrive.fake import FakeDrive, FakePersonDrive
 
 
-class _Reads:
+class _Reads(FakeDrive):
     def __init__(self) -> None:
-        self.calls: list[str] = []
+        super().__init__()
+        self.reads: list[str] = []
 
     def _rec(self, name, result=None):
-        self.calls.append(name)
+        self.reads.append(name)
         return result
 
     def folder(self, folder_id):
@@ -55,7 +56,7 @@ def test_read_only_drive_passes_every_read_through():
     ro.file("f")
     ro.thumbnail(None, 220)
 
-    assert inner.calls == [
+    assert inner.reads == [
         "folder",
         "children",
         "children_of",
@@ -106,7 +107,7 @@ def _service(raw: _Reads) -> StorageService:
         constants=StorageConstants(),
         read_live=read_live(),
     )
-    return StorageService.compose(access)
+    return storage_from(access)
 
 
 def test_live_mode_hands_the_services_a_read_only_drive_and_review_the_raw_one(
@@ -117,30 +118,30 @@ def test_live_mode_hands_the_services_a_read_only_drive_and_review_the_raw_one(
     raw = _Reads()
     service = _service(raw)
     for part in (
-        service.folders,
-        service.va_folders,
+        service.uploads.folders,
+        service.uploads.folders.va_folders,
         service.uploads,
         service.space,
-        service.bin,
+        service.recycle_bin,
     ):
         assert isinstance(part.client, ReadOnlyDrive)
-    assert service.review.client is raw
+    assert service.uploads.review.client is raw
 
     monkeypatch.setenv("OFM_DRIVE_READ_LIVE", "0")
     plain = _service(raw)
     for part in (
-        plain.folders,
-        plain.va_folders,
+        plain.uploads.folders,
+        plain.uploads.folders.va_folders,
         plain.uploads,
         plain.space,
-        plain.bin,
-        plain.review,
+        plain.recycle_bin,
+        plain.uploads.review,
     ):
         assert part.client is raw
 
 
 def _folders(monkeypatch):
-    return _service(_Reads()).folders
+    return _service(_Reads()).uploads.folders
 
 
 def test_live_mode_reads_the_live_root_name_and_accepts_it(monkeypatch):

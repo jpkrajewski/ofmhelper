@@ -12,7 +12,7 @@ lazy import requests
 lazy from higgsfield_client import SyncClient
 
 from ofmhelpers.config import settings
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
 
 FAKE_KEY = "fake-hf-id:fake-hf-secret"
@@ -124,15 +124,23 @@ def install(client: SyncClient) -> None:
     )
 
 
-def _files(request: requests.PreparedRequest, _proxies: Mapping[str, str]) -> FakeReply:
-    path = urlsplit(request.url or "").path
-    if path.endswith(".mp4"):
-        return FakeReply(body=fake_media.mp4(), headers={"Content-Type": "video/mp4"})
-    return FakeReply(
-        body=fake_media.image(fmt="PNG"),
-        headers={"Content-Type": "image/png"},
-    )
+class HiggsfieldFilesHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        path = urlsplit(request.url or "").path
+        if path.endswith(".mp4"):
+            return FakeReply(
+                body=fake_media.mp4(),
+                headers={"Content-Type": "video/mp4"},
+            )
+        return FakeReply(
+            body=fake_media.image(fmt="PNG"),
+            headers={"Content-Type": "image/png"},
+        )
 
 
 def routes() -> list[FakeRoute]:
-    return [FakeRoute(host=FILES_HOST, handler=_files)]
+    return [FakeRoute(host=FILES_HOST, handler=HiggsfieldFilesHandler())]

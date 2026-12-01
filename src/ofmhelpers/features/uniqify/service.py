@@ -3,7 +3,6 @@
 import shutil
 import zipfile
 from pathlib import Path
-from typing import Protocol
 lazy from collections.abc import Callable
 
 from pydantic import BaseModel
@@ -22,21 +21,9 @@ from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.jobs.schema import JobQueued
 from ofmhelpers.features.refusals import RefusedError
 from ofmhelpers.media.uniqify import MetadataMode, Strength, generate_variants
-lazy from ofmhelpers.features.assets.models import VideoUpload
+lazy from ofmhelpers.features.uniqify.models import UniqifySubmission
 
 TASK = "uniqify"
-
-
-class Submitted(Protocol):
-    @property
-    def file(self) -> VideoUpload: ...
-
-    copies: int
-    strength: Strength
-    mirror_pct: float
-    trim_secs: float
-    metadata: MetadataMode
-    output_name: str
 
 
 class FormView(BaseModel):
@@ -64,7 +51,7 @@ def form_view(actor: str, files_prefix: str) -> FormView:
 
 
 def start(
-    form: Submitted,
+    form: UniqifySubmission,
     actor: str,
     upload_root: Path,
     run: Callable[..., list[ResultFile]],

@@ -49,7 +49,10 @@ class GalleryQuery(LoggedFields):
         return self
 
     def newest(self) -> Self:
-        return self.model_copy(update={"offset": 0, "hidden": False})
+        newest = self.model_copy()
+        newest.offset = 0
+        newest.hidden = False
+        return newest
 
     @property
     def created(self) -> Created | None:
@@ -69,16 +72,29 @@ class GalleryQuery(LoggedFields):
     def today(self) -> date:
         return datetime.now(ZoneInfo(self._zone)).date()
 
-    def link(self, changes: dict[str, object]) -> str:
-        return self.model_copy(update={"offset": 0, **changes}).filters
+    def link(self, changes: dict[str, date | int | bool | None]) -> str:
+        values = {
+            "date_from": self.date_from,
+            "date_to": self.date_to,
+            "va": self.va,
+            "not_uploaded": self.not_uploaded,
+        }
+        values.update(changes)
+        return self._encoded(values)
 
     @property
     def filters(self) -> str:
+        return self.link({})
+
+    @staticmethod
+    def _encoded(values: dict[str, date | int | bool | None]) -> str:
+        date_from = values["date_from"]
+        date_to = values["date_to"]
         picked = {
-            "date_from": self.date_from.isoformat() if self.date_from else None,
-            "date_to": self.date_to.isoformat() if self.date_to else None,
-            "va": self.va,
-            "not_uploaded": 1 if self.not_uploaded else None,
+            "date_from": date_from.isoformat() if isinstance(date_from, date) else None,
+            "date_to": date_to.isoformat() if isinstance(date_to, date) else None,
+            "va": values["va"],
+            "not_uploaded": 1 if values["not_uploaded"] else None,
         }
         query = urlencode({k: v for k, v in picked.items() if v is not None})
         return f"?{query}" if query else ""

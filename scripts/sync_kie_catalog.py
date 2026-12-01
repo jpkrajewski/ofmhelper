@@ -54,7 +54,7 @@ lazy from collections.abc import Iterator
 
 import requests
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from requests.adapters import HTTPAdapter
 from urllib3.util import Retry
 
@@ -146,7 +146,9 @@ _SCALAR_OF = {str: "string", bool: "boolean", int: "integer", float: "number"}
 _MAX_DESCRIPTION = 240
 
 
-class Page(BaseModel, frozen=True):
+class Page(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     kind: str
     family: str
     title: str

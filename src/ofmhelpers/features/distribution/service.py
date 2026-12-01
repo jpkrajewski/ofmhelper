@@ -14,7 +14,6 @@ from ofmhelpers.db.short_links.schema import SelfTotals
 from ofmhelpers.features.distribution import sweep
 from ofmhelpers.features.distribution.presets import presets_of
 from ofmhelpers.features.refusals import RefusedError
-from ofmhelpers.features.storage.service import StorageService
 from ofmhelpers.integrations.cookie_jar import CookieFileError
 from ofmhelpers.integrations.pinterest import (
     PinterestClient,
@@ -22,6 +21,7 @@ from ofmhelpers.integrations.pinterest import (
     only_pinterest,
     session_expires_at,
 )
+lazy from ofmhelpers.features.storage.service import StorageService
 
 if TYPE_CHECKING:
     from ofmhelpers.db.distribution.schema import Channel, PostCounts
@@ -124,10 +124,11 @@ def _health(channels: list[Channel], counts: dict[int, PostCounts]) -> Health:
     )
 
 
-class Distribution(BaseModel, frozen=True):
-    uid: int
-    scope: int
-    storage: StorageService
+class Distribution:
+    def __init__(self, *, uid: int, scope: int, storage: StorageService) -> None:
+        self.uid = uid
+        self.scope = scope
+        self.storage = storage
 
     def page(
         self,
@@ -163,9 +164,9 @@ class Distribution(BaseModel, frozen=True):
         if new:
             sweep.fill_many(self.storage, new)
         queued = {c.account_name: repo.counts(c.id).queued for c in new}
-        return [
-            a.model_copy(update={"queued": queued.get(a.account, 0)}) for a in added
-        ]
+        for item in added:
+            item.queued = queued.get(item.account, 0)
+        return added
 
     def _add_one(self, upload: Upload) -> Added:
         try:

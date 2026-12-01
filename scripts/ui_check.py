@@ -18,7 +18,7 @@ import requests
 from PIL import Image
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue
 from ui_screens import WIDTHS, Shot, shoot, sign_in
 lazy from playwright.sync_api import (
     Browser,
@@ -114,18 +114,24 @@ CLONE_CARD = (
 )
 
 
-class Fill(BaseModel, frozen=True):
+class Fill(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     selector: str
     text: str
     only_if_empty: bool = False
 
 
-class Pick(BaseModel, frozen=True):
+class Pick(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     selector: str
     kind: Literal["image", "video"]
 
 
-class PageForm(BaseModel, frozen=True):
+class PageForm(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     path: str
     submit: str = ""
     post: str = ""
@@ -250,7 +256,9 @@ PAGES: frozendict[str, PageForm] = frozendict(
 )
 
 
-class Junk(BaseModel, frozen=True):
+class Junk(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     name: str
     text: str
     number: str
@@ -277,7 +285,9 @@ JUNK = (
 )
 
 
-class Reply(BaseModel, frozen=True):
+class Reply(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     status: int
     content_type: str
     body: str
@@ -313,12 +323,16 @@ class Queued(BaseModel):
         return list(dict.fromkeys(named))
 
 
-class Media(BaseModel, frozen=True):
+class Media(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     image: Path
     video: Path
 
 
-class Failure(BaseModel, frozen=True):
+class Failure(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     text: str
     url: str
 
@@ -399,7 +413,9 @@ class Report(BaseModel):
         return "\n".join(lines) + "\n"
 
 
-class Args(BaseModel, frozen=True):
+class Args(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     path: str
     submit: str | None = None
     post: str | None = None
@@ -953,7 +969,8 @@ def guarded(name: str, run: Callable[[], Step]) -> Step:
             ],
             console=traceback.format_exc().splitlines()[-12:],
         )
-    return step.model_copy(update={"name": name})
+    step.name = name
+    return step
 
 
 def run_all(check: Check, real: bool) -> list[Step]:  # noqa: FBT001
@@ -1037,7 +1054,20 @@ def make_media(folder: Path) -> Media:
 def form_for(args: Args) -> PageForm:
     form = PAGES.get(args.path, PageForm(path=args.path))
     if args.submit and args.post:
-        return form.model_copy(update={"submit": args.submit, "post": args.post})
+        return PageForm(
+            path=form.path,
+            submit=args.submit,
+            post=args.post,
+            status=form.status,
+            gallery=form.gallery,
+            confirm=form.confirm,
+            answer=form.answer,
+            opens=form.opens,
+            fills=form.fills,
+            picks=form.picks,
+            real=form.real,
+            starts_work=form.starts_work,
+        )
     return form
 
 

@@ -4,13 +4,10 @@ import logging
 from contextlib import contextmanager
 lazy from collections.abc import Iterator
 
-from pydantic import BaseModel, SkipValidation
 from redis.exceptions import LockError, RedisError
 
 from ofmhelpers.cache import get_redis, get_text, set_text
 from ofmhelpers.config import settings
-from ofmhelpers.features.storage.constants import StorageConstants
-from ofmhelpers.features.storage.folders import StorageServiceFolders
 from ofmhelpers.features.storage.models import ReviewPlace
 from ofmhelpers.integrations.storage import (
     DriveAuthError,
@@ -19,6 +16,8 @@ from ofmhelpers.integrations.storage import (
     StorageClient,
 )
 lazy from ofmhelpers.config.types import AccountFolder
+lazy from ofmhelpers.features.storage.constants import StorageConstants
+lazy from ofmhelpers.features.storage.folders import StorageServiceFolders
 
 logger = logging.getLogger(__name__)
 
@@ -93,12 +92,21 @@ def _review_folder_id(root: ReviewPlace, user_id: int, name: str) -> str:
     return found.id
 
 
-class StorageServiceReview(BaseModel, frozen=True, arbitrary_types_allowed=True):
-    client: SkipValidation[StorageClient] | None
-    owner_id: int
-    read_live: bool
-    constants: StorageConstants
-    folders: StorageServiceFolders
+class StorageServiceReview:
+    def __init__(
+        self,
+        *,
+        client: StorageClient | None,
+        owner_id: int,
+        read_live: bool,
+        constants: StorageConstants,
+        folders: StorageServiceFolders,
+    ) -> None:
+        self.client = client
+        self.owner_id = owner_id
+        self.read_live = read_live
+        self.constants = constants
+        self.folders = folders
 
     def _drive(self) -> StorageClient:
         if self.client is None:

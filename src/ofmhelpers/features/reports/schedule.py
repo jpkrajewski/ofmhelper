@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
 lazy from ofmhelpers.db.report_runs.schema import ReportRun
@@ -24,7 +24,8 @@ def _past_time(at: datetime) -> bool:
     return at.time() >= settings.reports.daily_time()
 
 
-class Planned(BaseModel, frozen=True):
+class Planned(BaseModel):
+    model_config = ConfigDict(frozen=True)
     action: Due
     day: date
 

@@ -5,7 +5,7 @@ from typing import Annotated, Self
 lazy import random
 lazy from pathlib import Path
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from ofmhelpers.media.repurpose.extras.snapchat import render as render_snapchat
 from ofmhelpers.media.repurpose.transformations.adjust import (
@@ -23,6 +23,7 @@ from ofmhelpers.media.repurpose.values import (
     Knobs,
     Value,
     chance,
+    chosen,
     draw,
     draw_int,
     even,
@@ -32,7 +33,8 @@ from ofmhelpers.media.size import Size
 lazy from ofmhelpers.media.repurpose.probe import Source
 
 
-class VideoSettings(Knobs, frozen=True):
+class VideoSettings(Knobs):
+    model_config = ConfigDict(frozen=True)
     constants: VideoConstants = Field(default=VideoConstants(), exclude=True)
     trim_head_s: Value | None = None
     trim_tail_s: Value | None = None
@@ -78,16 +80,125 @@ class VideoSettings(Knobs, frozen=True):
     def merged(self, extra: VideoSettings | None) -> VideoSettings:
         if extra is None:
             return self
-        return self.model_copy(update=extra.model_dump(exclude_unset=True))
+        return VideoSettings(
+            constants=self.constants,
+            trim_head_s=chosen(
+                extra,
+                "trim_head_s",
+                self.trim_head_s,
+                extra.trim_head_s,
+            ),
+            trim_tail_s=chosen(
+                extra,
+                "trim_tail_s",
+                self.trim_tail_s,
+                extra.trim_tail_s,
+            ),
+            cut_head=chosen(extra, "cut_head", self.cut_head, extra.cut_head),
+            cut_tail=chosen(extra, "cut_tail", self.cut_tail, extra.cut_tail),
+            speed=chosen(extra, "speed", self.speed, extra.speed),
+            mirror=chosen(extra, "mirror", self.mirror, extra.mirror),
+            rotate=chosen(extra, "rotate", self.rotate, extra.rotate),
+            rotate_both_ways=chosen(
+                extra,
+                "rotate_both_ways",
+                self.rotate_both_ways,
+                extra.rotate_both_ways,
+            ),
+            zoom=chosen(extra, "zoom", self.zoom, extra.zoom),
+            shift_y=chosen(extra, "shift_y", self.shift_y, extra.shift_y),
+            corner_zoom=chosen(
+                extra,
+                "corner_zoom",
+                self.corner_zoom,
+                extra.corner_zoom,
+            ),
+            stretch=chosen(extra, "stretch", self.stretch, extra.stretch),
+            tilt=chosen(extra, "tilt", self.tilt, extra.tilt),
+            perspective=chosen(
+                extra,
+                "perspective",
+                self.perspective,
+                extra.perspective,
+            ),
+            shake=chosen(extra, "shake", self.shake, extra.shake),
+            drift=chosen(extra, "drift", self.drift, extra.drift),
+            saturation=chosen(
+                extra,
+                "saturation",
+                self.saturation,
+                extra.saturation,
+            ),
+            contrast=chosen(extra, "contrast", self.contrast, extra.contrast),
+            brightness=chosen(
+                extra,
+                "brightness",
+                self.brightness,
+                extra.brightness,
+            ),
+            gamma=chosen(extra, "gamma", self.gamma, extra.gamma),
+            colortemp=chosen(extra, "colortemp", self.colortemp, extra.colortemp),
+            tone_mid=chosen(extra, "tone_mid", self.tone_mid, extra.tone_mid),
+            tone_shoulder=chosen(
+                extra,
+                "tone_shoulder",
+                self.tone_shoulder,
+                extra.tone_shoulder,
+            ),
+            tint=chosen(extra, "tint", self.tint, extra.tint),
+            sharpen=chosen(extra, "sharpen", self.sharpen, extra.sharpen),
+            black_and_white=chosen(
+                extra,
+                "black_and_white",
+                self.black_and_white,
+                extra.black_and_white,
+            ),
+            vignette=chosen(extra, "vignette", self.vignette, extra.vignette),
+            chroma_px=chosen(extra, "chroma_px", self.chroma_px, extra.chroma_px),
+            noise=chosen(extra, "noise", self.noise, extra.noise),
+            noise_flags=chosen(
+                extra,
+                "noise_flags",
+                self.noise_flags,
+                extra.noise_flags,
+            ),
+            exposure=chosen(extra, "exposure", self.exposure, extra.exposure),
+            border=chosen(extra, "border", self.border, extra.border),
+            pattern=chosen(extra, "pattern", self.pattern, extra.pattern),
+            pattern_opacity=chosen(
+                extra,
+                "pattern_opacity",
+                self.pattern_opacity,
+                extra.pattern_opacity,
+            ),
+            look=chosen(extra, "look", self.look, extra.look),
+            size=chosen(extra, "size", self.size, extra.size),
+            sharpen_late=chosen(
+                extra,
+                "sharpen_late",
+                self.sharpen_late,
+                extra.sharpen_late,
+            ),
+            particles=chosen(extra, "particles", self.particles, extra.particles),
+            snapchat_caption=chosen(
+                extra,
+                "snapchat_caption",
+                self.snapchat_caption,
+                extra.snapchat_caption,
+            ),
+            adjust=chosen(extra, "adjust", self.adjust, extra.adjust),
+        )
 
 
-class Timeline(BaseModel, frozen=True):
+class Timeline(BaseModel):
+    model_config = ConfigDict(frozen=True)
     start_s: float
     duration_s: float
     speed: float
 
 
-class VideoDraws(BaseModel, frozen=True):
+class VideoDraws(BaseModel):
+    model_config = ConfigDict(frozen=True)
     timeline: Timeline
     output_size: tuple[int, int]
     mirror: bool
@@ -122,18 +233,58 @@ class VideoDraws(BaseModel, frozen=True):
     particles: float | None
     adjust: AdjustDraws | None
 
+    def without_look(self) -> VideoDraws:
+        return VideoDraws(
+            timeline=self.timeline,
+            output_size=self.output_size,
+            mirror=self.mirror,
+            rotate=self.rotate,
+            rotate_cover=self.rotate_cover,
+            zoom=self.zoom,
+            shift_y=self.shift_y,
+            corner=self.corner,
+            corner_zoom=self.corner_zoom,
+            stretch=self.stretch,
+            handheld=self.handheld,
+            saturation=None,
+            contrast=None,
+            brightness=None,
+            gamma=None,
+            colortemp=None,
+            tone=None,
+            tint=None,
+            sharpen=None,
+            black_and_white=False,
+            vignette=None,
+            chroma=None,
+            noise=None,
+            noise_seed=self.noise_seed,
+            exposure=None,
+            look="none",
+            border=None,
+            pattern=None,
+            pattern_seed=self.pattern_seed,
+            pattern_opacity=None,
+            sharpen_late=None,
+            particles=None,
+            adjust=None,
+        )
 
-class _Cuts(BaseModel, frozen=True):
+
+class _Cuts(BaseModel):
+    model_config = ConfigDict(frozen=True)
     head: float
     tail: float
 
 
-class _Stretch(BaseModel, frozen=True):
+class _Stretch(BaseModel):
+    model_config = ConfigDict(frozen=True)
     x: float
     y: float
 
 
-class _Shift(BaseModel, frozen=True):
+class _Shift(BaseModel):
+    model_config = ConfigDict(frozen=True)
     x: int
     y: int
 

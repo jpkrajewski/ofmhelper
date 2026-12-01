@@ -135,40 +135,48 @@ def _dl(query: str) -> FakeReply:
     )
 
 
-def _saver_host(host: str) -> FakeHandler:
-    def handle(
+class SaverHostHandler(FakeHandler):
+    def __init__(self, host: str) -> None:
+        self._host = host
+
+    def __call__(
+        self,
         request: requests.PreparedRequest,
         _proxies: Mapping[str, str],
     ) -> FakeReply:
         split = urlsplit(request.url or "")
         if request.method == "GET" and split.path.rstrip("/") in ("", "/en"):
-            page = _PAGE.format(base=f"https://{host}", exp=_K_EXP, tok=_K_TOKEN)
+            page = _PAGE.format(
+                base=f"https://{self._host}",
+                exp=_K_EXP,
+                tok=_K_TOKEN,
+            )
             return FakeReply.text(page)
         if request.method == "POST" and split.path == "/api/ajaxSearch":
             body = request.body if isinstance(request.body, (str, bytes)) else b""
-            return _ajax_search(host, body)
+            return _ajax_search(self._host, body)
         return FakeReply.text("not found", status=404)
 
-    return handle
 
-
-def _snapcdn(
-    request: requests.PreparedRequest,
-    _proxies: Mapping[str, str],
-) -> FakeReply:
-    split = urlsplit(request.url or "")
-    if request.method == "GET" and split.hostname == "dl.snapcdn.app":
-        return _dl(split.query)
-    return FakeReply(
-        status=200,
-        body=fake_media.image("steelblue"),
-        headers={"Content-Type": "image/jpeg"},
-    )
+class SnapCdnHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        split = urlsplit(request.url or "")
+        if request.method == "GET" and split.hostname == "dl.snapcdn.app":
+            return _dl(split.query)
+        return FakeReply(
+            status=200,
+            body=fake_media.image("steelblue"),
+            headers={"Content-Type": "image/jpeg"},
+        )
 
 
 def routes() -> list[FakeRoute]:
     return [
-        FakeRoute(host="saveinta.com", handler=_saver_host("saveinta.com")),
-        FakeRoute(host="snapreels.net", handler=_saver_host("snapreels.net")),
-        FakeRoute(host="dl.snapcdn.app", handler=_snapcdn),
+        FakeRoute(host="saveinta.com", handler=SaverHostHandler("saveinta.com")),
+        FakeRoute(host="snapreels.net", handler=SaverHostHandler("snapreels.net")),
+        FakeRoute(host="dl.snapcdn.app", handler=SnapCdnHandler()),
     ]

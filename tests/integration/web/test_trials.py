@@ -16,6 +16,7 @@ from ofmhelpers.background import recovery, sweeps
 from ofmhelpers.cache import JobQueue, QueueName, get_queue, get_redis
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.devices.models import DeviceFields, LoginFields
+from ofmhelpers.db.drive_folders import store as drive_folders
 from ofmhelpers.db.drive_folders.schema import DriveFile
 from ofmhelpers.db.jobs.store import create_job, fail_job, get_job, history
 from ofmhelpers.db.users import store as users
@@ -435,6 +436,23 @@ def test_a_reel_of_a_login_that_is_not_theirs_is_a_404(drive, made):
     ]
 
     assert [r.status_code for r in answers] == [404, 404, 404, 404]
+    assert len(made) == 1
+
+
+def test_a_folder_view_of_a_login_that_is_not_theirs_is_refused(drive, made):
+    login = _login(drive, "a.mp4")
+    _client().post(f"/trials/{login}/generate")
+    stranger = sign_in(TestClient(app))
+    trials = folder.Trials(
+        uid=stranger.id,
+        folders=saved_storage(stranger.id).uploads.folders,
+        login_id=login,
+        encode=JobQueue(name=QueueName.MEDIA).put,
+        enqueue=JobQueue(name=QueueName.DEFAULT).put,
+    )
+
+    with pytest.raises(folder.NotFoundError, match=folder.NO_FOLDER):
+        trials.view()
     assert len(made) == 1
 
 
@@ -1477,7 +1495,7 @@ def posters(made, monkeypatch) -> None:
 
 def _a_day_later(login: int) -> None:
     uid = users.agency_id()
-    folder.read_posted(saved_storage(uid).folders, uid, login)
+    folder.read_posted(saved_storage(uid).uploads.folders, uid, login)
     cleanup.clean(uid, login, time.time() + _TWO_DAYS_S)
 
 
@@ -1906,7 +1924,7 @@ def test_a_folder_nobody_read_since_the_update_keeps_its_copies(drive, made, pos
             reel.posted = None
 
     trial_state.change(uid, login, unknown)
-    devices.remove_login(devices.list_devices()[0].id, login)
+    drive_folders.forget_account_folder(login)
 
     _a_day_later(login)
 

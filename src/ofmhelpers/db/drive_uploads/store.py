@@ -21,7 +21,7 @@ def queue(  # noqa: PLR0913, PLR0917
     folder_name: str,
     va_id: int | None = None,
 ) -> int | None:
-    stale_before = time.time() - settings.gdrive.upload_stale_s
+    stale_before = time.time() - settings.storage.upload_stale_s
     return _repository().queue(
         job_id,
         file_index,

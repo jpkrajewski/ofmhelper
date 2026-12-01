@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 lazy from collections.abc import Callable
 lazy from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.cache import get_text, set_text
 from ofmhelpers.config import settings
@@ -87,7 +87,8 @@ def _profile(link: ShortLink) -> str | None:
     return first.removeprefix("@") or None
 
 
-class _Fan(BaseModel, frozen=True):
+class _Fan(BaseModel):
+    model_config = ConfigDict(frozen=True)
     platform: ChatPlatform
     username: str
 
@@ -200,7 +201,8 @@ def _events(
     ]
 
 
-class _ModelsBlock(BaseModel, frozen=True):
+class _ModelsBlock(BaseModel):
+    model_config = ConfigDict(frozen=True)
     title: str
     chunks: list[str]
 

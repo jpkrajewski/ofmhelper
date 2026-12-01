@@ -5,7 +5,6 @@ from typing import Annotated
 from fastapi import UploadFile
 from pydantic import Field, JsonValue, StringConstraints, model_validator
 
-from ofmhelpers.config import settings
 from ofmhelpers.features.assets.models import ImageUpload, VideoUpload
 from ofmhelpers.monitoring.telemetry import LoggedFields
 
@@ -34,4 +33,4 @@ class FormModel(LoggedFields):
 
 class PaidForm(FormModel):
     api_key: Stripped = ""
-    provider: str = Field(default_factory=lambda: settings.aigen.default_provider)
+    provider: str

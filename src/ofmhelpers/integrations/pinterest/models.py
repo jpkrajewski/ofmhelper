@@ -59,7 +59,7 @@ class UploadState(BaseModel):
     upload_id: str
     status: str = ""
     signature: str | None = None
-    failure_code: object = None
+    failure_code: int | str | None = None
 
     @property
     def done(self) -> bool:

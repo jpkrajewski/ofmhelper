@@ -2,9 +2,35 @@
 
 from pydantic import BaseModel, Field, computed_field
 
+from ofmhelpers.config import settings
+from ofmhelpers.features.clone.models import default_prompt
+from ofmhelpers.features.clone_links.constants import clone_links_constants
 from ofmhelpers.features.clone_links.links import (
     BadLine,
 )
+from ofmhelpers.features.clone_pricing.targets import DEFAULT_RESOLUTION
+from ofmhelpers.features.forms import FormModel, ImageFiles, PaidForm
+
+
+def default_export() -> str:
+    return settings.exports.default
+
+
+class CloneLinksSubmission(FormModel):
+    prompt: str = Field(default_factory=default_prompt, min_length=1)
+    resolution: str = DEFAULT_RESOLUTION
+    audio: bool = False
+    export: str = Field(default_factory=default_export)
+    mirror: bool = False
+    image: ImageFiles
+    image_manifest: str = "[]"
+    links: list[str] = Field(default_factory=list)
+    batch: str | None = Field(None, pattern=clone_links_constants().batch_pattern)
+
+
+class CloneLinksForm(BaseModel):
+    paid_form: PaidForm
+    submitted: CloneLinksSubmission
 
 
 class CheckRefused(BaseModel):

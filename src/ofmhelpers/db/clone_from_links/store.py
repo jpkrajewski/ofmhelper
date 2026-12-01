@@ -31,10 +31,10 @@ def claim(review_id: int) -> CloneFromLink | None:
 def for_jobs(job_ids: list[str], user_id: int | None = None) -> list[CloneFromLink]:
     rows = _repository().for_jobs(job_ids, user_id)
     checks = {c.id: c for c in clone_ai_checks.for_jobs(job_ids)}
-    return [
-        r.model_copy(update={"check": checks.get(r.check_id)}) if r.check_id else r
-        for r in rows
-    ]
+    for row in rows:
+        if row.check_id:
+            row.check = checks.get(row.check_id)
+    return rows
 
 
 def checked(review: CloneFromLink, check_id: int | None, folder_name: str) -> bool:

@@ -142,7 +142,8 @@ class Shot(BaseModel):
     iso: int
 
 
-class Photo(BaseModel, frozen=True):
+class Photo(BaseModel):
+    model_config = ConfigDict(frozen=True)
     path: Path
     at: float
     crop: float

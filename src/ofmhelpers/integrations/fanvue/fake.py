@@ -11,7 +11,7 @@ lazy from collections.abc import Mapping
 from pydantic import BaseModel, Field
 lazy import requests
 
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 
 API_HOST = "api.fanvue.com"
 AUTH_HOST = "auth.fanvue.com"
@@ -208,14 +208,26 @@ def fake_fanvue() -> FakeFanvue:
     return FakeFanvue()
 
 
-def routes() -> list[FakeRoute]:
-    def api(request: requests.PreparedRequest, _: Mapping[str, str]) -> FakeReply:
+class FanvueApiHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
         return fake_fanvue().handle(request)
 
-    def auth(request: requests.PreparedRequest, _: Mapping[str, str]) -> FakeReply:
+
+class FanvueAuthHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
         return fake_fanvue().handle_auth(request)
 
+
+def routes() -> list[FakeRoute]:
     return [
-        FakeRoute(host=API_HOST, handler=api),
-        FakeRoute(host=AUTH_HOST, handler=auth),
+        FakeRoute(host=API_HOST, handler=FanvueApiHandler()),
+        FakeRoute(host=AUTH_HOST, handler=FanvueAuthHandler()),
     ]

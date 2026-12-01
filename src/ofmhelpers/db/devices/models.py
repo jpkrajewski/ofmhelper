@@ -112,6 +112,7 @@ class DeviceLogin(BaseModel):
     backup_codes: LoginBackupCodes = SecretStr("")
     tracked_account_id: int | None = None
     tracked_followers: int | None = None
+    created_with_phone_number: str | None = None
 
     @property
     def followers_label(self) -> str:
@@ -218,6 +219,69 @@ class Device(BaseModel):
         return " ".join(parts).lower()
 
 
+def attach_logins(
+    devices: list[Device],
+    logins: dict[int, DeviceLogin],
+    links: list[tuple[int, int]],
+) -> list[Device]:
+    by_id: dict[int, Device] = {}
+    for device in devices:
+        by_id[device.id] = device
+    kept: list[tuple[int, int]] = []
+    on: dict[int, list[str]] = {}
+    for device_id, login_id in links:
+        if device_id in by_id and login_id in logins:
+            kept.append((device_id, login_id))
+            on.setdefault(login_id, []).append(by_id[device_id].label)
+    for device_id, login_id in kept:
+        login = logins[login_id].model_copy()
+        login.on = list(on[login_id])
+        by_id[device_id].logins.append(login)
+    return devices
+
+
+def unlinked(
+    devices: list[Device],
+    logins: dict[int, DeviceLogin],
+) -> list[DeviceLogin]:
+    linked: set[int] = set()
+    for device in devices:
+        for login in device.logins:
+            linked.add(login.id)
+    found: list[DeviceLogin] = []
+    for login in logins.values():
+        if login.id in linked:
+            continue
+        found.append(login)
+    return found
+
+
+def phoneless_rows(logins: list[DeviceLogin], owner: int | None) -> list[Device]:
+    by_number: dict[str, Device] = {}
+    for login in logins:
+        number = login.created_with_phone_number or ""
+        if number not in by_number:
+            by_number[number] = Device(
+                id=0,
+                user_id=owner or 0,
+                label="No phone",
+                model_id=None,
+                color_id=None,
+                custom_model="",
+                owner="",
+                phone_number=number,
+                notes="",
+                added_at=0,
+                updated_at=0,
+                retired_at=None,
+            )
+        by_number[number].logins.append(login)
+    return sorted(
+        by_number.values(),
+        key=lambda row: (not row.phone_number, row.phone_number),
+    )
+
+
 class AccountPhones(BaseModel):
     account_id: int
     phones: list[Device]
@@ -240,6 +304,7 @@ class PhoneQuery(BaseModel):
     service: str = ""
     sort: PhoneSort = PhoneSort.FOLLOWERS
     assign: int | None = None
+    place: int | None = None
 
     @field_validator("sort", mode="before")
     @classmethod

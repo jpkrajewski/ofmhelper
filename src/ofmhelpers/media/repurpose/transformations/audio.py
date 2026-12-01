@@ -2,13 +2,14 @@
 
 lazy import random
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.media.repurpose.transformations.constants import AudioConstants
-from ofmhelpers.media.repurpose.values import Knobs, Value, draw, pick
+from ofmhelpers.media.repurpose.values import Knobs, Value, chosen, draw, pick
 
 
-class AudioSettings(Knobs, frozen=True):
+class AudioSettings(Knobs):
+    model_config = ConfigDict(frozen=True)
     constants: AudioConstants = Field(default=AudioConstants(), exclude=True)
     volume: Value | None = None
     pitch: Value | None = None
@@ -32,10 +33,61 @@ class AudioSettings(Knobs, frozen=True):
     def merged(self, extra: AudioSettings | None) -> AudioSettings:
         if extra is None:
             return self
-        return self.model_copy(update=extra.model_dump(exclude_unset=True))
+        return AudioSettings(
+            constants=self.constants,
+            volume=chosen(extra, "volume", self.volume, extra.volume),
+            pitch=chosen(extra, "pitch", self.pitch, extra.pitch),
+            phaser_shift=chosen(
+                extra,
+                "phaser_shift",
+                self.phaser_shift,
+                extra.phaser_shift,
+            ),
+            treble_db=chosen(extra, "treble_db", self.treble_db, extra.treble_db),
+            bass_cut_db=chosen(
+                extra,
+                "bass_cut_db",
+                self.bass_cut_db,
+                extra.bass_cut_db,
+            ),
+            highpass_hz=chosen(
+                extra,
+                "highpass_hz",
+                self.highpass_hz,
+                extra.highpass_hz,
+            ),
+            mid_db=chosen(extra, "mid_db", self.mid_db, extra.mid_db),
+            echo=chosen(extra, "echo", self.echo, extra.echo),
+            reverb_ms=chosen(extra, "reverb_ms", self.reverb_ms, extra.reverb_ms),
+            reverb_decay=chosen(
+                extra,
+                "reverb_decay",
+                self.reverb_decay,
+                extra.reverb_decay,
+            ),
+            room_ms=chosen(extra, "room_ms", self.room_ms, extra.room_ms),
+            loud=chosen(extra, "loud", self.loud, extra.loud),
+            loudness=chosen(extra, "loudness", self.loudness, extra.loudness),
+            compress_db=chosen(
+                extra,
+                "compress_db",
+                self.compress_db,
+                extra.compress_db,
+            ),
+            deess_db=chosen(extra, "deess_db", self.deess_db, extra.deess_db),
+            limit=chosen(extra, "limit", self.limit, extra.limit),
+            room_tone=chosen(extra, "room_tone", self.room_tone, extra.room_tone),
+            match_level=chosen(
+                extra,
+                "match_level",
+                self.match_level,
+                extra.match_level,
+            ),
+        )
 
 
-class AudioDraws(BaseModel, frozen=True):
+class AudioDraws(BaseModel):
+    model_config = ConfigDict(frozen=True)
     volume: float | None
     pitch: float | None
     phaser_ms: float | None

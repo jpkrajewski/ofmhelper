@@ -102,7 +102,8 @@ def check_clone(video: Path, *, mirrored: bool = False) -> CloneAiCheck:
         return _failed(found, constants.unreadable, "failed", str(exc))
     count = still_count(seconds)
     text = prompt_text(video, seconds, count, mirrored=mirrored)
-    found = found.model_copy(update={"video_seconds": seconds, "prompt_text": text})
+    found.video_seconds = seconds
+    found.prompt_text = text
     sheet_errors: tuple[type[BaseException], ...] = (
         *constants.read_errors,
         LLMInputError,
@@ -114,34 +115,27 @@ def check_clone(video: Path, *, mirrored: bool = False) -> CloneAiCheck:
         except sheet_errors as exc:
             logger.warning("AI check: no contact sheet of %s", video, exc_info=True)
             return _failed(found, constants.no_sheet, "failed", str(exc))
-        found = found.model_copy(
-            update={
-                "stills_at": still_times(seconds, count),
-                "sheet_s": round(time.monotonic() - started, 3),
-            },
-        )
+        found.stills_at = still_times(seconds, count)
+        found.sheet_s = round(time.monotonic() - started, 3)
         asked_at = time.monotonic()
         asked = _ask(prompt, deadline)
     llm_s = round(time.monotonic() - asked_at, 3)
     if isinstance(asked, _NoAnswer):
         return _unanswered_check(found, asked, llm_s)
     verdict = asked.answer
-    return found.model_copy(
-        update={
-            "verdict": verdict.verdict(s.glitchy_percent),
-            "glitch_percent": verdict.glitch_percent,
-            "glitches": verdict.glitches,
-            "reasoning": verdict.reasoning,
-            "provider": asked.provider,
-            "model": asked.model,
-            "raw_answer": asked.text,
-            "attempts": asked.attempts,
-            "llm_s": asked.seconds,
-            "input_tokens": asked.input_tokens,
-            "thinking_tokens": asked.thinking_tokens,
-            "output_tokens": asked.output_tokens,
-        },
-    )
+    found.verdict = verdict.verdict(s.glitchy_percent)
+    found.glitch_percent = verdict.glitch_percent
+    found.glitches = verdict.glitches
+    found.reasoning = verdict.reasoning
+    found.provider = asked.provider
+    found.model = asked.model
+    found.raw_answer = asked.text
+    found.attempts = asked.attempts
+    found.llm_s = asked.seconds
+    found.input_tokens = asked.input_tokens
+    found.thinking_tokens = asked.thinking_tokens
+    found.output_tokens = asked.output_tokens
+    return found
 
 
 def _ask(prompt: Prompt, deadline: float) -> Answered[CloneAiVerdict] | _NoAnswer:  # noqa: C901, PLR0911, PLR0912
@@ -283,10 +277,11 @@ def _unanswered_check(
         asked.error,
         detail,
     )
+    found.provider = asked.provider
+    found.model = asked.model
+    found.llm_s = llm_s
     return _failed(
-        found.model_copy(
-            update={"provider": asked.provider, "model": asked.model, "llm_s": llm_s},
-        ),
+        found,
         asked.reason,
         kind,
         detail,
@@ -299,9 +294,10 @@ def _failed(
     kind: ErrorKind,
     detail: str,
 ) -> CloneAiCheck:
-    return found.model_copy(
-        update={"error": error, "error_kind": kind, "error_detail": detail},
-    )
+    found.error = error
+    found.error_kind = kind
+    found.error_detail = detail
+    return found
 
 
 def sheet_at(video: Path, dest: Path, stills: int) -> Path:

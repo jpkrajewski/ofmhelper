@@ -6,7 +6,7 @@ lazy from pathlib import Path
 import requests
 lazy from playwright.sync_api import Browser, Response, Route
 
-from ofmhelpers.integrations.ai_providers.kie.fake import RESULT_HOST, FakeKie
+from ofmhelpers.integrations.ai_providers.kie.fake import RESULT_HOST, KieFilesHandler
 from ofmhelpers.integrations.instagram.fake import cdn_reply
 from ofmhelpers.integrations.instagram.models import GLOBAL_CDN_HOST
 from ofmhelpers.integrations.snapchat.fake import CDN as SNAPCHAT_CDN
@@ -59,7 +59,7 @@ _KIE_RESULTS = re.compile(rf"^https://{re.escape(RESULT_HOST)}/")
 
 def _serve_kie_result(route: Route) -> None:
     request = requests.Request("GET", route.request.url).prepare()
-    reply = FakeKie.handle_files(request, {})
+    reply = KieFilesHandler()(request, {})
     route.fulfill(
         status=reply.status,
         headers={**reply.headers, "Access-Control-Allow-Origin": "*"},

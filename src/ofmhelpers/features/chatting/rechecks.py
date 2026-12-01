@@ -26,7 +26,8 @@ _TELL_WAIT_S = 5.0
 _MARGIN_S = 1
 
 
-class ChatKey(BaseModel, frozen=True):
+class ChatKey(BaseModel):
+    model_config = ConfigDict(frozen=True)
     platform: str
     channel_id: str
 

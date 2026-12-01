@@ -263,7 +263,7 @@ def test_a_stranded_queued_upload_is_queued_again_once_stale(
     tmp_path,
     monkeypatch,
 ):
-    monkeypatch.setenv("OFM_GDRIVE_UPLOAD_STALE_S", "60")
+    monkeypatch.setenv("OFM_STORAGE_UPLOAD_STALE_S", "60")
     ann = _client("ann@example.com")
     login = _account_folder(ann)
     job = _finished_run("ann@example.com", tmp_path)
@@ -775,7 +775,7 @@ def test_a_spoofed_copy_for_a_va_lands_in_the_vas_folder_itself(drive, tmp_path)
     (vas_folder,) = drive_client.storage_of(
         owner_id,
         interactive=False,
-    ).va_folders.of_owner()
+    ).uploads.folders.va_folders.of_owner()
     assert len(drive.names_in(vas_folder.folder_id)) == 1
     assert drive.named("SPOOFED", vas_folder.folder_id) == []
 

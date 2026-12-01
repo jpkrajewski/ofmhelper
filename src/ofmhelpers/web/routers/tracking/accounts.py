@@ -57,7 +57,7 @@ def creator(body: AssignCreator, scope: Scope) -> _Count:
 
 @router.post("/delete")
 def delete(body: SelectedAccounts, scope: Scope, storage: Storage) -> _Count:
-    return _Count(count=remove_accounts(body.ids, scope, storage.folders))
+    return _Count(count=remove_accounts(body.ids, scope, storage.uploads.folders))
 
 
 @router.post("/{account_id}/notes")

@@ -8,7 +8,7 @@ lazy from collections.abc import Mapping
 from pydantic import BaseModel
 lazy import requests
 
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.integrations.x.schema import (
     SNOWFLAKE_EPOCH_MS,
     Answer,
@@ -109,16 +109,21 @@ def page(profile: FakeXProfile) -> str:
     return f"<html><body><script>($R=>[{answers}])($R)</script></body></html>"
 
 
-def _handler(
-    request: requests.PreparedRequest,
-    _proxies: Mapping[str, str],
-) -> FakeReply:
-    name = urlsplit(request.url or "").path.strip("/").lower()
-    found = next((p for p in PROFILES if p.username == name), None)
-    if found is None:
-        return FakeReply.text("<html>This account doesn't exist</html>", status=404)
-    return FakeReply.text(page(found))
+class XProfileHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        name = urlsplit(request.url or "").path.strip("/").lower()
+        found = next((p for p in PROFILES if p.username == name), None)
+        if found is None:
+            return FakeReply.text(
+                "<html>This account doesn't exist</html>",
+                status=404,
+            )
+        return FakeReply.text(page(found))
 
 
 def routes() -> list[FakeRoute]:
-    return [FakeRoute(host=HOST, handler=_handler)]
+    return [FakeRoute(host=HOST, handler=XProfileHandler())]

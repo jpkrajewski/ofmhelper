@@ -2,6 +2,7 @@
 
 import datetime as dt
 import os
+from abc import ABC, abstractmethod
 from enum import IntEnum, StrEnum
 from types import MappingProxyType
 from typing import Literal
@@ -836,7 +837,15 @@ class DownloadersSettings(BaseSettings):
         return production if self.sweep_enabled is None else self.sweep_enabled
 
 
-class InstagramSettings(BaseSettings):
+class ProxiedSiteSettings(BaseSettings, ABC):
+    proxy_retries: int
+
+    @property
+    @abstractmethod
+    def proxy_urls(self) -> list[str]: ...
+
+
+class InstagramSettings(ProxiedSiteSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_id: str = Field(default="936619743392459", validation_alias="OFM_IG_APP_ID")
@@ -988,6 +997,11 @@ class AccountsSettings(BaseSettings):
         default=300,
         ge=10,
         validation_alias="OFM_ACCOUNTS_RESCAN_CHECK_INTERVAL_S",
+    )
+    phone_lock_s: int = Field(
+        default=10,
+        ge=1,
+        validation_alias="OFM_ACCOUNTS_PHONE_LOCK_S",
     )
     claim_ttl_s: int = Field(
         default=2 * 60 * 60,
@@ -1214,7 +1228,7 @@ class TelemetrySettings(BaseSettings):
 
     @field_validator("token", mode="before")
     @classmethod
-    def _blank_is_none(cls, value: object) -> object:
+    def _blank_is_none(cls, value: str | None) -> str | None:
         return None if isinstance(value, str) and not value.strip() else value
 
 
@@ -1225,7 +1239,7 @@ class SentrySettings(BaseSettings):
 
     @field_validator("dsn", mode="before")
     @classmethod
-    def _blank_is_none(cls, value: object) -> object:
+    def _blank_is_none(cls, value: str | None) -> str | None:
         return None if isinstance(value, str) and not value.strip() else value
 
 
@@ -1269,7 +1283,7 @@ class LinksSettings(BaseSettings):
 
     @field_validator("background_sync", mode="before")
     @classmethod
-    def _blank_is_none(cls, value: object) -> object:
+    def _blank_is_none(cls, value: str | None) -> str | None:
         return None if isinstance(value, str) and not value.strip() else value
 
     def syncing_in_background(self, production: bool) -> bool:  # noqa: FBT001
@@ -1796,11 +1810,6 @@ class GDriveSettings(BaseSettings):
         validation_alias="OFM_GDRIVE_LIST_WORKERS",
     )
     thumb_px: int = Field(default=400, ge=32, validation_alias="OFM_GDRIVE_THUMB_PX")
-    upload_stale_s: int = Field(
-        default=3600,
-        ge=60,
-        validation_alias="OFM_GDRIVE_UPLOAD_STALE_S",
-    )
     space_retry_s: int = Field(
         default=60,
         ge=5,
@@ -1843,6 +1852,11 @@ class StorageSettings(BaseSettings):
         validation_alias="OFM_STORAGE_CLEAN_TIMEOUT_S",
     )
     start_lock_s: int = Field(default=10, ge=1, validation_alias="OFM_STORAGE_LOCK_S")
+    upload_stale_s: int = Field(
+        default=3600,
+        ge=60,
+        validation_alias="OFM_STORAGE_UPLOAD_STALE_S",
+    )
 
 
 class RepurposeSettings(BaseSettings):

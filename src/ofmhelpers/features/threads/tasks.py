@@ -89,7 +89,7 @@ def make_pictures(  # noqa: PLR0913
         preset=preset,
     ):
         here = run.here(user_id)
-        review = storage_of(user_id, interactive=False).review
+        review = storage_of(user_id, interactive=False).uploads.review
         place = review.target()
         made = _made(here)
         if made is None:

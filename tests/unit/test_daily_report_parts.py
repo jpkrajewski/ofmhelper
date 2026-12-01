@@ -9,7 +9,7 @@ from ofmhelpers.db.chats.schema import ChatPlatform
 from ofmhelpers.db.report_runs.schema import ReportMarks, ReportRun
 from ofmhelpers.db.short_links.models import ShortLink
 from ofmhelpers.features.reports import clicks, daily
-from ofmhelpers.features.reports.fan_sites import FanStats
+from ofmhelpers.features.reports.fan_sites import FanSite, FanStats
 from ofmhelpers.features.reports.format import compact, money, percent, window_title
 from ofmhelpers.features.reports.schedule import Due, Planned, due
 from ofmhelpers.integrations.short_links import DayStat
@@ -161,7 +161,7 @@ def test_late_clicks_on_the_day_before_the_last_run_still_count():
     assert (got.views, got.clicks) == (30, 20)
 
 
-class _Site:
+class _Site(FanSite):
     def __init__(self, platform, numbers: dict[str, tuple[int, int]]) -> None:
         self.platform = platform
         self._numbers = numbers
@@ -193,9 +193,11 @@ def _rows(monkeypatch, links, sites) -> dict[str, tuple[int | None, int | None]]
 
 
 def _to(link_id: int, destination: str, target: str, creator: str | None) -> ShortLink:
-    return _link(link_id, (_NOV5, 10, 10)).model_copy(
-        update={"destination": destination, "target": target, "creator": creator},
-    )
+    link = _link(link_id, (_NOV5, 10, 10))
+    link.destination = destination
+    link.target = target
+    link.creator = creator
+    return link
 
 
 def test_a_fan_site_account_is_counted_in_one_row_its_models(monkeypatch):

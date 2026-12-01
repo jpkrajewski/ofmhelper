@@ -133,8 +133,10 @@ def _judge(looked: list[_Judged], now: datetime, *, write: bool) -> list[_Judged
                 idle_since = used_at
                 if write:
                     store.note_use(seen.file.id, used_at)
-        known = seen.model_copy(update={"use": use, "idle_since": idle_since})
-        judged.append(known.model_copy(update={"rule": _rule(known, now)}))
+        seen.use = use
+        seen.idle_since = idle_since
+        seen.rule = _rule(seen, now)
+        judged.append(seen)
     return judged
 
 

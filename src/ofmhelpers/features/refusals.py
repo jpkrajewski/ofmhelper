@@ -57,6 +57,12 @@ def duplicate_refused() -> Iterator[None]:
         raise ConflictError(str(exc)) from exc
 
 
+def found_or_refused[T](found: T | None, missing: str) -> T:
+    if found is None:
+        raise NotFoundError(missing)
+    return found
+
+
 @contextmanager
 def input_refused() -> Iterator[None]:
     try:

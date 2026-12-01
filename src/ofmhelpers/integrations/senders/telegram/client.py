@@ -35,6 +35,7 @@ class TelegramMovedError(TelegramError):
 
 class TelegramClient:
     def __init__(self, token: str) -> None:
+        self._token = token
         self._base = f"{settings.telegram.api_url.rstrip('/')}/bot{token}"
         self._session = outbound.mount(requests.Session())
 
@@ -86,7 +87,9 @@ class TelegramClient:
                 timeout=settings.telegram.timeout_s + extra_wait_s,
             )
         except requests.RequestException as exc:
-            msg = f"Telegram {method} failed: {type(exc).__name__}"
+            reason = str(exc).replace(self._token, "<token>")
+            msg = f"Telegram {method} failed: {type(exc).__name__}: {reason}"
+            logger.warning("%s", msg)
             raise TelegramError(msg) from None
         try:
             reply = Reply.model_validate_json(response.content)

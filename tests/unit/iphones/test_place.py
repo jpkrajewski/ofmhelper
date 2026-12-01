@@ -52,6 +52,32 @@ def test_creation_date_follows_new_york_daylight_saving():
     assert winter.value(PerRecording.CREATION_DATE) == "2026-01-01T11:59:50-0500"
 
 
+def test_a_sample_east_of_the_antimeridian_wraps_to_the_west():
+    center = GeoPoint(latitude=0.0, longitude=179.9999, altitude_m=0.0)
+
+    moved = center.moved(0.0, 1000.0)
+
+    assert -180 <= moved.longitude < -179.9
+    assert (
+        _metres(moved, GeoPoint(latitude=0.0, longitude=-180.0, altitude_m=0.0)) < 1000
+    )
+
+
+def test_a_sample_west_of_the_antimeridian_wraps_to_the_east():
+    center = GeoPoint(latitude=0.0, longitude=-179.9999, altitude_m=0.0)
+
+    moved = center.moved(0.0, -1000.0)
+
+    assert 179.9 < moved.longitude < 180
+
+
+def test_a_sample_past_the_pole_stays_on_the_globe():
+    center = GeoPoint(latitude=89.9999, longitude=10.0, altitude_m=0.0)
+
+    assert center.moved(5000.0, 0.0).latitude == 90.0
+    assert center.moved(5000.0, 3000.0).latitude == 90.0
+
+
 def test_no_place_means_no_location():
     recording = Recording.ending_now(ZoneInfo("America/New_York"), None)
 

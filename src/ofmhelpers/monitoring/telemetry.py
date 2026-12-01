@@ -228,7 +228,20 @@ def _logged_arguments(values: Mapping[str, Any]) -> SpanAttributes:
     return SpanAttributes(values=logged)
 
 
-def _is_plain(value: object) -> bool:
+type _RequestValue = (
+    str
+    | int
+    | float
+    | date
+    | bytes
+    | BaseModel
+    | list[_RequestValue]
+    | tuple[_RequestValue, ...]
+    | None
+)
+
+
+def _is_plain(value: _RequestValue) -> bool:
     if isinstance(value, list | tuple):
         return all(_is_plain(item) for item in value)
     return value is None or isinstance(value, str | int | float | date)

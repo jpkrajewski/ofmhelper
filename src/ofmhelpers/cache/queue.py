@@ -6,7 +6,7 @@ from typing import Any, Self, cast
 lazy from collections.abc import Callable
 
 import logfire
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from rq import Queue, Retry, Worker
 from rq.job import Job, JobStatus, get_current_job
 
@@ -51,11 +51,13 @@ _IN_LINE = frozenset(
 _ONCE_FAILURE_TTL_S = 3600
 
 
-class Line(BaseModel, frozen=True):
+class Line(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     running: int = 0
     waiting: list[str] = []
 
-    def __contains__(self, job_id: object) -> bool:
+    def __contains__(self, job_id: str) -> bool:
         return job_id in self.waiting
 
     def ahead(self, job_id: str) -> int | None:
@@ -63,8 +65,9 @@ class Line(BaseModel, frozen=True):
         return self.running + places[-1] if places else None
 
 
-class JobQueue(BaseModel, frozen=True):
-    name: QueueName
+class JobQueue:
+    def __init__(self, name: QueueName) -> None:
+        self.name = name
 
     def put(  # noqa: PLR0913, PLR0917
         self,
@@ -223,7 +226,9 @@ def queue_loads() -> list[QueueLoad]:
     return loads
 
 
-class RunningJob(BaseModel, frozen=True):
+class RunningJob(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     queue: QueueName
     timeout: int | None = None
 

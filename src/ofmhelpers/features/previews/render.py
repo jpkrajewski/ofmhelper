@@ -9,7 +9,7 @@ from pathlib import Path
 lazy from collections.abc import Callable
 
 from PIL import Image
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
 from ofmhelpers.features.kinds import FileKind
@@ -166,10 +166,11 @@ def _stamp(source: Path) -> str:
     return f"{st.st_size}:{st.st_mtime_ns}"
 
 
-class ResultPreview(BaseModel, frozen=True):
-    source: Path
-    job_id: str
-    index: int
+class ResultPreview:
+    def __init__(self, *, source: Path, job_id: str, index: int) -> None:
+        self.source = source
+        self.job_id = job_id
+        self.index = index
 
     def _failures(self) -> int:
         marker = failed_path(self.job_id, self.index)
@@ -242,7 +243,8 @@ def file_thumb(source: Path) -> Path:
     return dest
 
 
-class _Source(BaseModel, frozen=True):
+class _Source(BaseModel):
+    model_config = ConfigDict(frozen=True)
     index: int
     path: Path
     kind: FileKind

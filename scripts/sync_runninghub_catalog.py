@@ -39,7 +39,7 @@ from typing import Any
 lazy from collections.abc import Iterator
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -78,7 +78,9 @@ _EXAMPLE_TEXT = frozenset({"prompt", "negativeprompt"})
 _AUTO = "auto"
 
 
-class Page(BaseModel, frozen=True):
+class Page(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     kind: str
     family: str
     title: str

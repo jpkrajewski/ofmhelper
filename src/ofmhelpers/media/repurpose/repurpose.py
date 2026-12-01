@@ -18,7 +18,11 @@ from ofmhelpers.media.recorder.models import DeviceProfile, Recording
 from ofmhelpers.media.recorder.recorder import record
 from ofmhelpers.media.repurpose import command, container
 from ofmhelpers.media.repurpose.command import EncodeDraws
-from ofmhelpers.media.repurpose.devices import Device, Recorder, load_device
+from ofmhelpers.media.repurpose.devices import (
+    Device,
+    Recorder,
+    load_device,
+)
 from ofmhelpers.media.repurpose.level import makeup_db
 from ofmhelpers.media.repurpose.presets import load_preset
 from ofmhelpers.media.repurpose.probe import Source, probe
@@ -59,12 +63,21 @@ def master_for(
     if shown.width > shown.height:
         frame_w, frame_h = frame_h, frame_w
     cover = max(frame_w / shown.width, frame_h / shown.height) * headroom
-    update: dict[str, float | int | None] = {}
+    max_width = master.video.max_width
+    fps = master.video.fps
     if cover < 1:
-        update["max_width"] = math.ceil(shown.width * cover / 2) * 2
+        max_width = math.ceil(shown.width * cover / 2) * 2
     if source.fps and source.fps > profile.video.fps + _FPS_TOLERANCE:
-        update["fps"] = profile.video.fps
-    return master.model_copy(update={"video": master.video.model_copy(update=update)})
+        fps = profile.video.fps
+    return Device(
+        label=master.label,
+        video=master.video.limited(max_width, fps),
+        audio=master.audio,
+        container=master.container,
+        tags=master.tags,
+        patches=master.patches,
+        recorder=master.recorder,
+    )
 
 
 class _Recorded(BaseModel):
@@ -245,7 +258,8 @@ class Repurpose:
                 recorder.place,
                 rng,
             )
-            return made.model_copy(update={"seed": seed})
+            made.seed = seed
+            return made
         at = recorder.place.sample(rng) if recorder.place else None
         return Recording(
             end=self.recorded_at,

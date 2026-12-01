@@ -5,7 +5,7 @@ from functools import lru_cache
 from typing import Any
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, computed_field
+from pydantic import BaseModel, ConfigDict, computed_field
 
 FALLBACK = "Failed"
 _WHO = re.compile(r"^([A-Za-z][\w.\- ]{1,23}): (.+)$", re.DOTALL)
@@ -76,7 +76,8 @@ REASONS = (
 )
 
 
-class _CompiledReason(BaseModel, frozen=True, arbitrary_types_allowed=True):
+class _CompiledReason(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
     pattern: re.Pattern[str]
     label: str
 

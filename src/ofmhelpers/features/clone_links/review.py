@@ -245,13 +245,13 @@ def _upload(
     if not video.is_file():
         _gone(review, span)
         return
-    if storage.review.client is None:
+    if storage.uploads.review.client is None:
         _finish(review, error=ReviewReason.NOT_CONNECTED)
         return
     name = download_name(video.name)
     mime = mimetypes.guess_type(video.name)[0] or "application/octet-stream"
     try:
-        place = storage.review.folder(folder)
+        place = storage.uploads.review.folder(folder)
         drive, target = place.drive, place.folder_id
         made = (
             _already_there(drive, target, name, video.stat().st_size)
@@ -375,7 +375,7 @@ def _retryable(review: CloneFromLink) -> bool:
 
 
 def _resume_failed(review: CloneFromLink) -> str:
-    drive_full = saved_storage(review.user_id).constants.drive_full
+    drive_full = saved_storage(review.user_id).uploads.constants.drive_full
     if review.error in {drive_full, RECONNECT}:
         space = storage_of(review.user_id, interactive=False).space.cached()
         if space is None or space.low or space.reconnect:

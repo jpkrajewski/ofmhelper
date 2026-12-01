@@ -12,6 +12,8 @@ from ofmhelpers.db.short_links.catalog import (
     provider_infos,
     targets,
 )
+from ofmhelpers.db.short_links.catalog.schema import SlugScope
+from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.models import AccountLinks, ProviderState, ShortLink
 from ofmhelpers.db.short_links.repository import ShortLinkRepository
 from ofmhelpers.db.short_links.schema import PlannedLink, utc_today
@@ -67,30 +69,36 @@ _COUNTED = ("active", "inactive", "creating")
 def _local_usage(usage: Usage | None, links: list[ShortLink]) -> Usage | None:
     if usage is None:
         return None
-    return usage.model_copy(
-        update={
-            "used": sum(1 for x in links if x.status in _COUNTED),
-            "active": (
-                sum(1 for x in links if x.status in ("active", "creating"))
-                if usage.active is not None
-                else None
-            ),
-        },
+    return Usage(
+        used=sum(1 for x in links if x.status in _COUNTED),
+        limit=usage.limit,
+        active=(
+            sum(1 for x in links if x.status in ("active", "creating"))
+            if usage.active is not None
+            else None
+        ),
+        active_limit=usage.active_limit,
     )
 
 
-def provider_states(user_id: int, keyed: Collection[str]) -> list[ProviderState]:
+def provider_states(
+    user_id: int,
+    keyed: Collection[str],
+    own_hosts: list[str],
+) -> list[ProviderState]:
     syncs = {s.provider: s for s in _repository().syncs(user_id)}
     links = list_links(user_id)
     states = []
-    for info in provider_infos().values():
-        key = info.key
+    for key, info in provider_infos().items():
         sync = syncs.get(key)
         has_key = key in keyed
         states.append(
             ProviderState(
                 key=key,
                 label=info.label,
+                domains=own_hosts
+                if key == LinkProviderKey.SELF
+                else list(info.domains),
                 has_key=has_key,
                 synced_at=sync.synced_at if sync else None,
                 syncing=has_key
@@ -161,9 +169,9 @@ def set_status(link_ids: list[int], status: str, error: str | None = None) -> No
 
 
 def taken_slugs(user_id: int, provider: str, domain: str) -> set[str]:
-    if provider == "self":
+    if provider == LinkProviderKey.SELF:
         return set(_repository().slugs_on_domain(provider, domain))
-    per_domain = provider_infos()[provider].slug.unique_per == "domain"
+    per_domain = provider_infos()[provider].slug.unique_per == SlugScope.DOMAIN
     return {
         taken.slug
         for taken in _repository().taken(user_id, provider)

@@ -2,7 +2,7 @@
 
 lazy from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.features.clone_long.constants import clone_long_constants
 from ofmhelpers.features.clone_long.domain.models import Shape
@@ -210,7 +210,8 @@ class VideoTools:
         return dest
 
 
-class _Rgb(BaseModel, frozen=True):
+class _Rgb(BaseModel):
+    model_config = ConfigDict(frozen=True)
     red: float
     green: float
     blue: float

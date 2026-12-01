@@ -2,18 +2,16 @@
 
 import logging
 
-from pydantic import BaseModel
-
 from ofmhelpers.db.drive_folders.schema import UploadPick
 from ofmhelpers.db.drive_uploads import store as upload_store
 from ofmhelpers.db.jobs.store import Readers, get_job
 from ofmhelpers.features.assets.cards import job_assets
 from ofmhelpers.features.refusals import NotFoundError
-from ofmhelpers.features.storage.constants import StorageConstants
-from ofmhelpers.features.storage.folders import StorageServiceFolders
 from ofmhelpers.features.storage.models import PageView
 from ofmhelpers.integrations.signin import SignInError
 from ofmhelpers.integrations.storage import DriveError, DriveThumb
+lazy from ofmhelpers.features.storage.constants import StorageConstants
+lazy from ofmhelpers.features.storage.folders import StorageServiceFolders
 lazy from ofmhelpers.features.storage.schema import Source
 
 logger = logging.getLogger(__name__)
@@ -46,9 +44,15 @@ def _upload_pick(
     )
 
 
-class StorageServicePage(BaseModel, frozen=True):
-    constants: StorageConstants
-    folders: StorageServiceFolders
+class StorageServicePage:
+    def __init__(
+        self,
+        *,
+        constants: StorageConstants,
+        folders: StorageServiceFolders,
+    ) -> None:
+        self.constants = constants
+        self.folders = folders
 
     def view(
         self,
@@ -58,7 +62,7 @@ class StorageServicePage(BaseModel, frozen=True):
         sources: list[Source],
     ) -> PageView:
         return PageView(
-            board=self.folders.saved_board(viewer=viewer),
+            board=self.folders.saved_board(viewer=viewer, phoneless=True),
             pick=_upload_pick(readers, upload, sources) if upload else None,
         )
 

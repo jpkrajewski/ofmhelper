@@ -9,7 +9,7 @@ lazy from collections.abc import Mapping
 from pydantic import BaseModel, ValidationError
 lazy import requests
 
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 
 _PREFIX = "fake:"
 _HOSTS = ("oauth2.googleapis.com", "appleid.apple.com")
@@ -82,11 +82,14 @@ def token_reply(request: requests.PreparedRequest) -> FakeReply:
     return FakeReply.json_body(reply)
 
 
-def routes() -> list[FakeRoute]:
-    def handle(
+class SignInTokenHandler(FakeHandler):
+    def __call__(
+        self,
         request: requests.PreparedRequest,
         _proxies: Mapping[str, str],
     ) -> FakeReply:
         return token_reply(request)
 
-    return [FakeRoute(host=host, handler=handle) for host in _HOSTS]
+
+def routes() -> list[FakeRoute]:
+    return [FakeRoute(host=host, handler=SignInTokenHandler()) for host in _HOSTS]

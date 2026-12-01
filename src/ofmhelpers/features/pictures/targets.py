@@ -57,11 +57,6 @@ PICTURE_TARGETS = frozendict(
 )
 
 
-def default_provider() -> str:
-    wanted = settings.aigen.default_provider
-    return wanted if wanted in PICTURE_TARGETS else next(iter(PICTURE_TARGETS))
-
-
 def _ratio(value: str) -> float | None:
     width, _, height = value.partition(":")
     try:

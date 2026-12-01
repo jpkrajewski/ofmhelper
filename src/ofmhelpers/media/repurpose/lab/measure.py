@@ -29,28 +29,7 @@ logger = logging.getLogger(__name__)
 DEVICE = "strip"
 _TIMEOUT_S = 900
 _FPS = 30
-_NO_LOOK = {
-    "saturation": None,
-    "contrast": None,
-    "brightness": None,
-    "gamma": None,
-    "colortemp": None,
-    "tone": None,
-    "tint": None,
-    "sharpen": None,
-    "black_and_white": False,
-    "vignette": None,
-    "chroma": None,
-    "noise": None,
-    "exposure": None,
-    "look": "none",
-    "border": None,
-    "pattern": None,
-    "pattern_opacity": None,
-    "sharpen_late": None,
-    "particles": None,
-    "adjust": None,
-}
+
 _RATE = 16000
 _FRAME = 512
 _HOP = 256
@@ -90,7 +69,7 @@ def reference(
     working_fps = step.encode.working_fps(source, draws.timeline.speed)
     ref = VideoTransformer.from_draws(
         VideoSettings(),
-        draws.model_copy(update=_NO_LOOK),
+        draws.without_look(),
     )
     run(
         [

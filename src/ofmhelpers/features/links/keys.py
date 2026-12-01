@@ -1,7 +1,8 @@
 # Copyright (C) 2026 jpkrajewski
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
+from ofmhelpers.db.self_links import store as self_links
 from ofmhelpers.db.short_links import store
 from ofmhelpers.db.users import store as users
 from ofmhelpers.integrations.short_links.providers import (
@@ -12,7 +13,9 @@ lazy from ofmhelpers.db.short_links.models import ProviderState
 lazy from ofmhelpers.integrations.short_links.providers import LinkProvider
 
 
-class KeyedProvider(BaseModel, frozen=True):
+class KeyedProvider(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     user_id: int
     provider: str
 
@@ -49,4 +52,8 @@ def keyed() -> list[KeyedProvider]:
 
 
 def provider_states(user_id: int) -> list[ProviderState]:
-    return store.provider_states(user_id, keyed_providers(user_id))
+    return store.provider_states(
+        user_id,
+        keyed_providers(user_id),
+        self_links.active_hosts(user_id),
+    )

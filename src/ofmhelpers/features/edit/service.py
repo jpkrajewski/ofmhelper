@@ -13,7 +13,7 @@ from typing import Any, Literal
 from urllib.parse import quote
 lazy from collections.abc import Callable
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from redis.exceptions import RedisError
 
 from ofmhelpers.cache.queue import JobQueue
@@ -200,7 +200,8 @@ def _key(path: Path) -> str:
     return hashlib.sha256(where.encode()).hexdigest()
 
 
-class _PreparedPaths(BaseModel, frozen=True):
+class _PreparedPaths(BaseModel):
+    model_config = ConfigDict(frozen=True)
     proxy: Path
     strip: Path
     frames: Path
@@ -230,7 +231,8 @@ def _prepared_files(path: Path) -> _PreparedPaths:
     )
 
 
-class PreparedFiles(BaseModel, frozen=True):
+class PreparedFiles(BaseModel):
+    model_config = ConfigDict(frozen=True)
     proxy: str
     strip: str
     frames: str
@@ -320,7 +322,8 @@ def _queue_prepare_quietly(
         return Prepared(status="failed")
 
 
-class Asked(BaseModel, frozen=True):
+class Asked(BaseModel):
+    model_config = ConfigDict(frozen=True)
     video: str
     assets_root: Path
     actor: str
@@ -486,13 +489,10 @@ def queue_cut(  # noqa: PLR0913, PLR0917
     run: Callable[..., Any],
 ) -> str:
     paths = [_stored_video(clip.video, assets_root) for clip in clips]
-    fitted = checked(
-        [
-            c.model_copy(update={"video": str(p)})
-            for c, p in zip(clips, paths, strict=True)
-        ],
-        [_seconds(path) for path in paths],
-    )
+    stored: list[Clip] = []
+    for clip, path in zip(clips, paths, strict=True):
+        stored.append(Clip(video=str(path), start=clip.start, end=clip.end))
+    fitted = checked(stored, [_seconds(path) for path in paths])
     if list_jobs_page({TASK}, 0, 1, actor, status="running").total:
         msg = "Your last cut is still running: wait for it"
         raise EditRefusedError(msg)

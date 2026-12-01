@@ -30,11 +30,10 @@ def test_every_registered_provider_has_its_config_and_back():
     for key, info in provider_infos().items():
         assert get_link_provider(key).info() is info
         assert info.default_domain == (info.domains[0] if info.domains else "")
-        assert info.key == key
 
 
 def test_targets_are_onlyfans_fanvue_stacked():
-    assert {t.key: t.label for t in list(targets().values())} == {
+    assert {key: t.label for key, t in targets().items()} == {
         "onlyfans": "OnlyFans",
         "fanvue": "Fanvue",
         "stacked": "Stacked",

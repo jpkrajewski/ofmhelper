@@ -3,7 +3,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue
 
 
 class Outcome(StrEnum):
@@ -14,19 +14,25 @@ class Outcome(StrEnum):
     MISMATCH = "mismatch"
 
 
-class Asked(BaseModel, frozen=True):
+class Asked(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     user_id: int
     key: str
     path: str
     fingerprint: str
 
 
-class Held(BaseModel, frozen=True):
+class Held(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     asked: Asked
     claimed_at: datetime
 
 
-class Claimed(BaseModel, frozen=True):
+class Claimed(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     outcome: Outcome
     held: Held | None = None
     response_status: int | None = None

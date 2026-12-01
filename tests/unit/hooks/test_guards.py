@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 
 REPO = Path(__file__).resolve().parents[3]
 DISPATCHER = REPO / ".claude" / "hooks" / "guard.py"
@@ -46,7 +46,7 @@ class Hooks:
         self.session = session
         self.agent = agent
 
-    def send(self, event: str, **fields: object) -> Answer:
+    def send(self, event: str, **fields: JsonValue) -> Answer:
         payload = {
             "session_id": self.session,
             "hook_event_name": event,
@@ -133,8 +133,29 @@ def docker_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return mode
 
 
+FAKE_SEMGREP = (
+    "import pathlib, sys\n"
+    "mode = pathlib.Path({mode!r}).read_text()\n"
+    "if mode == 'found':\n"
+    "    print(sys.argv[-1] + ':3:1:error(owner-rule):x::model_copy(update=) banned')\n"
+    "if mode == 'fail':\n"
+    "    sys.stderr.write('invalid config')\n"
+    "    sys.exit(7)\n"
+)
+
+
 @pytest.fixture
-def hooks(tmp_path: Path, docker_mode: Path) -> Hooks:
+def semgrep_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    mode = tmp_path / "semgrep_mode"
+    mode.write_text("clean")
+    fake = tmp_path / "fake_semgrep.py"
+    fake.write_text(FAKE_SEMGREP.format(mode=str(mode)))
+    monkeypatch.setenv("CLAUDE_GUARDS_SEMGREP", f"{sys.executable} {fake}")
+    return mode
+
+
+@pytest.fixture
+def hooks(tmp_path: Path, docker_mode: Path, semgrep_mode: Path) -> Hooks:
     (tmp_path / "scripts").mkdir()
     shutil.copy(REPO / "scripts" / "check_no_comments.py", tmp_path / "scripts")
     shutil.copy(REPO / "scripts" / "check_no_getattr.py", tmp_path / "scripts")
@@ -1267,7 +1288,7 @@ def restart_of(
     hooks: Hooks,
     command: str,
     event: str = "PostToolUse",
-    **fields: object,
+    **fields: JsonValue,
 ) -> None:
     hooks.send(event, tool_name="Bash", tool_input={"command": command}, **fields)
 
@@ -1892,6 +1913,56 @@ def test_a_broken_guard_lets_the_call_through_and_says_why(hooks: Hooks) -> None
     assert answer.decision == "allow"
     assert "guard no_comments failed, call allowed" in answer.stderr
     assert (hooks.root / "reports" / "hooks" / "errors.log").is_file()
+
+
+def python_file_edited(hooks: Hooks) -> Answer:
+    (hooks.root / "src" / "ofmhelpers" / "y.py").write_text("y = 2\n")
+    return hooks.edit("src/ofmhelpers/y.py", when="PostToolUse")
+
+
+def test_a_python_file_breaking_the_semgrep_rules_is_sent_back(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("found")
+
+    answer = python_file_edited(hooks)
+
+    assert answer.decision == "block"
+    assert "semgrep rules (.semgrep.yml) broken in src/ofmhelpers/y.py" in answer.reason
+    assert "model_copy(update=) banned" in answer.reason
+
+
+def test_a_clean_python_file_passes_the_semgrep_rules(hooks: Hooks) -> None:
+    answer = python_file_edited(hooks)
+
+    assert answer.decision == "allow"
+    assert "semgrep" not in answer.reason
+
+
+def test_a_failing_semgrep_blocks_with_its_error(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("fail")
+
+    answer = python_file_edited(hooks)
+
+    assert answer.decision == "block"
+    assert "semgrep could not check src/ofmhelpers/y.py (exit 7)" in answer.reason
+    assert "invalid config" in answer.reason
+
+
+def test_a_missing_semgrep_blocks_instead_of_passing(
+    hooks: Hooks,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CLAUDE_GUARDS_SEMGREP", str(hooks.root / "no-such-semgrep"))
+
+    answer = python_file_edited(hooks)
+
+    assert answer.decision == "block"
+    assert "semgrep could not check src/ofmhelpers/y.py" in answer.reason
 
 
 def test_unreadable_input_is_allowed_and_logged(tmp_path: Path) -> None:

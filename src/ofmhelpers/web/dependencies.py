@@ -7,20 +7,31 @@ from types import MappingProxyType
 from typing import Annotated, cast
 
 from fastapi import Cookie, Depends, Request, WebSocket, params
-from pydantic import BaseModel
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 
+from ofmhelpers.config import settings
 from ofmhelpers.db.users.schema import SessionUser, Viewer
 from ofmhelpers.features.assets.store import assets_root_for_user
 from ofmhelpers.features.clone_long.service import LongCloneService
+from ofmhelpers.features.downloads import images as image_tool
+from ofmhelpers.features.downloads import media as media_tool
+from ofmhelpers.features.downloads import videos as video_tool
+from ofmhelpers.features.downloads.again import Again
+from ofmhelpers.features.downloads.links import LinkDownloads
 from ofmhelpers.features.downloads.service import DownloadService
+from ofmhelpers.features.downloads.sheet import Clicker, SheetDownloads
+from ofmhelpers.features.forms import PaidForm
+from ofmhelpers.features.generate.providers import default_provider
 from ofmhelpers.features.notifications.schema import Reader
-from ofmhelpers.features.storage.client import access, storage_owner
+from ofmhelpers.features.storage.client import access, storage_from, storage_owner
 from ofmhelpers.features.storage.models import StorageAccess
 from ofmhelpers.features.storage.service import StorageService
+from ofmhelpers.features.vas.models import TimeZone
 from ofmhelpers.web.access import Action, Area, opens
 from ofmhelpers.web.api_keys import get_api_keys
 from ofmhelpers.web.middleware import AuthMiddleware
-from ofmhelpers.web.time_zones import TimeZone, time_zone
+from ofmhelpers.web.time_zones import time_zone
 
 
 async def _viewer(request: Request) -> Viewer:
@@ -51,8 +62,9 @@ async def _scope(request: Request) -> int:
     return AuthMiddleware.scope(request)
 
 
-class Allowed(BaseModel, frozen=True):
-    what: Area | Action
+class Allowed:
+    def __init__(self, what: Area | Action) -> None:
+        self.what = what
 
     async def __call__(self, request: Request) -> None:
         AuthMiddleware.require(request, self.what)
@@ -104,11 +116,11 @@ StorageProvider = Annotated[StorageAccess, Depends(_storage_access)]
 
 
 def _storage(provider: StorageProvider) -> StorageService:
-    return StorageService.compose(provider)
+    return storage_from(provider)
 
 
 def _employer_storage(owner_id: OwnerId) -> StorageService:
-    return StorageService.compose(access(storage_owner(owner_id), interactive=True))
+    return storage_from(access(storage_owner(owner_id), interactive=True))
 
 
 Storage = Annotated[StorageService, Depends(_storage)]
@@ -121,7 +133,37 @@ def _downloads(
     assets_root: AssetsRoot,
     storage: EmployerStorage,
 ) -> DownloadService:
-    return DownloadService.compose(actor, owner_id, assets_root, storage)
+    again = Again(actor=actor)
+    media = LinkDownloads(
+        task=media_tool.TASK,
+        run=media_tool.run_downloads,
+        owner_id=owner_id,
+        assets_root=assets_root,
+        again=again,
+    )
+    return DownloadService(
+        again=again,
+        media=media,
+        videos=LinkDownloads(
+            task=video_tool.TASK,
+            run=video_tool.run_downloads,
+            owner_id=owner_id,
+            assets_root=assets_root,
+            again=again,
+        ),
+        images=LinkDownloads(
+            task=image_tool.TASK,
+            run=image_tool.run_downloads,
+            owner_id=owner_id,
+            assets_root=assets_root,
+            again=again,
+        ),
+        sheet=SheetDownloads(
+            clicker=Clicker(user_id=owner_id),
+            sheets=storage.sheet,
+            links=media,
+        ),
+    )
 
 
 Downloads = Annotated[DownloadService, Depends(_downloads)]
@@ -143,4 +185,29 @@ def _chosen_zone(ofm_timezone: Annotated[str | None, Cookie()] = None) -> TimeZo
 
 
 Zone = Annotated[TimeZone, Depends(_chosen_zone)]
+
+
+class PaidFormReader:
+    def __init__(self, offered: tuple[str, ...] | None) -> None:
+        self.offered = offered
+
+    def default_provider(self) -> str:
+        if self.offered is None:
+            return settings.aigen.default_provider
+        return default_provider(self.offered)
+
+    async def __call__(self, request: Request) -> PaidForm:
+        posted = await request.form()
+        try:
+            return PaidForm.model_validate(
+                {
+                    "api_key": posted.get("api_key", ""),
+                    "provider": posted.get("provider") or self.default_provider(),
+                },
+            )
+        except ValidationError as error:
+            raise RequestValidationError(error.errors(include_input=False)) from error
+
+
+PaidFormFields = Annotated[PaidForm, Depends(PaidFormReader(offered=None))]
 ApiKeys = Annotated[MappingProxyType[str, str], Depends(_api_keys)]

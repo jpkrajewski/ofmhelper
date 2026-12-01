@@ -3,7 +3,7 @@
 from datetime import date
 from enum import StrEnum
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 
 class PostKind(StrEnum):
@@ -23,7 +23,9 @@ class PostStatus(StrEnum):
     failed = "failed"
 
 
-class ModelPreset(BaseModel, frozen=True):
+class ModelPreset(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     key: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")
     creator: str
     title: str = Field(max_length=100)

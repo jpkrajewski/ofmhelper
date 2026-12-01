@@ -2,11 +2,12 @@
 
 import logging
 import math
-from collections.abc import Callable
 from typing import Any, Self
+lazy from collections.abc import Callable
 lazy from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
+lazy from rq.job import Job as RqJob
 
 from ofmhelpers.cache import JobQueue, Line, QueueName
 from ofmhelpers.config import settings
@@ -20,7 +21,6 @@ from ofmhelpers.db.jobs.store import (
 )
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.previews.render import PREVIEW_ERRORS
-from ofmhelpers.features.storage.service import StorageServiceFolders
 from ofmhelpers.features.trials import media, tasks
 from ofmhelpers.features.trials.constants import TrialsPhase
 from ofmhelpers.features.trials.state import (
@@ -35,6 +35,7 @@ from ofmhelpers.features.trials.state import (
 )
 lazy from ofmhelpers.db.drive_folders.models import DriveBoard, DriveCard
 lazy from ofmhelpers.db.jobs.schema import Job
+lazy from ofmhelpers.features.storage.service import StorageServiceFolders
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +169,7 @@ class FolderView(BaseModel):
 
     @property
     def queued(self) -> set[str]:
-        return {r.key for r in self.state.reels if r.job_id in self.line}
+        return {r.key for r in self.state.reels if r.job_id and r.job_id in self.line}
 
     @property
     def pending_stamp(self) -> str:
@@ -353,7 +354,7 @@ class _Claim:
 
     def launch(
         self,
-        enqueue: Callable[..., object],
+        enqueue: Callable[..., RqJob | None],
         fn: Callable[..., object],
         reels: int,
         task_args: dict[str, Any] | None = None,
@@ -451,16 +452,24 @@ def restart(job: Job) -> bool:
     return True
 
 
-class Trials(BaseModel, frozen=True):
-    uid: int
-    scope: int | None
-    folders: StorageServiceFolders
-    login_id: int
-    encode: Callable[..., object]
-    enqueue: Callable[..., object]
+class Trials:
+    def __init__(
+        self,
+        *,
+        uid: int,
+        folders: StorageServiceFolders,
+        login_id: int,
+        encode: Callable[..., RqJob | None],
+        enqueue: Callable[..., RqJob | None],
+    ) -> None:
+        self.uid = uid
+        self.folders = folders
+        self.login_id = login_id
+        self.encode = encode
+        self.enqueue = enqueue
 
     def owned(self) -> None:
-        if all(t.login_id != self.login_id for t in drive_store.targets(self.scope)):
+        if all(t.login_id != self.login_id for t in drive_store.targets(self.uid)):
             raise NotFoundError(NO_FOLDER)
 
     def open(self) -> OpenedFolder:
@@ -528,9 +537,15 @@ class Trials(BaseModel, frozen=True):
         return Uploading(uploading=claimed)
 
 
-class Reel(BaseModel, frozen=True):
-    trials: Trials
-    key: str
+class Reel:
+    def __init__(
+        self,
+        *,
+        trials: Trials,
+        key: str,
+    ) -> None:
+        self.trials = trials
+        self.key = key
 
     def _change(self, edit: Callable[[ReelState], None]) -> FolderState:
         state = change_reel(self.trials.uid, self.trials.login_id, self.key, edit)

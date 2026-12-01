@@ -10,9 +10,11 @@ from ofmhelpers.db.storage_accounts import store as storage_accounts
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import StorageProvider
 from ofmhelpers.features.storage import client as storage_client
+from ofmhelpers.features.storage.client import _DropboxProvider
 from ofmhelpers.features.storage.constants import StorageConstants
-from ofmhelpers.integrations.storage import FolderGoneError
+from ofmhelpers.integrations.storage import FolderGoneError, StorageClient
 from ofmhelpers.integrations.storage.dropbox import dropbox_constants
+from ofmhelpers.integrations.storage.gdrive.fake import FakeDrive
 from ofmhelpers.web.main import app
 
 EMAIL = "dbx@example.com"
@@ -20,22 +22,23 @@ DROPBOX_HOME = "https://www.dropbox.com/home/Reels"
 GONE = "id:gone"
 
 
-class DropboxStub:
+class DropboxStub(FakeDrive):
     def web_url(self, item_id: str) -> str:
         if item_id == GONE:
             raise FolderGoneError
         return f"{DROPBOX_HOME}/{item_id}"
 
 
-def _stub_connect(refresh_token: str, *, interactive: bool) -> DropboxStub:
-    assert refresh_token == "dropbox-refresh"
-    return DropboxStub()
+class StubbedDropboxProvider(_DropboxProvider):
+    def connect(self, refresh_token: str, *, interactive: bool) -> StorageClient:
+        assert refresh_token == "dropbox-refresh"
+        assert isinstance(interactive, bool)
+        return DropboxStub()
 
 
 @pytest.fixture
 def stubbed_dropbox(fake_externals, monkeypatch):
-    dropbox = storage_client._providers[StorageProvider.DROPBOX]
-    stub = dropbox.model_copy(update={"connect": _stub_connect})
+    stub = StubbedDropboxProvider()
     monkeypatch.setattr(
         storage_client,
         "_providers",
@@ -86,7 +89,8 @@ def test_a_google_person_is_unchanged(fake_externals):
 
     assert access.client is not None
     assert access.constants == StorageConstants()
-    assert storage_client.saved_storage(user.id).constants == StorageConstants()
+    saved = storage_client.saved_storage(user.id)
+    assert saved.uploads.constants == StorageConstants()
 
 
 def test_the_folder_route_redirects_to_the_providers_page(stubbed_dropbox):

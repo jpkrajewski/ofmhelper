@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class Notification(BaseModel):
@@ -20,6 +20,7 @@ class Notifications(BaseModel):
     items: list[Notification]
 
 
-class Reader(BaseModel, frozen=True):
+class Reader(BaseModel):
+    model_config = ConfigDict(frozen=True)
     user_id: int
     chats: bool

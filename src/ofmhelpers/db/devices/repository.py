@@ -5,16 +5,31 @@ from contextlib import contextmanager
 from typing import Any
 lazy from collections.abc import Iterator
 
-from pydantic import SecretStr
-from sqlalchemy import SQLColumnExpression, delete, exists, func, select, update
+from pydantic import SecretStr, TypeAdapter
+from sqlalchemy import (
+    ColumnElement,
+    SQLColumnExpression,
+    delete,
+    exists,
+    func,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.orm import undefer_group
 lazy from sqlalchemy.orm import Session
 
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
-from ofmhelpers.db.devices.models import Device, DeviceLogin, LoginSecrets
-from ofmhelpers.db.devices.schema import AddedLogin, ArchivedLogin
+from ofmhelpers.db.devices.models import (
+    Device,
+    DeviceLogin,
+    LoginSecrets,
+    attach_logins,
+    phoneless_rows,
+    unlinked,
+)
+from ofmhelpers.db.devices.schema import AddedLogin, ArchivedLogin, LinkedLogin
 from ofmhelpers.db.encrypted import VaultError
 from ofmhelpers.db.models import DeviceLoginRow, DeviceRow, LoginRow
 from ofmhelpers.db.owner_scope import mine
@@ -61,6 +76,30 @@ def _device(row: DeviceRow, logins: list[DeviceLogin]) -> Device:
     )
 
 
+def _remember_phone_number(login: LoginRow, device: DeviceRow) -> None:
+    if login.created_with_phone_number is None and device.phone_number:
+        login.created_with_phone_number = device.phone_number
+
+
+def _logins_of(s: Session, device_id: int) -> list[int]:
+    return list(
+        s.execute(
+            select(DeviceLoginRow.login_id).where(
+                DeviceLoginRow.device_id == device_id,
+            ),
+        ).scalars(),
+    )
+
+
+def _note_phone_number(s: Session, login_ids: list[int]) -> None:
+    logins = s.execute(select(LoginRow).where(LoginRow.id.in_(login_ids))).scalars()
+    for login in logins:
+        number = login.created_with_phone_number
+        if not number or number in login.notes.splitlines():
+            continue
+        login.notes = f"{login.notes}\n{number}" if login.notes else number
+
+
 def _login_columns() -> list[SQLColumnExpression[Any]]:
     password = LoginRow.__table__.c.password
     codes = LoginRow.__table__.c.backup_codes
@@ -81,33 +120,20 @@ def _devices(
     logins: dict[int, DeviceLogin],
     owner: int | None,
 ) -> list[Device]:
-    devices = list(
+    rows = s.execute(
+        select(DeviceRow)
+        .where(*mine(DeviceRow.user_id, owner))
+        .order_by(DeviceRow.label, DeviceRow.id),
+    ).scalars()
+    links: list[tuple[int, int]] = list(
         s.execute(
-            select(DeviceRow)
-            .where(*mine(DeviceRow.user_id, owner))
-            .order_by(DeviceRow.label, DeviceRow.id),
-        ).scalars(),
-    )
-    labels = {d.id: d.label for d in devices}
-    links = [
-        (device_id, login_id)
-        for device_id, login_id in s.execute(
             select(DeviceLoginRow.device_id, DeviceLoginRow.login_id)
             .join(DeviceRow, DeviceRow.id == DeviceLoginRow.device_id)
             .where(*mine(DeviceRow.user_id, owner))
             .order_by(DeviceLoginRow.created_at, DeviceLoginRow.login_id),
-        ).all()
-        if device_id in labels and login_id in logins
-    ]
-    on: dict[int, list[str]] = {}
-    for device_id, login_id in links:
-        on.setdefault(login_id, []).append(labels[device_id])
-    per_device: dict[int, list[DeviceLogin]] = {}
-    for device_id, login_id in links:
-        per_device.setdefault(device_id, []).append(
-            logins[login_id].model_copy(update={"on": list(on[login_id])}),
-        )
-    return [_device(d, per_device.get(d.id, [])) for d in devices]
+        ).tuples(),
+    )
+    return attach_logins([_device(row, []) for row in rows], logins, links)
 
 
 def _touch(s: Session, device_ids: list[int]) -> None:
@@ -129,15 +155,8 @@ def _phones_of(s: Session, login_ids: list[int]) -> list[int]:
     )
 
 
-def _drop_orphans(s: Session, owner_id: int) -> None:
-    linked = exists().where(DeviceLoginRow.login_id == LoginRow.id)
-    s.execute(
-        delete(LoginRow).where(
-            ~linked,
-            LoginRow.archived_at.is_(None),
-            LoginRow.user_id == owner_id,
-        ),
-    )
+def _on_a_phone() -> ColumnElement[bool]:
+    return exists().where(DeviceLoginRow.login_id == LoginRow.id)
 
 
 class DeviceRepository(CachedRepository):
@@ -184,6 +203,7 @@ class DeviceRepository(CachedRepository):
                     updated_at=r.updated_at.timestamp(),
                     has_password=bool(r.password),
                     has_codes=bool(r.backup_codes),
+                    created_with_phone_number=r.created_with_phone_number,
                 )
                 for r in s.execute(
                     select(LoginRow)
@@ -194,7 +214,8 @@ class DeviceRepository(CachedRepository):
                     ),
                 ).scalars()
             }
-            return _devices(s, logins, owner)
+            devices = _devices(s, logins, owner)
+            return devices + phoneless_rows(unlinked(devices, logins), owner)
 
     def secrets(self, login_id: int, owner: int | None = None) -> LoginSecrets | None:
         with session_scope() as s:
@@ -259,10 +280,8 @@ class DeviceRepository(CachedRepository):
             row = s.get(DeviceRow, device_id)
             if row is None or (owner is not None and row.user_id != owner):
                 return False
-            owner_id = row.user_id
+            _note_phone_number(s, _logins_of(s, device_id))
             s.delete(row)
-            s.flush()
-            _drop_orphans(s, owner_id)
             return True
 
     @invalidates_cache
@@ -277,12 +296,14 @@ class DeviceRepository(CachedRepository):
             if device is None or (owner is not None and device.user_id != owner):
                 return None
             row = s.execute(
-                select(LoginRow).where(
+                select(LoginRow)
+                .where(
                     LoginRow.service == fields["service"],
                     LoginRow.provider == fields["provider"],
                     LoginRow.username == fields["username"],
                     LoginRow.user_id == device.user_id,
-                ),
+                )
+                .with_for_update(),
             ).scalar_one_or_none()
             existed = row is not None
             revived = row is not None and row.archived_at is not None
@@ -308,6 +329,7 @@ class DeviceRepository(CachedRepository):
                     row.password = password
                 if codes and not row.backup_codes:
                     row.backup_codes = codes
+            _remember_phone_number(row, device)
             linked = s.execute(
                 insert(DeviceLoginRow)
                 .values(device_id=device_id, login_id=row.id)
@@ -435,6 +457,49 @@ class DeviceRepository(CachedRepository):
             ).scalar_one_or_none()
             if removed is None:
                 return False
-            _drop_orphans(s, device.user_id)
+            _note_phone_number(s, [login_id])
             _touch(s, [device_id])
             return True
+
+    @invalidates_cache
+    def link_login(
+        self,
+        device_id: int,
+        login_id: int,
+        owner: int | None = None,
+    ) -> LinkedLogin | None:
+        with session_scope() as s:
+            device = s.get(DeviceRow, device_id)
+            login = s.get(LoginRow, login_id, with_for_update=True)
+            if (
+                device is None
+                or login is None
+                or login.archived_at is not None
+                or device.user_id != login.user_id
+                or (owner is not None and device.user_id != owner)
+            ):
+                return None
+            inserted = s.execute(
+                insert(DeviceLoginRow)
+                .values(device_id=device_id, login_id=login_id)
+                .on_conflict_do_nothing()
+                .returning(DeviceLoginRow.login_id),
+            ).scalar_one_or_none()
+            if inserted is not None:
+                _remember_phone_number(login, device)
+                _touch(s, [device_id])
+            return LinkedLogin(service=login.service, inserted=inserted is not None)
+
+    @cached
+    def phoneless(self, owner: int | None = None) -> list[DeviceLogin]:
+        with session_scope() as s:
+            rows = s.execute(
+                select(*_login_columns())
+                .where(
+                    *mine(LoginRow.user_id, owner),
+                    LoginRow.archived_at.is_(None),
+                    ~_on_a_phone(),
+                )
+                .order_by(LoginRow.updated_at.desc(), LoginRow.id),
+            ).mappings()
+            return TypeAdapter(list[DeviceLogin]).validate_python(list(rows))

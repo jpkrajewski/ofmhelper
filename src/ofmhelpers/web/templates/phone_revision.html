@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% import "_phone_card.html" as cards %}
+{% block title %}Phones on {{ taken_at.strftime("%d %b %Y, %H:%M") }} — Ascend Global LLC{% endblock %}
+{% block content %}
+{% call ui.page_header("Phones on " ~ taken_at.strftime("%d %b %Y, %H:%M")) %}
+    {% if secrets %}{{ ui.button("Export", href="/phones/revisions/" ~ revision_id ~ "/export.xlsx", icon="download", hook="ph-revision-export", attrs={"download": true}) }}{% endif %}
+    {{ ui.button("See current", "primary", href="/phones", hook="ph-see-current") }}
+{% endcall %}
+<div class="generation-status" id="ph-status" role="status" aria-live="polite"></div>
+
+<div data-secrets="/phones/revisions/{{ revision_id }}/logins" data-zone-times>
+{% if devices or phoneless %}
+<div class="ph-grid" data-layout="grid">
+    {% for d in devices if not d.retired %}{{ cards.phone_card(d, can_edit=false, secrets=secrets, visible_logins=1000) }}{% endfor %}
+</div>
+{% if phoneless %}
+<details class="accounts-fold ph-phoneless" open>
+    <summary><h2>Accounts without phones ({{ phoneless|length }})</h2></summary>
+    <div class="ph-grid" data-layout="grid">{{ cards.ghost_card(phoneless, can_edit=false, secrets=secrets) }}</div>
+</details>
+{% endif %}
+{% set retired = devices|selectattr("retired")|list %}
+{% if retired %}
+<details class="accounts-fold ph-retired">
+    <summary><h2>Retired ({{ retired|length }})</h2></summary>
+    <div class="ph-grid" data-layout="grid">
+        {% for d in retired %}{{ cards.phone_card(d, can_edit=false, secrets=secrets, visible_logins=1000) }}{% endfor %}
+    </div>
+</details>
+{% endif %}
+{% else %}
+{% call ui.empty() %}No phones then{% endcall %}
+{% endif %}
+</div>
+<script src="{{ static_url('js/phones.js') }}"></script>
+{% endblock %}

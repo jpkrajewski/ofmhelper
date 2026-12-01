@@ -137,7 +137,7 @@
         const isIn = (el) =>
             el.dataset.vaFolder ? alreadyVas.has(el.dataset.vaFolder) : already.has(el.dataset.login);
         const markCards = () => {
-            for (const card of document.querySelectorAll(".dr-card, [data-va-folder]")) {
+            for (const card of document.querySelectorAll(".dr-card:not([data-no-phone]), [data-va-folder]")) {
                 card.classList.add("dr-pickable");
                 card.classList.toggle("dr-picked", isIn(card));
             }
@@ -146,7 +146,7 @@
         new MutationObserver(markCards).observe(board, { childList: true });
 
         board.addEventListener("click", (event) => {
-            const card = event.target.closest(".dr-card, [data-va-folder]");
+            const card = event.target.closest(".dr-card:not([data-no-phone]), [data-va-folder]");
             if (!card) return;
             event.preventDefault();
             if (isIn(card)) return;

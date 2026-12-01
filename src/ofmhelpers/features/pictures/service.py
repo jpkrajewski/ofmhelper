@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 lazy from collections.abc import Callable
 
 from pydantic import BaseModel
@@ -37,6 +37,12 @@ from ofmhelpers.features.refusals import (
 from ofmhelpers.integrations.ai_providers.schema import ProviderChoice
 lazy from ofmhelpers.db.jobs.schema import ResultFile
 lazy from ofmhelpers.features.assets.models import ImageUpload
+lazy from ofmhelpers.features.forms import PaidForm
+lazy from ofmhelpers.features.pictures.models import (
+    PictureRunForm,
+    PictureSubmission,
+    PresetSubmission,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -76,13 +82,6 @@ def form_view(owner_id: int, actor: str, preset: int | None) -> FormView:
         max_pictures=settings.pictures.max_pictures,
         live_poll_s=settings.web.gallery_live_poll_s,
     )
-
-
-class PresetFields(Protocol):
-    name: str
-    prompt: str
-    aspect_ratio: str
-    images: list[ImageUpload]
 
 
 def visible(preset_id: int, owner_id: int) -> PicturePreset:
@@ -132,7 +131,7 @@ def _checked(images: list[str]) -> list[str]:
 
 
 def create_preset(
-    form: PresetFields,
+    form: PresetSubmission,
     owner_id: int,
     assets_root: Path,
 ) -> PicturePreset:
@@ -144,7 +143,7 @@ def create_preset(
 
 def update_preset(
     preset_id: int,
-    form: PresetFields,
+    form: PresetSubmission,
     keep: list[int],
     owner_id: int,
     assets_root: Path,
@@ -177,14 +176,6 @@ def delete_preset(preset_id: int, owner_id: int) -> int:
     return preset_id
 
 
-class Submitted(Protocol):
-    provider: str
-    api_key: str
-    preset: int
-    pictures: list[ImageUpload]
-    pictures_manifest: str
-
-
 def _target(provider: str) -> PictureTarget:
     target = PICTURE_TARGETS.get(provider)
     if target is None:
@@ -193,18 +184,26 @@ def _target(provider: str) -> PictureTarget:
     return target
 
 
-def _key(form: Submitted, target: PictureTarget, owner_id: int) -> str:
-    api_key = Keys.of(owner_id).for_run(form.provider, target.model, form.api_key)
+def _key(paid_form: PaidForm, target: PictureTarget, owner_id: int) -> str:
+    api_key = Keys.of(owner_id).for_run(
+        paid_form.provider,
+        target.model,
+        paid_form.api_key,
+    )
     if not api_key:
         msg = "API key is required"
         raise RefusedError(msg)
     return api_key
 
 
-def _pictures(form: Submitted, owner_id: int, assets_root: Path) -> list[str]:
+def _pictures(
+    submitted: PictureSubmission,
+    owner_id: int,
+    assets_root: Path,
+) -> list[str]:
     paths = build_ordered_paths(
-        form.pictures_manifest,
-        form.pictures,
+        submitted.pictures_manifest,
+        submitted.pictures,
         assets_root,
         user_id=owner_id,
     )
@@ -261,20 +260,20 @@ def _runs(
 
 
 def start(
-    form: Submitted,
+    form: PictureRunForm,
     run: Callable[..., Any],
     actor: str,
     owner_id: int,
     assets_root: Path,
 ) -> JobsQueued:
-    chosen = visible(form.preset, owner_id)
-    target = _target(form.provider)
-    api_key = _key(form, target, owner_id)
-    runs = _runs(chosen, target, _pictures(form, owner_id, assets_root))
+    chosen = visible(form.submitted.preset, owner_id)
+    target = _target(form.paid_form.provider)
+    api_key = _key(form.paid_form, target, owner_id)
+    runs = _runs(chosen, target, _pictures(form.submitted, owner_id, assets_root))
     job_ids = []
     for picture_run in runs:
         job_params = {
-            "provider": form.provider,
+            "provider": form.paid_form.provider,
             "model": target.model,
             **picture_run.model_dump(),
         }

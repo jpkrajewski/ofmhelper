@@ -34,6 +34,18 @@ def _parent_gone(exc: IntegrityError, constraints: tuple[str, ...]) -> bool:
     return any(name in text for name in constraints)
 
 
+def _stored(row: DriveAccountFolderRow) -> StoredFolder:
+    return StoredFolder(
+        login_id=row.login_id,
+        folder_id=row.folder_id,
+        name=row.name,
+        root_folder_id=row.root_folder_id or "",
+        posted_folder_id=row.posted_folder_id,
+        scan=None if row.scan is None else AccountScan.model_validate(row.scan),
+        scanned_at=row.scanned_at,
+    )
+
+
 class DriveFolderRepository(CachedRepository):
     cache_namespace = "drive_folder"
     cache_depends_on = ("device",)
@@ -50,20 +62,7 @@ class DriveFolderRepository(CachedRepository):
                 .scalars()
                 .all()
             )
-            return [
-                StoredFolder(
-                    login_id=r.login_id,
-                    folder_id=r.folder_id,
-                    name=r.name,
-                    root_folder_id=r.root_folder_id or "",
-                    posted_folder_id=r.posted_folder_id,
-                    scan=(
-                        None if r.scan is None else AccountScan.model_validate(r.scan)
-                    ),
-                    scanned_at=r.scanned_at,
-                )
-                for r in rows
-            ]
+            return [_stored(r) for r in rows]
 
     @cached
     def va_folders(self, user_ids: list[int]) -> list[VaFolder]:

@@ -2,8 +2,9 @@
 
 import json
 import logging
+from abc import ABC, abstractmethod
 from functools import cache, wraps
-from typing import Protocol, TypeVar, cast, get_type_hints
+from typing import Concatenate, TypeVar, cast, get_type_hints
 lazy from collections.abc import Callable, Sequence
 
 from pydantic import TypeAdapter, ValidationError
@@ -18,7 +19,8 @@ T = TypeVar("T")
 logger = logging.getLogger(__name__)
 
 
-class RepositoryCacheLike(Protocol):
+class RepositoryCacheLike(ABC):
+    @abstractmethod
     def get_or_set(
         self,
         method: str,
@@ -26,10 +28,11 @@ class RepositoryCacheLike(Protocol):
         loader: Callable[[], T],
     ) -> T: ...
 
+    @abstractmethod
     def bump(self) -> None: ...
 
 
-class RepositoryCache:
+class RepositoryCache(RepositoryCacheLike):
     def __init__(
         self,
         redis: Redis | None,
@@ -102,20 +105,20 @@ class RepositoryCache:
             )
 
 
-def _cache_key_args(args: tuple[object, ...], kwargs: dict[str, object]) -> list[str]:
-    return [str(a) for a in args] + [f"{k}={v}" for k, v in sorted(kwargs.items())]
-
-
 @cache
 def _returned[T](method: Callable[..., T]) -> TypeAdapter[T]:
     return TypeAdapter(get_type_hints(method)["return"])
 
 
-def cached[T](method: Callable[..., T]) -> Callable[..., T]:
+def cached[S: CachedRepository, **P, T](
+    method: Callable[Concatenate[S, P], T],
+) -> Callable[Concatenate[S, P], T]:
 
     @wraps(method)
-    def wrapper(self: CachedRepository, *args: object, **kwargs: object) -> T:
-        cache_args = _cache_key_args(args, kwargs)
+    def wrapper(self: S, /, *args: P.args, **kwargs: P.kwargs) -> T:
+        cache_args: list[str] = list(map(str, args))
+        for name, value in sorted(kwargs.items()):
+            cache_args.append(f"{name}={value}")
         returned = _returned(method)
         stored = self._cache.get_or_set(
             method.__name__,
@@ -136,10 +139,12 @@ def cached[T](method: Callable[..., T]) -> Callable[..., T]:
     return wrapper
 
 
-def invalidates_cache[T](method: Callable[..., T]) -> Callable[..., T]:
+def invalidates_cache[S: CachedRepository, **P, T](
+    method: Callable[Concatenate[S, P], T],
+) -> Callable[Concatenate[S, P], T]:
 
     @wraps(method)
-    def wrapper(self: CachedRepository, *args: object, **kwargs: object) -> T:
+    def wrapper(self: S, /, *args: P.args, **kwargs: P.kwargs) -> T:
         result = method(self, *args, **kwargs)
         self._cache.bump()
         return result

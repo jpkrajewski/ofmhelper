@@ -14,6 +14,17 @@ class AssignAccount(BaseModel):
     replace: bool = False
 
 
+class PlaceLogin(BaseModel):
+    replace: bool = False
+
+
+class LinkedLogin(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    service: str
+    inserted: bool
+
+
 class AddedLogin(BaseModel):
     model_config = ConfigDict(frozen=True)
 

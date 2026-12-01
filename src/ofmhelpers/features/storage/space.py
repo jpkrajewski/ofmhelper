@@ -2,13 +2,12 @@
 
 import logging
 
-from pydantic import BaseModel, SkipValidation, ValidationError
+from pydantic import ValidationError
 
 from ofmhelpers.cache import delete_text, get_text, set_text
 from ofmhelpers.config import settings
 from ofmhelpers.db.drive_folders.schema import folder_url
 from ofmhelpers.db.users import store as users
-from ofmhelpers.features.storage.constants import StorageConstants
 from ofmhelpers.features.storage.models import _Read
 from ofmhelpers.features.storage.schema import DriveSpace
 from ofmhelpers.integrations.signin import SignInError
@@ -19,6 +18,7 @@ from ofmhelpers.integrations.storage import (
     FolderGoneError,
     StorageClient,
 )
+lazy from ofmhelpers.features.storage.constants import StorageConstants
 
 logger = logging.getLogger(__name__)
 
@@ -48,12 +48,21 @@ def _remember(key: str, found: _Read) -> None:
     set_text(key, found.model_dump_json(), ttl)
 
 
-class StorageServiceSpace(BaseModel, frozen=True, arbitrary_types_allowed=True):
-    client: SkipValidation[StorageClient] | None
-    user_id: int
-    read_live: bool
-    constants: StorageConstants
-    session: str = ""
+class StorageServiceSpace:
+    def __init__(
+        self,
+        *,
+        client: StorageClient | None,
+        user_id: int,
+        read_live: bool,
+        constants: StorageConstants,
+        session: str = "",
+    ) -> None:
+        self.client = client
+        self.user_id = user_id
+        self.read_live = read_live
+        self.constants = constants
+        self.session = session
 
     def _session_key(self) -> str | None:
         return _key(self.user_id, self.session) if self.session else None

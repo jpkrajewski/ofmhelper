@@ -4,6 +4,7 @@ from typing import Annotated
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     SecretStr,
     SerializationInfo,
     SerializerFunctionWrapHandler,
@@ -11,7 +12,9 @@ from pydantic import (
 )
 
 
-class Revealed(BaseModel, frozen=True):
+class Revealed(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     reason: str
 
 

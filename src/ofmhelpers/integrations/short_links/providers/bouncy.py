@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from http import HTTPStatus
 from urllib.parse import quote
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 lazy import requests
 
 from ofmhelpers.db.short_links.catalog.schema import (
@@ -50,7 +50,9 @@ lazy from ofmhelpers.db.short_links.catalog.schema import NewLink
 logger = logging.getLogger(__name__)
 
 
-class Span(BaseModel, frozen=True):
+class Span(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     first: date
     last: date
 

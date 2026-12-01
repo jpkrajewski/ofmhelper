@@ -4,24 +4,11 @@ import logging
 lazy from collections.abc import Callable
 
 from ofmhelpers.db.devices import store as devices
-from ofmhelpers.db.devices.catalog import services
 from ofmhelpers.db.tracked_accounts.store import untrack
 lazy from ofmhelpers.db.devices.models import Device, DeviceLogin
 lazy from ofmhelpers.features.storage.service import StorageServiceFolders
 
 logger = logging.getLogger(__name__)
-
-
-def _tracked_ids(logins: list[DeviceLogin]) -> list[int]:
-    return sorted({x.tracked_account_id for x in logins if x.tracked_account_id})
-
-
-def _drive_logins(logins: list[DeviceLogin]) -> list[DeviceLogin]:
-    return [
-        x
-        for x in logins
-        if (info := services().get(x.service)) is not None and info.tracked_platform
-    ]
 
 
 def _unique(
@@ -48,34 +35,10 @@ def remove_accounts(
     )
     ids = [x.id for x in logins]
     folders.trash_folders(ids)
+    for login in devices.phoneless_logins(owner):
+        if login.tracked_account_id not in wanted:
+            continue
+        ids.append(login.id)
     devices.archive_logins(ids, owner)
     logger.info("removed accounts %s everywhere (logins %s)", sorted(wanted), ids)
     return untrack(account_ids, owner)
-
-
-def logins_leaving(
-    owner: int,
-    folders: StorageServiceFolders,
-    device_id: int,
-    login_id: int | None = None,
-) -> None:
-    phones = devices.list_devices(owner)
-    count: dict[int, int] = {}
-    for phone in phones:
-        for login in phone.logins:
-            count[login.id] = count.get(login.id, 0) + 1
-    leaving = _drive_logins(
-        _unique(
-            phones,
-            lambda phone, login: (
-                phone.id == device_id
-                and (login_id is None or login.id == login_id)
-                and count[login.id] == 1
-            ),
-        ),
-    )
-    if not leaving:
-        return
-    folders.trash_folders([x.id for x in leaving])
-    if tracked := _tracked_ids(leaving):
-        untrack(tracked, owner)

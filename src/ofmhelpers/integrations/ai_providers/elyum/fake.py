@@ -11,7 +11,7 @@ lazy from collections.abc import Mapping
 
 import requests
 
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
 
@@ -97,11 +97,8 @@ class FakeElyum:
             if key and key in self.by_key:
                 found = self.generations[self.by_key[key]]
                 reply = self._generation(found["id"], "queued")
-                return reply.model_copy(
-                    update={
-                        "headers": {**reply.headers, "Idempotent-Replayed": "true"},
-                    },
-                )
+                reply.headers["Idempotent-Replayed"] = "true"
+                return reply
             refused, self.refuse_next = self.refuse_next, None
             self.created.append((body, key))
             if refused:
@@ -184,20 +181,34 @@ def fake_elyum() -> FakeElyum:
     return FakeElyum()
 
 
-def _files(request: requests.PreparedRequest, _proxies: Mapping[str, str]) -> FakeReply:
-    if urlsplit(request.url or "").path.endswith(".mp4"):
-        return FakeReply(body=fake_media.mp4(), headers={"Content-Type": "video/mp4"})
-    return FakeReply(
-        body=fake_media.image(fmt="PNG"),
-        headers={"Content-Type": "image/png"},
-    )
+class ElyumFilesHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        if urlsplit(request.url or "").path.endswith(".mp4"):
+            return FakeReply(
+                body=fake_media.mp4(),
+                headers={"Content-Type": "video/mp4"},
+            )
+        return FakeReply(
+            body=fake_media.image(fmt="PNG"),
+            headers={"Content-Type": "image/png"},
+        )
+
+
+class ElyumApiHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        return fake_elyum().handle(request)
 
 
 def routes() -> list[FakeRoute]:
-    def api(request: requests.PreparedRequest, _: Mapping[str, str]) -> FakeReply:
-        return fake_elyum().handle(request)
-
     return [
-        FakeRoute(host=HOST, handler=api),
-        FakeRoute(host=FILES_HOST, handler=_files),
+        FakeRoute(host=HOST, handler=ElyumApiHandler()),
+        FakeRoute(host=FILES_HOST, handler=ElyumFilesHandler()),
     ]

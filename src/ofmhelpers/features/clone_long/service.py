@@ -4,7 +4,6 @@ import logging
 import subprocess
 import time
 from pathlib import Path
-from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 
@@ -59,20 +58,9 @@ from ofmhelpers.features.refusals import (
 )
 from ofmhelpers.integrations.ai_providers import tasks
 lazy from ofmhelpers.db.jobs.schema import Job, JobStatus
-lazy from ofmhelpers.features.assets.models import ImageUpload, VideoUpload
+lazy from ofmhelpers.features.clone_long.models import LongCloneForm
 
 logger = logging.getLogger(__name__)
-
-
-class Submitted(Protocol):
-    provider: str
-    api_key: str
-    prompt: str
-    resolution: str
-    image: list[ImageUpload]
-    image_manifest: str
-    video: list[VideoUpload]
-    video_manifest: str
 
 
 class Measured(BaseModel):
@@ -117,27 +105,29 @@ class LongCloneService(BaseModel):
     owner_id: int
     assets_root: Path
 
-    def start(self, form: Submitted) -> str:
+    def start(self, form: LongCloneForm) -> str:
+        provider = form.paid_form.provider
+        submitted = form.submitted
         targets = long_clone_targets()
-        if form.provider not in targets:
+        if provider not in targets:
             msg = "That provider cannot clone"
             raise RefusedError(msg)
-        target = targets[form.provider]
+        target = targets[provider]
         api_key = Keys.of(self.owner_id).for_run(
-            form.provider,
+            provider,
             target.model,
-            form.api_key,
+            form.paid_form.api_key,
         )
         if not api_key:
             msg = "API key is required"
             raise RefusedError(msg)
-        if form.resolution not in long_clone_resolutions():
+        if submitted.resolution not in long_clone_resolutions():
             msg = "Unknown resolution"
             raise RefusedError(msg)
         image = _one(
             build_ordered_paths(
-                form.image_manifest,
-                form.image,
+                submitted.image_manifest,
+                submitted.image,
                 self.assets_root,
                 user_id=self.owner_id,
             ),
@@ -146,8 +136,8 @@ class LongCloneService(BaseModel):
         )
         video = _one(
             build_ordered_paths(
-                form.video_manifest,
-                form.video,
+                submitted.video_manifest,
+                submitted.video,
                 self.assets_root,
                 user_id=self.owner_id,
             ),
@@ -157,21 +147,21 @@ class LongCloneService(BaseModel):
         measured = _measure(video)
         switches = settings.clone_long
         request = VideoRequest(
-            provider=form.provider,
+            provider=provider,
             model=target.model,
-            prompt=form.prompt or settings.web.clone_default_prompt,
+            prompt=submitted.prompt or settings.web.clone_default_prompt,
             source_image=image,
             source_video=video,
             width=measured.shape.width,
             height=measured.shape.height,
             duration=measured.seconds,
-            resolution=form.resolution,
+            resolution=submitted.resolution,
             audio=switches.audio,
             chain=switches.chain,
             colour_match=switches.colour_match,
         )
         try:
-            plan = planner_for(form.provider, api_key).plan(request)
+            plan = planner_for(provider, api_key).plan(request)
         except (PlanningError, UnpricedError) as exc:
             raise RefusedError(str(exc)) from exc
         params = request.model_dump()

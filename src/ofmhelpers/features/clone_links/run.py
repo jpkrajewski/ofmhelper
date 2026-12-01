@@ -83,7 +83,7 @@ def _owner_of(job_id: str) -> int:
     return owner
 
 
-def _batch(batch: object) -> str | None:
+def _batch(batch: str | None) -> str | None:
     return batch if isinstance(batch, str) and batch else None
 
 

@@ -18,7 +18,7 @@ Owner's backlog: "who changed this and from what", "can an AI agent search user 
   - Pydantic fields stay `float`; repositories map with `.timestamp()`.
   - A repository never writes these stamps; the database does. A test that backdates one turns the trigger off for its transaction: `SET LOCAL session_replication_role = replica`.
   - Still floats (system-written, read as numbers): `users.last_login_at`, `devices.retired_at`, `logins.archived_at`, `tracked_accounts` scan times.
-- **Phone history:** stored revisions are never rewritten. `phone_snapshot_current(snapshot)` reads one from before (floats, `added_at`) in today's shape, and `phone_revisions/repository._put_back` restores through it.
+- **Phone history:** stored revisions are never rewritten. `phone_snapshot_current(snapshot)` reads one from before (floats, `added_at`) in today's shape, and `phone_revisions/repository.phones` reads a revision through it for the History view (no restore since 2026-11-29).
 - **Reading the log:**
   - CLI in the app container: `python -m ofmhelpers.features.audit row devices 42 | actor 7 | owner 7 [--limit N]` (JSON lines). Each entry's `trace_id` opens the request or job in Logfire (the `logfire` skill's one-trace recipe).
   - SQL: `SELECT created_at, op, actor_id, viewing_id, via, ref, changes FROM audit_log WHERE table_name = 'devices' AND row_id = '42' ORDER BY id DESC`. A multi-column key is joined with ":" (`user_api_keys`: `7:kie`).

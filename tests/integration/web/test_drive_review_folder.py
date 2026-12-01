@@ -33,7 +33,7 @@ def _owner() -> int:
 
 
 def review_folder(user_id: int, name: str) -> ReviewPlace:
-    return storage_of(user_id, interactive=False).review.folder(name)
+    return storage_of(user_id, interactive=False).uploads.review.folder(name)
 
 
 def _side_by_side(monkeypatch) -> None:

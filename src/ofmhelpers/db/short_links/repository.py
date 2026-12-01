@@ -4,7 +4,7 @@ import time
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
@@ -23,6 +23,7 @@ from ofmhelpers.db.models import (
 from ofmhelpers.db.owner_scope import mine
 from ofmhelpers.db.session import session_scope
 from ofmhelpers.db.short_links.catalog import DayStat
+from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.models import LinkSync, SelfLink, ShortLink
 from ofmhelpers.db.short_links.schema import BridgeTarget, LinkAddress, LinkSyncKey
 lazy from ofmhelpers.db.short_links.schema import PlannedLink
@@ -65,7 +66,9 @@ def _link(
     )
 
 
-class _LinkDay(BaseModel, frozen=True):
+class _LinkDay(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     link_id: int
     stat: DayStat
 
@@ -136,7 +139,7 @@ class ShortLinkRepository(CachedRepository):
                 select(link.id, link.destination, link.slug, link.domain)
                 .join(dom, dom.host == link.domain)
                 .where(
-                    link.provider == "self",
+                    link.provider == LinkProviderKey.SELF,
                     link.domain == host,
                     link.slug == slug,
                     link.status == "active",

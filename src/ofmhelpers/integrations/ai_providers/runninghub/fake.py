@@ -11,7 +11,7 @@ lazy from collections.abc import Mapping
 from pydantic import BaseModel, Field
 lazy import requests
 
-from ofmhelpers.integrations.outbound import FakeReply, FakeRoute
+from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
 
@@ -140,20 +140,34 @@ def fake_runninghub() -> FakeRunningHub:
     return FakeRunningHub()
 
 
-def _files(request: requests.PreparedRequest, _proxies: Mapping[str, str]) -> FakeReply:
-    if urlsplit(request.url or "").path.endswith(".mp4"):
-        return FakeReply(body=fake_media.mp4(), headers={"Content-Type": "video/mp4"})
-    return FakeReply(
-        body=fake_media.image(fmt="PNG"),
-        headers={"Content-Type": "image/png"},
-    )
+class RunningHubFilesHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        if urlsplit(request.url or "").path.endswith(".mp4"):
+            return FakeReply(
+                body=fake_media.mp4(),
+                headers={"Content-Type": "video/mp4"},
+            )
+        return FakeReply(
+            body=fake_media.image(fmt="PNG"),
+            headers={"Content-Type": "image/png"},
+        )
+
+
+class RunningHubApiHandler(FakeHandler):
+    def __call__(
+        self,
+        request: requests.PreparedRequest,
+        _proxies: Mapping[str, str],
+    ) -> FakeReply:
+        return fake_runninghub().handle(request)
 
 
 def routes() -> list[FakeRoute]:
-    def api(request: requests.PreparedRequest, _: Mapping[str, str]) -> FakeReply:
-        return fake_runninghub().handle(request)
-
     return [
-        FakeRoute(host=HOST, handler=api),
-        FakeRoute(host=FILES_HOST, handler=_files),
+        FakeRoute(host=HOST, handler=RunningHubApiHandler()),
+        FakeRoute(host=FILES_HOST, handler=RunningHubFilesHandler()),
     ]
