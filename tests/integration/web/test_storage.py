@@ -242,7 +242,7 @@ def test_twenty_clicks_at_once_start_one_move(drive, real_queue):
 
 
 def test_without_google_drive_the_page_asks_to_connect_and_nothing_runs(drive):
-    users._repository().update(users.agency_id(), {"google_refresh_token": ""})
+    users._repository().unlink_identity(users.agency_id(), "google")
 
     page = _client().get("/storage")
     answer = _client().post("/storage/bin-moves", data={"part": "TRIALS"})

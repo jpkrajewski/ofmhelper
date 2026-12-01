@@ -9,11 +9,41 @@ SKIPPED = ("tests/fixtures/",)
 BANNED = frozenset(
     {"getattr", "attrgetter", "__getattribute__", "getattr_static", "vars", "__dict__"},
 )
+WRITERS = frozenset({"setattr", "delattr"})
+DUNDER_WRITERS = frozenset({"__setattr__", "__delattr__"})
+WRITERS_ALLOWED_IN = ("tests/",)
 FOUND = (
     "{spot}: {name} is banned (owner 2026-11-22): read the typed field, "
     "validate the object with from_attributes=True, dump the model, "
     "or look the name up in a mapping"
 )
+WRITE_FOUND = (
+    "{spot}: {name} is banned outside tests/ (owner 2026-12-01: 'add setattr/delattr "
+    "ban in repo. tests can use'): a field written or removed through a string name.\n"
+    "Why: the type checker cannot follow a name in a string, a renamed field "
+    "breaks only at run time, and the reader cannot see which field changes.\n"
+    "Typed-language standard: no reflection; Java/C#/Rust assign the typed field "
+    "or call one intention method per change.\n"
+    "Do instead: assign the field by name (row.status = change.status), or one "
+    "method per change.\n"
+    "Bad:  for name, value in fields.items(): setattr(row, name, value)\n"
+    "Good: row.status = change.status  /  row.note = change.note"
+)
+
+
+def writer_name(node: ast.AST) -> str | None:
+    match node:
+        case ast.Name(id=name) | ast.alias(name=name) if name in WRITERS:
+            return name
+        case ast.Attribute(value=ast.Name(id="builtins"), attr=name) if name in WRITERS:
+            return name
+        case (
+            ast.Attribute(attr=name)
+            | ast.FunctionDef(name=name)
+            | ast.AsyncFunctionDef(name=name)
+        ) if name in DUNDER_WRITERS:
+            return name
+    return None
 
 
 def banned_spots(relative: str, source: str) -> list[str]:
@@ -32,10 +62,14 @@ def banned_spots(relative: str, source: str) -> list[str]:
                 | ast.keyword(arg=name)
             ) if name in BANNED:
                 found.append((node.lineno, name))
-    return [
-        FOUND.format(spot=f"{relative}:{line}", name=name)
-        for line, name in sorted(found)
-    ]
+        written = writer_name(node)
+        if written is not None and not relative.startswith(WRITERS_ALLOWED_IN):
+            found.append((node.lineno, written))
+    spots: list[str] = []
+    for line, name in sorted(found):
+        message = WRITE_FOUND if name in WRITERS | DUNDER_WRITERS else FOUND
+        spots.append(message.format(spot=f"{relative}:{line}", name=name))
+    return spots
 
 
 def every_file(root: Path) -> list[str]:

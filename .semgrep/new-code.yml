@@ -266,32 +266,6 @@ rules:
       - pattern: type($X).__name__
       - pattern: $X.__class__.__name__
 
-  - id: dynamic-attribute
-    languages: [python]
-    paths:
-      include: ["src/**/*.py"]
-    severity: ERROR
-    message: |
-      An attribute is reached through a string (setattr, getattr with a default, __table__.c[name], globals(), locals()): the type checker cannot follow it, renames break it at run time.
-      Why: BRAIN 2026-11-22 (owner: "do you see your antipatterns"): every string-keyed lookup is the same bug as getattr.
-      Typed-language standard: no reflection; Java/C# code that uses reflection for business logic fails review.
-      Do instead: assign the field (obj.field = value), pass the ORM column itself (JobRow.status), or a typed method per field.
-      Bad:  setattr(row, name, value)   /   JobRow.__table__.c[column]
-      Good: row.status = status   /   select(JobRow.status)
-    metadata:
-      category: maintainability
-      gate: new-code
-      confidence: HIGH
-      typed_equivalent: no reflection
-      references:
-        - https://docs.sqlalchemy.org/en/20/orm/queryguide/select.html
-    pattern-either:
-      - pattern: setattr($O, $N, $V)
-      - pattern: getattr($O, $N, $D)
-      - pattern: $X.__table__.c[$N]
-      - pattern: globals()
-      - pattern: locals()
-
   - id: module-mutable-state
     languages: [python]
     paths:

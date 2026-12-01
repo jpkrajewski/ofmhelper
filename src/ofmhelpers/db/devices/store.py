@@ -158,11 +158,7 @@ def add_login(
 
 
 def update_login(login_id: int, fields: LoginFields, owner: int | None = None) -> bool:
-    return _repository().update_login(
-        login_id,
-        fields.model_dump(context=Revealed(reason="login edited")),
-        owner,
-    )
+    return _repository().update_login(login_id, fields, owner)
 
 
 def archive_logins(login_ids: list[int], owner: int | None = None) -> int:

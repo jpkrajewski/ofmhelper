@@ -24,6 +24,7 @@ from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidate
 from ofmhelpers.db.devices.models import (
     Device,
     DeviceLogin,
+    LoginFields,
     LoginSecrets,
     attach_logins,
     phoneless_rows,
@@ -423,15 +424,19 @@ class DeviceRepository(CachedRepository):
     def update_login(
         self,
         login_id: int,
-        fields: dict[str, Any],
+        fields: LoginFields,
         owner: int | None = None,
     ) -> bool:
-        with _writing(fields), session_scope() as s:
+        with _writing({"username": fields.username}), session_scope() as s:
             row = s.get(LoginRow, login_id)
             if row is None or (owner is not None and row.user_id != owner):
                 return False
-            for name, value in fields.items():
-                setattr(row, name, value)
+            row.service = fields.service
+            row.provider = fields.provider
+            row.username = fields.username
+            row.password = fields.password.get_secret_value()
+            row.backup_codes = fields.backup_codes.get_secret_value()
+            row.notes = fields.notes
             s.flush()
             _touch(s, _phones_of(s, [login_id]))
             return True

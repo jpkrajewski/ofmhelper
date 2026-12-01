@@ -185,3 +185,13 @@ def render(media):
             return 5
         case _:
             return 6
+
+
+def dynamic(row, name, value):
+    # ruleid: dynamic-attribute
+    column = JobRow.__table__.c[name]
+    # ruleid: dynamic-attribute
+    scope = globals()
+    # ok: dynamic-attribute
+    row.status = value
+    return column, scope

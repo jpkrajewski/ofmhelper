@@ -116,16 +116,6 @@ def names(provider, logger):
     return label
 
 
-def dynamic(row, name, value):
-    # ruleid: dynamic-attribute
-    setattr(row, name, value)
-    # ruleid: dynamic-attribute
-    column = JobRow.__table__.c[name]
-    # ok: dynamic-attribute
-    row.status = value
-    return column
-
-
 # ruleid: module-mutable-state
 _PROVIDERS: dict[str, type] = {}
 

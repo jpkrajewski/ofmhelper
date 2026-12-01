@@ -176,13 +176,57 @@ class UserRepository(CachedRepository):
             return _user(row) if row else None
 
     @invalidates_cache
-    def update(self, user_id: int, fields: dict[str, object]) -> User | None:
+    def set_role(self, user_id: int, role: Role, *, keeps_owner: bool) -> User | None:
         with session_scope() as s:
             row = s.get(UserRow, user_id)
             if row is None:
                 return None
-            for key, value in fields.items():
-                setattr(row, key, value)
+            row.role = role
+            if not keeps_owner:
+                row.owner_id = None
+            s.flush()
+            return _user(row)
+
+    @invalidates_cache
+    def set_owner(self, user_id: int, owner_id: int | None) -> User | None:
+        with session_scope() as s:
+            row = s.get(UserRow, user_id)
+            if row is None:
+                return None
+            row.owner_id = owner_id
+            s.flush()
+            return _user(row)
+
+    @invalidates_cache
+    def set_active(self, user_id: int, *, active: bool) -> User | None:
+        with session_scope() as s:
+            row = s.get(UserRow, user_id)
+            if row is None:
+                return None
+            row.active = active
+            s.flush()
+            return _user(row)
+
+    @invalidates_cache
+    def set_identity(self, user_id: int, email: str, name: str) -> User | None:
+        with session_scope() as s:
+            row = s.get(UserRow, user_id)
+            if row is None:
+                return None
+            row.email = email
+            row.name = name
+            s.flush()
+            return _user(row)
+
+    @invalidates_cache
+    def make_admin(self, user_id: int, *, activate: bool) -> User | None:
+        with session_scope() as s:
+            row = s.get(UserRow, user_id)
+            if row is None:
+                return None
+            row.role = Role.ADMIN
+            if activate:
+                row.active = True
             s.flush()
             return _user(row)
 
