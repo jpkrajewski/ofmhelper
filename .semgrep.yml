@@ -257,3 +257,77 @@ rules:
       - pattern-not: |
           @model_serializer(...)
           def $F(...) -> $R: ...
+
+  - id: swallowed-exception
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      An exception is caught and dropped: the caller gets a normal-looking value and nobody can see why it is wrong.
+      Why: a failure that leaves no log line and no span cannot be debugged (CLAUDE.md "NOTHING FAILS SILENTLY"); Effective Java Item 77 "Don't ignore exceptions"; Rust marks Result #[must_use] so an unhandled error does not compile.
+      Typed-language standard: Rust Result<T, E> / Java checked exceptions: the error is a typed value the caller must handle.
+      Do instead: let it raise (run_job and the route record it), or catch the narrow type, log it with exc_info=True and raise the module's own error from errors.py. "Not found" is a value (return None from a lookup that says so), never an error turned into None.
+      Bad:  try: data = client.fetch(key)  /  except ClientError: return None
+      Good: try: data = client.fetch(key)  /  except ClientError as error: logger.warning("fetch %s failed", key, exc_info=True); raise FetchFailed(key) from error
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: Rust Result<T, E> with #[must_use]; Java checked exceptions
+      references:
+        - https://doc.rust-lang.org/std/result/
+        - https://www.informit.com/store/effective-java-9780134686059
+    patterns:
+      - pattern-not-regex: '#\s*silent:'
+      - pattern-either:
+        - pattern: |
+            try:
+                ...
+            except $E:
+                pass
+        - pattern: |
+            try:
+                ...
+            except $E as $N:
+                pass
+        - pattern: |
+            try:
+                ...
+            except $E:
+                return None
+        - pattern: |
+            try:
+                ...
+            except $E as $N:
+                return None
+        - pattern: |
+            try:
+                ...
+            except $E:
+                return
+        - pattern: |
+            try:
+                ...
+            except $E:
+                continue
+        - pattern: |
+            try:
+                ...
+            except $E as $N:
+                continue
+        - pattern: |
+            try:
+                ...
+            except $E:
+                return []
+        - pattern: |
+            try:
+                ...
+            except $E:
+                return {}
+        - pattern: |
+            try:
+                ...
+            except $E:
+                return False

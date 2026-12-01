@@ -133,3 +133,36 @@ class Spec(BaseModel):
     @model_serializer(mode="wrap")
     def _wrapped(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         return handler(self)
+
+
+def swallowed(client, key, logger):
+    # ruleid: swallowed-exception
+    try:
+        return client.fetch(key)
+    except ClientError:
+        return None
+
+
+def swallowed_pass(client):
+    # ruleid: swallowed-exception
+    try:
+        client.close()
+    except OSError:
+        pass
+
+
+def handled(client, key, logger):
+    # ok: swallowed-exception
+    try:
+        return client.fetch(key)
+    except ClientError as error:
+        logger.warning("fetch %s failed", key, exc_info=True)
+        raise FetchFailed(key) from error
+
+
+def parsed_number(text):
+    # ok: swallowed-exception
+    try:
+        return float(text)
+    except ValueError:  # silent: not a number
+        return None
