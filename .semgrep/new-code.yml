@@ -367,3 +367,27 @@ rules:
       - pattern: $X[$A][$B][$C]
       - pattern: $X.json()[$K]
       - pattern: $X.json().get(...)
+
+  - id: uppercase-module-constant
+    languages: [generic]
+    paths:
+      include: ["src/**/*.py"]
+      exclude: ["**/constants.py"]
+    severity: ERROR
+    message: |
+      A new UPPERCASE module constant outside constants.py: values of one kind end up spread over every module as loose names, each retyped and imported one by one (code-rules: "Uppercase constants are banned").
+      Why: a loose module constant has no type that groups it with its siblings and no single place to find it; PEP 8 only names the convention, Google Java style (5.2.4) and Error Prone ConstantField add that a constant is a static final member of a type, not a free-floating name.
+      Typed-language standard: Java/C# constants are static final members of a class or an enum; Rust consts live in the module or impl that owns the type.
+      Do instead: the module's constants.py: a frozen Pydantic model (one field per value, built by a cached accessor) or a StrEnum/IntEnum when the values are one closed set; status codes are http.HTTPStatus.
+      Bad:  THUMB_SIZE = 270   /   _READ_TIMEOUT_S = 30
+      Good: constants.py: class ReelsConstants(BaseModel): model_config = ConfigDict(frozen=True); thumb_size: int = 270   and   reels_constants().thumb_size at the use
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: constants as members of a type (Java static final in a class/enum, Rust impl const)
+      references:
+        - https://peps.python.org/pep-0008/#constants
+        - https://google.github.io/styleguide/javaguide.html#s5.2.4-constant-names
+        - https://errorprone.info/bugpattern/ConstantField
+    pattern-regex: '(?m)^_?[A-Z][A-Z0-9_]*[ \t]*(?::[^=\n]+)?=(?!=)'

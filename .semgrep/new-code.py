@@ -116,14 +116,37 @@ def names(provider, logger):
     return label
 
 
-# ruleid: module-mutable-state
+# ruleid: module-mutable-state, uppercase-module-constant
 _PROVIDERS: dict[str, type] = {}
 
-# ruleid: module-mutable-state
+# ruleid: module-mutable-state, uppercase-module-constant
 _SEEN = []
 
 # ok: module-mutable-state
+# ruleid: uppercase-module-constant
 _KINDS = ("image", "video")
+
+# ruleid: uppercase-module-constant
+THUMB_SIZE = 270
+
+# ruleid: uppercase-module-constant
+READ_TIMEOUT_S: float = 30.0
+
+# ok: uppercase-module-constant
+logger = logging.getLogger(__name__)
+
+# ok: uppercase-module-constant
+router = APIRouter(prefix="/refs")
+
+
+class Limits(BaseModel):
+    # ok: uppercase-module-constant
+    MAX: int = 5
+
+
+def compare(level):
+    # ok: uppercase-module-constant
+    return level == LEVEL
 
 
 def local_state():
