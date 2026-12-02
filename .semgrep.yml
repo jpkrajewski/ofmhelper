@@ -440,3 +440,47 @@ rules:
         - https://instagram-engineering.com/python-at-scale-strict-modules-c0bb9245c834
         - https://fastapi.tiangolo.com/advanced/events/
     pattern-regex: '(?m)^(?!(?:if|elif|while|for|with|assert|return|del|raise|not|await|yield|lambda|match|case|type|router\.)\b)[A-Za-z_][\w.]*\((?!\s*router\b)'
+
+  - id: queue-call-in-route
+    languages: [python]
+    paths:
+      include: ["src/ofmhelpers/web/**/*.py"]
+    severity: ERROR
+    message: |
+      A route puts work on a queue itself (enqueue, JobQueue, .put): the route now decides what runs, where and how often, and no job row, idempotency check or recovery entry comes with it (routers.md: "The route body makes no queue call").
+      Why: Cosmic Python's service layer: an entrypoint only translates the request and calls one use case; Fowler "Service Layer": the application's operations live behind one boundary so every entry (page, API, sweep) starts work the same way.
+      Typed-language standard: ASP.NET / Spring controllers call an application service; the service owns the message bus.
+      Do instead: one call into features/<page>/ that starts the work (start_job, or the feature's own submit); a dependency may hand the queue to the feature (video_tools/trials.py _encodes).
+      Bad:  @router.post("/run")  def run(...): JobQueue(name=QueueName.MEDIA).put(run_media, form.url)
+      Good: @router.post("/run", status_code=202)  def run(form: ..., media: Media) -> Started: return media.start(form)
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: controller -> application service; the service owns the queue
+      references:
+        - https://www.cosmicpython.com/book/chapter_04_service_layer.html
+        - https://martinfowler.com/eaaCatalog/serviceLayer.html
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              @$R.$V(...)
+              def $F(...):
+                  ...
+          - pattern-inside: |
+              @$R.$V(...)
+              async def $F(...):
+                  ...
+      - metavariable-regex:
+          metavariable: $V
+          regex: ^(get|post|put|patch|delete|api_route)$
+      - pattern-either:
+          - pattern: $Q.enqueue(...)
+          - pattern: $Q.enqueue_to(...)
+          - pattern: $Q.enqueue_call(...)
+          - pattern: $Q.put(...)
+          - pattern: $Q.put_once(...)
+          - pattern: enqueue(...)
+          - pattern: enqueue_to(...)
+          - pattern: JobQueue(...)
+      - pattern-not: $R.$V(...)

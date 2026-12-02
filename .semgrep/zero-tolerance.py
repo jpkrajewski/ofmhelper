@@ -239,3 +239,25 @@ router.add_api_route("/health", health)
 if __name__ == "__main__":
     # ok: import-time-call
     main()
+
+
+@router.put("/{device_id}/logins/{login_id}")
+def link_login(device_id: int, login_id: int, phones: Phones) -> Linked:
+    # ruleid: queue-call-in-route
+    JobQueue(name=QueueName.DEFAULT).put(sync_drive, device_id)
+    # ruleid: queue-call-in-route
+    enqueue(run_job, login_id)
+    # ok: queue-call-in-route
+    return phones.link(device_id, login_id)
+
+
+@router.post("/run", status_code=202)
+async def run(form: Annotated[RunSubmission, Form()]) -> Started:
+    # ruleid: queue-call-in-route
+    job = queue.enqueue_to(QueueName.MEDIA, run_media, form.url)
+    return Started(job_id=job.id)
+
+
+def _encodes() -> JobQueue:
+    # ok: queue-call-in-route
+    return JobQueue(name=QueueName.MEDIA)
