@@ -52,4 +52,7 @@ class CloneAiCheckRepository(CachedRepository):
                 .where(CloneAiCheckRow.job_id.in_(job_ids))
                 .order_by(CloneAiCheckRow.id),
             ).scalars()
-            return [_check(r) for r in rows]
+            _checks: list[StoredCloneAiCheck] = []
+            for row_item in rows:
+                _checks.append(_check(row_item))
+            return _checks

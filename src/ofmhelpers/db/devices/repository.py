@@ -136,7 +136,10 @@ def _devices(
             .order_by(DeviceLoginRow.created_at, DeviceLoginRow.login_id),
         ).tuples(),
     )
-    return attach_logins([_device(row, []) for row in rows], logins, links)
+    _devices_2 = []
+    for row in rows:
+        _devices_2.append(_device(row, []))
+    return attach_logins(_devices_2, logins, links)
 
 
 def _touch(s: Session, device_ids: list[int]) -> None:
@@ -174,7 +177,10 @@ class DeviceRepository(CachedRepository):
                     LoginRow.archived_at.is_(None),
                 ),
             ).mappings()
-            return _devices(s, {r["id"]: DeviceLogin(**r) for r in rows}, owner)
+            mapping = {}
+            for row_item in rows:
+                mapping[row_item["id"]] = DeviceLogin(**row_item)
+            return _devices(s, mapping, owner)
 
     def get(self, device_id: int, owner: int | None = None) -> Device | None:
         with session_scope() as s:
@@ -190,7 +196,10 @@ class DeviceRepository(CachedRepository):
                 )
                 .order_by(DeviceLoginRow.created_at, DeviceLoginRow.login_id),
             ).mappings()
-            return _device(row, [DeviceLogin(**r) for r in logins])
+            device_logins = []
+            for login_item in logins:
+                device_logins.append(DeviceLogin(**login_item))
+            return _device(row, device_logins)
 
     def export(self, owner: int | None = None) -> list[Device]:
         with session_scope() as s:

@@ -13,7 +13,7 @@ from ofmhelpers.db.short_links.catalog import (
     targets,
 )
 from ofmhelpers.db.short_links.catalog.schema import SlugScope
-from ofmhelpers.db.short_links.constants import LinkProviderKey
+from ofmhelpers.db.short_links.constants import LinkProviderKey, short_links_constants
 from ofmhelpers.db.short_links.models import AccountLinks, ProviderState, ShortLink
 from ofmhelpers.db.short_links.repository import ShortLinkRepository
 from ofmhelpers.db.short_links.schema import LinkStatus, PlannedLink, utc_today
@@ -23,8 +23,6 @@ lazy from ofmhelpers.db.short_links.catalog.schema import RemoteListing
 lazy from ofmhelpers.db.short_links.models import GenerateLinks
 lazy from ofmhelpers.db.short_links.schema import LinkSyncKey
 lazy from ofmhelpers.db.tracked_accounts.schema import TrackedAccount
-
-SOURCE_PLATFORM = "instagram"
 
 
 @lru_cache(maxsize=1)
@@ -37,19 +35,19 @@ def _since() -> date:
 
 
 def list_links(owner: int | None = None) -> list[ShortLink]:
-    return [
-        link
-        for link in _repository().list_all(owner, _since())
-        if link.provider in provider_infos()
-    ]
+    links_2: list[ShortLink] = []
+    for link in _repository().list_all(owner, _since()):
+        if link.provider in provider_infos():
+            links_2.append(link)
+    return links_2
 
 
 def get_links(ids: list[int], owner: int | None = None) -> list[ShortLink]:
-    return [
-        link
-        for link in _repository().by_ids(ids, owner)
-        if link.provider in provider_infos()
-    ]
+    links_2: list[ShortLink] = []
+    for link in _repository().by_ids(ids, owner):
+        if link.provider in provider_infos():
+            links_2.append(link)
+    return links_2
 
 
 def links_by_account(owner: int | None = None) -> list[AccountLinks]:
@@ -91,12 +89,18 @@ def provider_states(
     keyed: Collection[str],
     own_hosts: list[str],
 ) -> list[ProviderState]:
-    syncs = {s.provider: s for s in _repository().syncs(user_id)}
+    syncs = {}
+    for provider_sync in _repository().syncs(user_id):
+        syncs[provider_sync.provider] = provider_sync
     links = list_links(user_id)
     states = []
     for key, info in provider_infos().items():
         sync = syncs.get(key)
         has_key = key in keyed
+        items = []
+        for link in links:
+            if link.provider == key:
+                items.append(link)
         states.append(
             ProviderState(
                 key=key,
@@ -112,7 +116,7 @@ def provider_states(
                 error=sync.error if sync else None,
                 usage=_local_usage(
                     sync.usage if sync else None,
-                    [x for x in links if x.provider == key],
+                    items,
                 ),
             ),
         )
@@ -181,11 +185,11 @@ def taken_slugs(user_id: int, provider: str, domain: str) -> set[str]:
     if provider == LinkProviderKey.SELF:
         return set(_repository().slugs_on_domain(provider, domain))
     per_domain = provider_infos()[provider].slug.unique_per == SlugScope.DOMAIN
-    return {
-        taken.slug
-        for taken in _repository().taken(user_id, provider)
-        if not per_domain or taken.domain == domain
-    }
+    unique_slugs: set[str] = set()
+    for taken in _repository().taken(user_id, provider):
+        if not per_domain or taken.domain == domain:
+            unique_slugs.add(taken.slug)
+    return unique_slugs
 
 
 def set_slug(link_id: int, slug: str) -> None:
@@ -224,15 +228,25 @@ def record_sync(
     days: list[LinkDays],
     accounts: list[TrackedAccount],
 ) -> None:
-    by_slug = {account_slug(provider, a.handle): a.id for a in accounts}
+    by_slug = {}
+    for account in accounts:
+        by_slug[account_slug(provider, account.handle)] = account.id
+    items = []
+    for link in listing.links:
+        item = link.model_dump()
+        item["target"] = detect_target(link.destination)
+        items.append(item)
+    mapping = {}
+    for day in days:
+        model_dump_results = []
+        for day_item in day.days:
+            model_dump_results.append(day_item.model_dump(mode="json"))
+        mapping[day.remote_id] = model_dump_results
     _repository().record_sync(
         user_id,
         provider,
-        [
-            {**r.model_dump(), "target": detect_target(r.destination)}
-            for r in listing.links
-        ],
-        {d.remote_id: [x.model_dump(mode="json") for x in d.days] for d in days},
+        items,
+        mapping,
         by_slug,
         settings.links.create_ttl_s,
         drop_unlisted=listing.complete,
@@ -240,8 +254,8 @@ def record_sync(
 
 
 def claim_due(pairs: list[LinkSyncKey]) -> list[LinkSyncKey]:
-    s = settings.links
-    return _repository().claim_due(pairs, s.sync_interval_s, s.claim_ttl_s)
+    links = settings.links
+    return _repository().claim_due(pairs, links.sync_interval_s, links.claim_ttl_s)
 
 
 def mark_due(user_id: int, provider: str | None = None) -> None:
@@ -257,8 +271,12 @@ def sync_failed(user_id: int, provider: str, error: str) -> None:
 
 
 def source_accounts(accounts: list[TrackedAccount]) -> list[TrackedAccount]:
-    return [a for a in accounts if a.platform == SOURCE_PLATFORM]
+    items: list[TrackedAccount] = []
+    for account in accounts:
+        if account.platform == short_links_constants().source_platform:
+            items.append(account)
+    return items
 
 
 def source_label() -> str:
-    return names_of(SOURCE_PLATFORM).label
+    return names_of(short_links_constants().source_platform).label

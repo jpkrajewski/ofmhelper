@@ -9,11 +9,11 @@ from typing import Any
 from pydantic import BaseModel
 lazy import requests
 
+from ofmhelpers.integrations.ai_providers.apiyi.constants import apiyi_constants
 from ofmhelpers.integrations.outbound import FakeReply
 from ofmhelpers.media import fake_media
 from ofmhelpers.utils.sequence import IdSequence
 
-FILES_HOST = "fake-oss.apiyi.com"
 _PART = re.compile(
     rb'Content-Disposition: form-data; name="([^"]+)"(?:; filename="([^"]+)")?'
     rb"\r\n(?:Content-Type: [^\r\n]+\r\n)?\r\n(.*?)\r\n--",
@@ -136,7 +136,7 @@ class FakeFamilies:
             model.startswith(("seedream", "flux"))
             or body.get("response_format") == "url"
         ):
-            url = f"https://{FILES_HOST}/images/{self._ids.take()}.png"
+            url = f"https://{apiyi_constants().fake_families_files_host}/images/{self._ids.take()}.png"
             return FakeReply.json_body({"created": 1, "data": [{"url": url}]})
         return FakeReply.json_body({"created": 1, "data": [{"b64_json": _png_b64()}]})
 
@@ -159,7 +159,7 @@ class FakeFamilies:
             return error(404, "NotFound", f"task {task_id} not found")
         if polls <= self.polls_until_done:
             return FakeReply.json_body({"id": task_id, "status": "running"})
-        url = f"https://{FILES_HOST}/seedance/{task_id}.mp4?X-Tos-Expires=86400"
+        url = f"https://{apiyi_constants().fake_families_files_host}/seedance/{task_id}.mp4?X-Tos-Expires=86400"
         return FakeReply.json_body(
             {
                 "id": task_id,
@@ -186,7 +186,10 @@ class FakeFamilies:
             return FakeReply.json_body({"id": task_id, "status": "in_progress"})
         done: dict[str, Any] = {"id": task_id, "status": "completed", "progress": 100}
         if self.veo_url:
-            done["video_url"] = f"https://{FILES_HOST}/veo/{task_id}_0.mp4"
+            done["video_url"] = (
+                f"https://{apiyi_constants().fake_families_files_host}/veo/{task_id}_0"
+                ".mp4"
+            )
         return FakeReply.json_body(done)
 
     def _veo_submit(self, request: requests.PreparedRequest, path: str) -> FakeReply:

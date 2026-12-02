@@ -26,7 +26,7 @@ def _job_dict(**overrides):
 def test_job_validates_a_current_running_record():
     job = Job.model_validate(_job_dict())
     assert job.id == "9a0c51ed"
-    assert job.status is JobStatus.running
+    assert job.status is JobStatus.RUNNING
     assert job.result is None
 
 

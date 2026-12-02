@@ -13,9 +13,10 @@ lazy from collections.abc import Callable, Generator
 from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import TaskStatus
+from ofmhelpers.db.documents.jobs import TaskStatus
 from ofmhelpers.features.clone_long.constants import clone_long_constants
-from ofmhelpers.features.clone_long.domain.exceptions import (
+from ofmhelpers.features.clone_long.domain.models import ProviderCapabilities
+from ofmhelpers.features.clone_long.errors import (
     GenerationRateLimitedError,
     GenerationRefusedError,
     GenerationTimeoutError,
@@ -26,7 +27,6 @@ from ofmhelpers.features.clone_long.domain.exceptions import (
     ProviderNotOfferedError,
     SubmitMaybeMadeError,
 )
-from ofmhelpers.features.clone_long.domain.models import ProviderCapabilities
 from ofmhelpers.features.clone_pricing.targets import (
     CloneTarget,
     CloneValues,

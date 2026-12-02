@@ -6,15 +6,12 @@ import time
 from abc import ABC, abstractmethod
 
 import requests
-from pydantic import BaseModel, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from ofmhelpers.integrations import outbound
+from ofmhelpers.integrations.signin.constants import signin_constants
+from ofmhelpers.integrations.signin.errors import SignInError
 lazy from ofmhelpers.db.users.schema import Identity
-
-_TIMEOUT_S = 20
-
-
-class SignInError(Exception): ...
 
 
 class Claims(BaseModel):
@@ -36,6 +33,17 @@ class Claims(BaseModel):
 class TokenReply(BaseModel):
     id_token: str
     refresh_token: str | None = None
+
+
+class CodeGrant(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    grant_type: str = "authorization_code"
+    code: str
+    client_id: str
+    client_secret: str = Field(repr=False)
+    redirect_uri: str
+    code_verifier: str | None = None
 
 
 class Provider(ABC):
@@ -102,9 +110,13 @@ def checked(
     return found
 
 
-def token_request(url: str, data: dict[str, str], what: str) -> TokenReply:
+def token_request(url: str, grant: CodeGrant, what: str) -> TokenReply:
     try:
-        response = outbound.post(url, data=data, timeout=_TIMEOUT_S)
+        response = outbound.post(
+            url,
+            data=grant.model_dump(exclude_none=True),
+            timeout=signin_constants().timeout_s,
+        )
     except requests.RequestException as exc:
         msg = f"{what} sign-in failed: {exc}"
         raise SignInError(msg) from exc

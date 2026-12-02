@@ -66,16 +66,20 @@ def _ratio(value: str) -> float | None:
 
 
 def _fallback(spec: ModelSpec, field: str) -> str:
-    choices = [str(v) for v in spec.properties[field].enum or []]
+    choices = []
+    for value in spec.properties[field].enum or []:
+        choices.append(str(value))
     return str(spec.properties[field].default or (choices or ["1:1"])[0])
 
 
 def nearest_aspect(ratio: float, spec: ModelSpec, field: str) -> str:
-    choices = [str(v) for v in spec.properties[field].enum or []]
+    choices = []
+    for each_v in spec.properties[field].enum or []:
+        choices.append(str(each_v))
     ratios = [(r, v) for v in choices if (r := _ratio(v)) is not None]
     if not ratios:
         return _fallback(spec, field)
-    return min(ratios, key=lambda rv: abs(rv[0] - ratio))[1]
+    return min(ratios, key=lambda ratio_item: abs(ratio_item[0] - ratio))[1]
 
 
 def aspect_of(path: str, spec: ModelSpec, field: str) -> str:
@@ -95,7 +99,9 @@ def aspect_of(path: str, spec: ModelSpec, field: str) -> str:
 def run_aspect(fixed: str | None, path: str, spec: ModelSpec, field: str) -> str:
     if not fixed:
         return aspect_of(path, spec, field)
-    choices = [str(v) for v in spec.properties[field].enum or []]
+    choices = []
+    for value in spec.properties[field].enum or []:
+        choices.append(str(value))
     if fixed in choices:
         return fixed
     ratio = _ratio(fixed)
@@ -104,7 +110,9 @@ def run_aspect(fixed: str | None, path: str, spec: ModelSpec, field: str) -> str
 
 def resolution(spec: ModelSpec, field: str) -> str:
     wanted = settings.pictures.resolution
-    allowed = [str(v) for v in spec.properties[field].enum or []]
+    allowed = []
+    for each_v in spec.properties[field].enum or []:
+        allowed.append(str(each_v))
     return next((v for v in allowed if v.lower() == wanted.lower()), wanted)
 
 
@@ -115,19 +123,30 @@ class ModelValues(BaseModel):
 
 
 def _shape(target: PictureTarget) -> type[ModelValues]:
+    mapping = {}
+    for name, value in target.fixed.items():
+        mapping[name] = (type(value), value)
     named: dict[str, Any] = {
         target.images: (list[str], ...),
         target.aspect: (str, ...),
         target.resolution: (str, ...),
-        **{name: (type(value), value) for name, value in target.fixed.items()},
+        **mapping,
     }
     return create_model("PictureValues", __base__=ModelValues, **named)
 
 
-def values(target: PictureTarget, params: dict[str, Any]) -> ModelValues:
+class PictureChoice(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    prompt: str
+    reference_images: list[str]
+    aspect_ratio: str
+    resolution: str
+
+
+def values(target: PictureTarget, choice: PictureChoice) -> ModelValues:
     named: dict[str, Any] = {
-        target.images: params["reference_images"],
-        target.aspect: params["aspect_ratio"],
-        target.resolution: params["resolution"],
+        target.images: choice.reference_images,
+        target.aspect: choice.aspect_ratio,
+        target.resolution: choice.resolution,
     }
-    return _shape(target)(prompt=params["prompt"], **named)
+    return _shape(target)(prompt=choice.prompt, **named)

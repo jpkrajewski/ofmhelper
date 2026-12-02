@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 from ofmhelpers.db.clone_ai_checks import store as clone_ai_checks
-from ofmhelpers.db.clone_ai_checks.schema import GlitchSeverity
+from ofmhelpers.db.documents.clone_ai_checks import GlitchSeverity
 from ofmhelpers.features.clone_links.ai_check import (
     CloneAiCheck,
     Glitch,

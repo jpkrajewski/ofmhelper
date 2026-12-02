@@ -8,7 +8,7 @@ from ofmhelpers.features.clone_links.constants import clone_links_constants
 from ofmhelpers.features.clone_links.links import (
     BadLine,
 )
-from ofmhelpers.features.clone_pricing.targets import DEFAULT_RESOLUTION
+from ofmhelpers.features.clone_pricing.constants import clone_pricing_constants
 from ofmhelpers.features.forms import FormModel, ImageFiles, PaidForm
 
 
@@ -18,7 +18,7 @@ def default_export() -> str:
 
 class CloneLinksSubmission(FormModel):
     prompt: str = Field(default_factory=default_prompt, min_length=1)
-    resolution: str = DEFAULT_RESOLUTION
+    resolution: str = clone_pricing_constants().default_resolution
     audio: bool = False
     export: str = Field(default_factory=default_export)
     mirror: bool = False

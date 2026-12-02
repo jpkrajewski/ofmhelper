@@ -2,7 +2,8 @@
 
 from pydantic import BaseModel, ConfigDict
 
-from ofmhelpers.features.clone_pricing.pricing import UnpricedError, clone_price
+from ofmhelpers.features.clone_pricing.errors import UnpricedError
+from ofmhelpers.features.clone_pricing.pricing import clone_price
 
 
 class Quote(BaseModel):

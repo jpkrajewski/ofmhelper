@@ -18,6 +18,7 @@ lazy import requests
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
+from ofmhelpers.integrations.short_links.constants import short_links_constants
 from ofmhelpers.integrations.short_links.providers.bouncy_wire import (
     BouncyCreate,
     BouncyLink,
@@ -31,9 +32,6 @@ from ofmhelpers.integrations.short_links.providers.oopsie_wire import (
     OopsieThemed,
 )
 
-OOPSIE_FAKE_KEY = "gmp_live_fake"
-BOUNCY_FAKE_KEY = "bcy_live_pk_fake"
-
 
 def _body[M: BaseModel](request: requests.PreparedRequest, shape: type[M]) -> M:
     raw = request.body if isinstance(request.body, (str, bytes)) else b"{}"
@@ -42,7 +40,10 @@ def _body[M: BaseModel](request: requests.PreparedRequest, shape: type[M]) -> M:
 
 def _query[M: BaseModel](request: requests.PreparedRequest, shape: type[M]) -> M:
     found = parse_qs(urlsplit(request.url or "").query)
-    return shape.model_validate({k: v[0] for k, v in found.items()})
+    mapping = {}
+    for k, v in found.items():
+        mapping[k] = v[0]
+    return shape.model_validate(mapping)
 
 
 def _path(request: requests.PreparedRequest) -> str:
@@ -51,7 +52,10 @@ def _path(request: requests.PreparedRequest) -> str:
 
 def _days(start: str, end: str) -> list[date]:
     first, last = date.fromisoformat(start), date.fromisoformat(end)
-    return [first + timedelta(d) for d in range((last - first).days + 1)]
+    items_2: list[date] = []
+    for index in range((last - first).days + 1):
+        items_2.append(first + timedelta(index))
+    return items_2
 
 
 class Traffic(BaseModel):
@@ -95,7 +99,10 @@ class FakeAccount(BaseModel):
         return Traffic(views=views, clicks=clicks)
 
     def hour_numbers(self, link_id: str, day: date, hour: int) -> Traffic:
-        set_hours = [k for k in self.hours if k.startswith(f"{link_id}|{day}T")]
+        set_hours = []
+        for hour_item in self.hours:
+            if hour_item.startswith(f"{link_id}|{day}T"):
+                set_hours.append(hour_item)
         if set_hours:
             views, clicks = self.hours.get(f"{link_id}|{day}T{hour:02}", [0, 0])
             return Traffic(views=views, clicks=clicks)
@@ -146,10 +153,13 @@ class _Fake:
         views: int,
         clicks: int,
     ) -> None:
-        at = hour.astimezone(UTC)
+        astimezone = hour.astimezone(UTC)
         with self._state() as state:
-            state.hours[f"{link_id}|{at.date()}T{at.hour:02}"] = [views, clicks]
-            day = f"{link_id}|{at.date()}"
+            state.hours[f"{link_id}|{astimezone.date()}T{astimezone.hour:02}"] = [
+                views,
+                clicks,
+            ]
+            day = f"{link_id}|{astimezone.date()}"
             state.traffic[day] = [
                 sum(v[0] for k, v in state.hours.items() if k.startswith(f"{day}T")),
                 sum(v[1] for k, v in state.hours.items() if k.startswith(f"{day}T")),
@@ -176,11 +186,11 @@ class FakeOopsie(_Fake):
     @property
     def pages(self) -> MappingProxyType[str, OopsiePage]:
         with self._state() as state:
+            mapping = {}
+            for slug, page in state.links.items():
+                mapping[slug] = OopsiePage.model_validate(page)
             return MappingProxyType(
-                {
-                    slug: OopsiePage.model_validate(page)
-                    for slug, page in state.links.items()
-                },
+                mapping,
             )
 
     @staticmethod
@@ -217,7 +227,7 @@ class FakeOopsie(_Fake):
             state.links[slug] = self._page(slug, theme).model_dump(mode="json")
 
     def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
-        if request.headers.get("x-api-key") != OOPSIE_FAKE_KEY:
+        if request.headers.get("x-api-key") != short_links_constants().oopsie_fake_key:
             return self._no("Unauthorized", 401)
         method, path = request.method or "GET", _path(request)
         with self._state() as state:
@@ -271,33 +281,50 @@ class FakeOopsie(_Fake):
 
     def _activity(self, state: FakeAccount, body: OopsieActivityRequest) -> FakeReply:
         days = _days(body.first, body.last)
-        slugs = [s for s in body.scope_value.split(",") if s in state.links]
+        slugs = []
+        for part in body.scope_value.split(","):
+            if part in state.links:
+                slugs.append(part)
         if len(days) == 1:
             [day] = days
-            series = [
-                {
-                    "slug": slug,
-                    "views": [
-                        state.hour_numbers(slug, day, h).views for h in range(24)
-                    ],
-                    "clicks": [
-                        state.hour_numbers(slug, day, h).clicks for h in range(24)
-                    ],
-                }
-                for slug in slugs
-            ]
-            labels = [f"{h:02}:00" for h in range(24)]
+            series = []
+            for each_slug in slugs:
+                views_list = []
+                clicks_list = []
+                for each_h in range(24):
+                    numbers = state.hour_numbers(each_slug, day, each_h)
+                    views_list.append(numbers.views)
+                    clicks_list.append(numbers.clicks)
+                series.append(
+                    {
+                        "slug": each_slug,
+                        "views": views_list,
+                        "clicks": clicks_list,
+                    },
+                )
+            labels = []
+            for index in range(24):
+                labels.append(f"{index:02}:00")
             interval = "hour"
         else:
-            series = [
-                {
-                    "slug": slug,
-                    "views": [state.numbers(slug, d).views for d in days],
-                    "clicks": [state.numbers(slug, d).clicks for d in days],
-                }
-                for slug in slugs
-            ]
-            labels = [d.strftime("%m-%d") for d in days]
+            series = []
+            for each_slug_2 in slugs:
+                views_list_2 = []
+                clicks_list_2 = []
+                for each_d_2 in days:
+                    numbers_2 = state.numbers(each_slug_2, each_d_2)
+                    views_list_2.append(numbers_2.views)
+                    clicks_list_2.append(numbers_2.clicks)
+                series.append(
+                    {
+                        "slug": each_slug_2,
+                        "views": views_list_2,
+                        "clicks": clicks_list_2,
+                    },
+                )
+            labels = []
+            for each_d in days:
+                labels.append(each_d.strftime("%m-%d"))
             interval = "day"
         return self._ok(
             {"perSlug": {"labels": labels, "interval": interval, "series": series}},
@@ -312,11 +339,11 @@ class FakeBouncy(_Fake):
     @property
     def links(self) -> MappingProxyType[str, BouncyLink]:
         with self._state() as state:
+            mapping = {}
+            for link_id, link in state.links.items():
+                mapping[link_id] = BouncyLink.model_validate(link)
             return MappingProxyType(
-                {
-                    link_id: BouncyLink.model_validate(link)
-                    for link_id, link in state.links.items()
-                },
+                mapping,
             )
 
     @property
@@ -358,7 +385,10 @@ class FakeBouncy(_Fake):
             return self._new(state, slug, destination, domain).id
 
     def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
-        if request.headers.get("Authorization") != f"Bearer {BOUNCY_FAKE_KEY}":
+        if (
+            request.headers.get("Authorization")
+            != f"Bearer {short_links_constants().bouncy_fake_key}"
+        ):
             return FakeReply.json_body(
                 {"error": "Unauthorized", "message": "Invalid API key"},
                 401,
@@ -452,7 +482,11 @@ class FakeBouncy(_Fake):
             )
         if method == "DELETE":
             del state.links[link_id]
-            state.adult = [x for x in state.adult if x != link_id]
+            adult_2 = []
+            for adult_item in state.adult:
+                if adult_item != link_id:
+                    adult_2.append(adult_item)
+            state.adult = adult_2
             return FakeReply.json_body({"success": True, "id": link_id})
         if method == "PUT":
             update = _body(request, BouncyUpdate)
@@ -483,19 +517,29 @@ class FakeBouncy(_Fake):
         days = _days(query.first, query.last)
         if len(days) == 1:
             [day] = days
-            buckets = [
-                {"date": f"{day} {h:02}", "views": n.views, "clicks": n.clicks}
-                for h in range(24)
-                for n in [state.hour_numbers(link_id, day, h)]
-                if n.views or n.clicks
-            ]
+            buckets = []
+            for index in range(24):
+                for each_n in [state.hour_numbers(link_id, day, index)]:
+                    if each_n.views or each_n.clicks:
+                        buckets.append(
+                            {
+                                "date": f"{day} {index:02}",
+                                "views": each_n.views,
+                                "clicks": each_n.clicks,
+                            },
+                        )
             return FakeReply.json_body({"id": link_id, "dailyViews": buckets})
-        daily = [
-            {"date": d.isoformat(), "views": n.views, "clicks": n.clicks}
-            for d in days
-            for n in [state.numbers(link_id, d)]
-            if n.views or n.clicks
-        ]
+        daily = []
+        for day_item in days:
+            for each_n_2 in [state.numbers(link_id, day_item)]:
+                if each_n_2.views or each_n_2.clicks:
+                    daily.append(
+                        {
+                            "date": day_item.isoformat(),
+                            "views": each_n_2.views,
+                            "clicks": each_n_2.clicks,
+                        },
+                    )
         return FakeReply.json_body({"id": link_id, "dailyViews": daily})
 
 

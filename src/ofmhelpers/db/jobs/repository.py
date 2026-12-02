@@ -16,6 +16,7 @@ from sqlalchemy import (
     column,
     delete,
     func,
+    insert,
     or_,
     select,
     type_coerce,
@@ -28,14 +29,13 @@ lazy from sqlalchemy.orm import Session
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
+from ofmhelpers.db.jobs.constants import jobs_constants
 from ofmhelpers.db.jobs.schema import (
     Job,
     JobCost,
     JobCount,
-    JobMeta,
     JobPage,
     JobParams,
-    JobPreview,
     JobStatus,
     Named,
     RecordedJob,
@@ -45,33 +45,9 @@ from ofmhelpers.db.jobs.schema import (
     UserDay,
 )
 from ofmhelpers.db.models import DownloadRow, DriveUploadRow, JobRow, VideoJobRow
+from ofmhelpers.db.record_mapping import record_from_row, records_from_rows
 from ofmhelpers.db.session import session_scope
-
-
-def _job(row: JobRow) -> Job:
-    return Job.model_validate(
-        {
-            "id": row.id,
-            "task": row.task,
-            "params": row.params or {},
-            "user_id": row.user_id,
-            "status": row.status,
-            "result": row.result,
-            "error": row.error,
-            "created_at": row.created_at,
-            "finished_at": row.finished_at,
-            "preview": row.preview,
-            "hidden_at": row.hidden_at,
-            "meta": row.meta or {},
-            "cost_usd": row.cost_usd,
-            "cost_estimated": row.cost_estimated,
-            "creator_id": row.creator_id,
-        },
-    )
-
-
-_MIN_DELETE_PREFIX = 4
-_SESSION_REACH_S = 86400
+lazy from ofmhelpers.db.documents.jobs import JobMeta, JobPreview
 
 
 def _page_filter(  # noqa: PLR0913
@@ -118,7 +94,7 @@ def _page(
             .all()
         )
         total = s.execute(select(func.count()).select_from(JobRow).where(*where))
-        return JobPage(jobs=[_job(r) for r in rows], total=total.scalar_one())
+        return JobPage(jobs=records_from_rows(Job, rows), total=total.scalar_one())
 
 
 class JobRepository(CachedRepository):
@@ -155,28 +131,12 @@ class JobRepository(CachedRepository):
     @invalidates_cache
     def add_recorded(self, rows: list[RecordedJob]) -> None:
         with session_scope() as s:
-            s.add_all(
-                JobRow(
-                    id=row.id,
-                    task=row.task,
-                    user_id=row.user_id,
-                    status=row.status,
-                    created_at=row.created_at,
-                    finished_at=row.finished_at,
-                    params=row.params,
-                    result=row.result,
-                    error=row.error,
-                    preview=None,
-                    meta=row.meta.model_dump(mode="json"),
-                    cost_usd=row.cost_usd,
-                    cost_estimated=row.cost_estimated,
-                )
-                for row in rows
-            )
+            for row in rows:
+                s.execute(insert(JobRow).values(row.model_dump()))
 
     @invalidates_cache
     def delete_like(self, prefix: str) -> int:
-        if len(prefix) < _MIN_DELETE_PREFIX:
+        if len(prefix) < jobs_constants().min_delete_prefix:
             msg = f"refusing to delete jobs by the prefix {prefix!r}"
             raise ValueError(msg)
         with session_scope() as s:
@@ -222,8 +182,7 @@ class JobRepository(CachedRepository):
     @cached
     def get(self, job_id: str) -> Job | None:
         with session_scope() as s:
-            row = s.get(JobRow, job_id)
-            return _job(row) if row is not None else None
+            return record_from_row(Job, s.get(JobRow, job_id))
 
     @invalidates_cache
     def finish(self, job_id: str, result: JsonValue) -> None:
@@ -232,7 +191,7 @@ class JobRepository(CachedRepository):
                 update(JobRow)
                 .where(JobRow.id == job_id)
                 .values(
-                    status=JobStatus.done,
+                    status=JobStatus.DONE,
                     finished_at=time.time(),
                     preview=None,
                     result=result,
@@ -247,7 +206,7 @@ class JobRepository(CachedRepository):
                 update(JobRow)
                 .where(JobRow.id == job_id)
                 .values(
-                    status=JobStatus.done,
+                    status=JobStatus.DONE,
                     finished_at=time.time(),
                     preview=None,
                     result=None,
@@ -262,7 +221,7 @@ class JobRepository(CachedRepository):
                 update(JobRow)
                 .where(JobRow.id == job_id)
                 .values(
-                    status=JobStatus.failed,
+                    status=JobStatus.FAILED,
                     finished_at=time.time(),
                     preview=None,
                     error=error,
@@ -275,7 +234,7 @@ class JobRepository(CachedRepository):
             s.execute(
                 update(JobRow)
                 .where(JobRow.id == job_id)
-                .values(status=JobStatus.running, finished_at=None, error=None),
+                .values(status=JobStatus.RUNNING, finished_at=None, error=None),
             )
 
     @invalidates_cache
@@ -293,9 +252,7 @@ class JobRepository(CachedRepository):
     def set_preview(self, job_id: str, preview: JobPreview) -> None:
         with session_scope() as s:
             s.execute(
-                update(JobRow)
-                .where(JobRow.id == job_id)
-                .values(preview=preview.model_dump()),
+                update(JobRow).where(JobRow.id == job_id).values(preview=preview),
             )
 
     @invalidates_cache
@@ -340,16 +297,14 @@ class JobRepository(CachedRepository):
 
     def list_running(self) -> list[Job]:
         with session_scope() as s:
-            rows = (
-                s.execute(
+            return records_from_rows(
+                Job,
+                s.scalars(
                     select(JobRow)
                     .where(JobRow.status == "running")
                     .order_by(JobRow.created_at),
-                )
-                .scalars()
-                .all()
+                ).all(),
             )
-            return [_job(r) for r in rows]
 
     def files_naming(self, fragment: str) -> list[Any]:
         with session_scope() as s:
@@ -361,7 +316,12 @@ class JobRepository(CachedRepository):
                     ),
                 ),
             ).all()
-            return [value for row in rows for value in row if value]
+            values_2: list[Any] = []
+            for row in rows:
+                for value in row:
+                    if value:
+                        values_2.append(value)
+            return values_2
 
     def params_naming(self, fragment: str, while_running: set[str]) -> list[JobParams]:
         with session_scope() as s:
@@ -378,13 +338,19 @@ class JobRepository(CachedRepository):
                 .scalars()
                 .all()
             )
-            return [JobParams(params=params or {}) for params in rows]
+            job_params_list: list[JobParams] = []
+            for params in rows:
+                job_params_list.append(JobParams(params=params or {}))
+            return job_params_list
 
     def naming_each(self, fragments: tuple[str, ...]) -> list[Named]:
         if not fragments:
             return []
+        pairs = []
+        for each_fragment in fragments:
+            pairs.append((each_fragment,))
         asked = values(column("fragment", Text), name="asked").data(
-            [(fragment,) for fragment in fragments],
+            pairs,
         )
         as_text = (
             select(
@@ -414,20 +380,25 @@ class JobRepository(CachedRepository):
             .group_by(fragment)
         )
         with session_scope() as s:
-            return [
-                Named(fragment=text, used_at=used_at, running=running, in_result=held)
-                for text, used_at, running, held in s.execute(query)
-            ]
+            nameds: list[Named] = []
+            for text, used_at, running, held in s.execute(query):
+                nameds.append(
+                    Named(
+                        fragment=text,
+                        used_at=used_at,
+                        running=running,
+                        in_result=held,
+                    ),
+                )
+            return nameds
 
     @cached
     def list_all(self) -> list[Job]:
         with session_scope() as s:
-            rows = (
-                s.execute(select(JobRow).order_by(JobRow.created_at.desc()))
-                .scalars()
-                .all()
+            return records_from_rows(
+                Job,
+                s.scalars(select(JobRow).order_by(JobRow.created_at.desc())).all(),
             )
-            return [_job(r) for r in rows]
 
     @cached
     def counts(self, tasks: Sequence[str]) -> list[JobCount]:
@@ -441,10 +412,10 @@ class JobRepository(CachedRepository):
                 )
                 .group_by(JobRow.user_id, JobRow.task),
             ).all()
-        return [
-            JobCount(actor=str(user_id), task=task, count=n)
-            for user_id, task, n in rows
-        ]
+        job_counts: list[JobCount] = []
+        for user_id, task, n in rows:
+            job_counts.append(JobCount(actor=str(user_id), task=task, count=n))
+        return job_counts
 
     @cached
     def list_page(  # noqa: PLR0913
@@ -534,8 +505,9 @@ class JobRepository(CachedRepository):
     @cached
     def list_batch(self, task: str, user_id: int, batch: str) -> list[Job]:
         with session_scope() as s:
-            rows = (
-                s.execute(
+            return records_from_rows(
+                Job,
+                s.scalars(
                     select(JobRow)
                     .where(
                         JobRow.task == task,
@@ -543,11 +515,8 @@ class JobRepository(CachedRepository):
                         JobRow.params["batch"].astext == batch,
                     )
                     .order_by(JobRow.created_at),
-                )
-                .scalars()
-                .all()
+                ).all(),
             )
-            return [_job(r) for r in rows]
 
     def latest(
         self,
@@ -559,10 +528,12 @@ class JobRepository(CachedRepository):
         if status is not None:
             query = query.where(JobRow.status == status)
         with session_scope() as s:
-            row = s.execute(
-                query.order_by(JobRow.created_at.desc()).limit(1),
-            ).scalar_one_or_none()
-            return _job(row) if row else None
+            return record_from_row(
+                Job,
+                s.scalars(
+                    query.order_by(JobRow.created_at.desc()).limit(1),
+                ).one_or_none(),
+            )
 
     def running_with_links(
         self,
@@ -573,17 +544,19 @@ class JobRepository(CachedRepository):
         if not links:
             return []
         with session_scope() as s:
-            rows = s.execute(
-                select(JobRow)
-                .where(
-                    JobRow.task.in_(tasks),
-                    JobRow.user_id == user_id,
-                    JobRow.status == "running",
-                    JobRow.params["urls"].has_any(array(links)),
-                )
-                .order_by(JobRow.created_at),
-            ).scalars()
-            return [_job(r) for r in rows]
+            return records_from_rows(
+                Job,
+                s.scalars(
+                    select(JobRow)
+                    .where(
+                        JobRow.task.in_(tasks),
+                        JobRow.user_id == user_id,
+                        JobRow.status == "running",
+                        JobRow.params["urls"].has_any(array(links)),
+                    )
+                    .order_by(JobRow.created_at),
+                ).all(),
+            )
 
     @invalidates_cache
     def merge_params(self, job_id: str, values: dict[str, Any]) -> None:
@@ -644,49 +617,55 @@ class JobRepository(CachedRepository):
             func.timezone(zone, func.to_timestamp(JobRow.created_at)),
             Date,
         ).label("day")
-        at = JobRow.created_at
+        created_at_item = JobRow.created_at
 
         query = (
             select(
                 JobRow.user_id,
                 day,
-                func.min(at).filter(JobRow.task == "login"),
-                func.max(at).filter(JobRow.task == "login"),
-                func.max(at).filter(JobRow.task == "logout"),
-                func.max(at).filter(JobRow.task == "idle_logout"),
+                func.min(created_at_item).filter(JobRow.task == "login"),
+                func.max(created_at_item).filter(JobRow.task == "login"),
+                func.max(created_at_item).filter(JobRow.task == "logout"),
+                func.max(created_at_item).filter(JobRow.task == "idle_logout"),
                 func.count().filter(
                     JobRow.task.in_(reel_tasks),
                     JobRow.status == "done",
                 ),
                 func.sum(JobRow.cost_usd),
             )
-            .where(JobRow.user_id.in_(user_ids), at >= from_ts, at < to_ts)
+            .where(
+                JobRow.user_id.in_(user_ids),
+                created_at_item >= from_ts,
+                created_at_item < to_ts,
+            )
             .group_by(JobRow.user_id, day)
             .order_by(day.desc(), JobRow.user_id)
         )
         with session_scope() as s:
-            return [
-                UserDay(
-                    user_id=user_id,
-                    day=on,
-                    first_login_at=first_login,
-                    last_login_at=last_login,
-                    logout_at=logout,
-                    idle_logout_at=idle,
-                    reels=reels,
-                    usd=usd,
+            user_days: list[UserDay] = []
+            for (
+                user_id,
+                on,
+                first_login,
+                last_login,
+                logout,
+                idle,
+                reels,
+                usd,
+            ) in s.execute(query):
+                user_days.append(
+                    UserDay(
+                        user_id=user_id,
+                        day=on,
+                        first_login_at=first_login,
+                        last_login_at=last_login,
+                        logout_at=logout,
+                        idle_logout_at=idle,
+                        reels=reels,
+                        usd=usd,
+                    ),
                 )
-                for (
-                    user_id,
-                    on,
-                    first_login,
-                    last_login,
-                    logout,
-                    idle,
-                    reels,
-                    usd,
-                ) in s.execute(query)
-            ]
+            return user_days
 
     def sessions(
         self,
@@ -698,7 +677,7 @@ class JobRepository(CachedRepository):
             return []
         events = ("login", "logout", "idle_logout")
         by, at = JobRow.user_id, JobRow.created_at
-        ev = (
+        subquery = (
             select(
                 JobRow.user_id,
                 JobRow.task,
@@ -711,8 +690,8 @@ class JobRepository(CachedRepository):
             .where(
                 JobRow.user_id.in_(user_ids),
                 JobRow.task.in_(events),
-                JobRow.created_at >= from_ts - _SESSION_REACH_S,
-                JobRow.created_at < to_ts + _SESSION_REACH_S,
+                JobRow.created_at >= from_ts - jobs_constants().session_reach_s,
+                JobRow.created_at < to_ts + jobs_constants().session_reach_s,
             )
             .subquery()
         )
@@ -720,37 +699,48 @@ class JobRepository(CachedRepository):
         last_job = (
             select(func.max(work.c.created_at))
             .where(
-                work.c.user_id == ev.c.user_id,
-                work.c.created_at > ev.c.created_at,
-                or_(ev.c.next_at.is_(None), work.c.created_at < ev.c.next_at),
+                work.c.user_id == subquery.c.user_id,
+                work.c.created_at > subquery.c.created_at,
+                or_(
+                    subquery.c.next_at.is_(None),
+                    work.c.created_at < subquery.c.next_at,
+                ),
                 work.c.task.not_in(events),
             )
             .scalar_subquery()
         )
         ended = case(
-            (ev.c.next_task.in_(("logout", "idle_logout")), ev.c.next_at),
+            (subquery.c.next_task.in_(("logout", "idle_logout")), subquery.c.next_at),
             else_=None,
         )
         query = (
-            select(ev.c.user_id, ev.c.created_at, ended, ev.c.next_at, last_job)
-            .where(
-                ev.c.task == "login",
-                ev.c.created_at < to_ts,
-                or_(ev.c.next_at.is_(None), ev.c.next_at > from_ts),
+            select(
+                subquery.c.user_id,
+                subquery.c.created_at,
+                ended,
+                subquery.c.next_at,
+                last_job,
             )
-            .order_by(ev.c.user_id, ev.c.created_at)
+            .where(
+                subquery.c.task == "login",
+                subquery.c.created_at < to_ts,
+                or_(subquery.c.next_at.is_(None), subquery.c.next_at > from_ts),
+            )
+            .order_by(subquery.c.user_id, subquery.c.created_at)
         )
         with session_scope() as s:
-            return [
-                SessionSpan(
-                    user_id=user_id,
-                    start_at=start,
-                    end_at=end,
-                    next_at=after,
-                    last_job_at=last,
+            session_spans: list[SessionSpan] = []
+            for user_id, start, end, after, last in s.execute(query):
+                session_spans.append(
+                    SessionSpan(
+                        user_id=user_id,
+                        start_at=start,
+                        end_at=end,
+                        next_at=after,
+                        last_job_at=last,
+                    ),
                 )
-                for user_id, start, end, after, last in s.execute(query)
-            ]
+            return session_spans
 
     def spend(
         self,
@@ -759,12 +749,15 @@ class JobRepository(CachedRepository):
     ) -> list[Spend]:
         if not user_ids or not periods:
             return []
+        pairs = []
+        for period_item in periods:
+            pairs.append((period_item.name, period_item.from_ts, period_item.to_ts))
         period = values(
             column("name", Text),
             column("from_ts", Float),
             column("to_ts", Float),
             name="period",
-        ).data([(p.name, p.from_ts, p.to_ts) for p in periods])
+        ).data(pairs)
         query = (
             select(
                 JobRow.user_id,
@@ -792,17 +785,19 @@ class JobRepository(CachedRepository):
         )
         with session_scope() as s:
             rows = s.execute(query).all()
-        return [
-            Spend(
-                user_id=user_id,
-                period=name,
-                runs=runs,
-                usd=usd,
-                estimated_usd=estimated,
-                unpriced=unpriced,
+        spends: list[Spend] = []
+        for user_id, name, runs, usd, estimated, unpriced in rows:
+            spends.append(
+                Spend(
+                    user_id=user_id,
+                    period=name,
+                    runs=runs,
+                    usd=usd,
+                    estimated_usd=estimated,
+                    unpriced=unpriced,
+                ),
             )
-            for user_id, name, runs, usd, estimated, unpriced in rows
-        ]
+        return spends
 
     def redone_links(
         self,

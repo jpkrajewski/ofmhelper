@@ -13,7 +13,7 @@ from ofmhelpers.cache import QueueName, enqueue_to, get_redis
 from ofmhelpers.config import settings
 from ofmhelpers.db.clone_ai_checks.schema import ReviewReason
 from ofmhelpers.db.clone_from_links import store as clone_from_links
-from ofmhelpers.db.jobs.schema import Job
+from ofmhelpers.db.jobs.schema import Job, JobStatus
 from ofmhelpers.db.jobs.store import (
     create_job,
     fail_job,
@@ -45,9 +45,10 @@ from ofmhelpers.features.clone_links.preview import (
     thumb_file,
 )
 from ofmhelpers.features.clone_links.stop import stop_batch
-from ofmhelpers.features.clone_pricing.pricing import UnpricedError, clone_price
+from ofmhelpers.features.clone_pricing.constants import clone_pricing_constants
+from ofmhelpers.features.clone_pricing.errors import UnpricedError
+from ofmhelpers.features.clone_pricing.pricing import clone_price
 from ofmhelpers.features.clone_pricing.targets import (
-    DEFAULT_RESOLUTION,
     CloneTarget,
     clone_targets,
     offered_resolutions,
@@ -138,7 +139,10 @@ def previews(
     _require_drive(user_id)
     links = read("\n".join(urls))
     provider = provider or settings.aigen.default_provider
-    price = _price(provider, _resolution(resolution or DEFAULT_RESOLUTION))
+    price = _price(
+        provider,
+        _resolution(resolution or clone_pricing_constants().default_resolution),
+    )
     return preview_all(links, owner_id, price, clone_links_constants().thumbs_prefix)
 
 
@@ -281,14 +285,16 @@ class Generate(BaseModel):
         batch = batch or uuid.uuid4().hex
         shared = {**shared, "reference_images": images, "batch": batch}
         not_queued = clone_links_constants().not_queued
-        queued = {job.params.get("link") for job in sent if job.error != not_queued}
+        queued = set()
+        for sent_item in sent:
+            if sent_item.error != not_queued:
+                queued.add(sent_item.params.get("link"))
         api_key = self._key(form.paid_form)
         try:
-            job_ids = [
-                self._queue(api_key, {**shared, "link": url})
-                for url in urls
-                if url not in queued
-            ]
+            job_ids = []
+            for url in urls:
+                if url not in queued:
+                    job_ids.append(self._queue(api_key, {**shared, "link": url}))
         except Exception:
             _forget_send(self.actor, batch)
             raise
@@ -304,7 +310,7 @@ def card(job: Job, review: CloneFromLink | None) -> CloneLinksCard:
         found.assets,
         found.failed_sources,
         {
-            "task_label": export_label(job.params),
+            "task_label": export_label(job),
             "poll_prefix": constants.prefix,
             "result_kind": "video",
             "review": review,
@@ -313,12 +319,17 @@ def card(job: Job, review: CloneFromLink | None) -> CloneLinksCard:
 
 
 def cards(jobs: list[Job], user_id: int) -> list[CloneLinksCard]:
-    reviews = {
-        r.job_id: r
-        for r in clone_from_links.for_jobs([j.id for j in jobs], user_id=user_id)
-        if r.file_index == 0
-    }
-    return [card(j, reviews.get(j.id)) for j in jobs]
+    reviews = {}
+    items = []
+    for job in jobs:
+        items.append(job.id)
+    for link_record in clone_from_links.for_jobs(items, user_id=user_id):
+        if link_record.file_index == 0:
+            reviews[link_record.job_id] = link_record
+    cards_2: list[CloneLinksCard] = []
+    for each_j in jobs:
+        cards_2.append(card(each_j, reviews.get(each_j.id)))
+    return cards_2
 
 
 def cards_of(job_ids: list[str], actor: str, user_id: int) -> list[CloneLinksCard]:
@@ -340,29 +351,33 @@ def _own_run(job_id: str, actor: str) -> Job:
 
 
 def _finishing(run: Job) -> bool:
-    return run.status == "failed" and tasks.recall(run.id) is not None
+    return run.status is JobStatus.FAILED and tasks.recall(run.id) is not None
 
 
 def _links_to_recreate(job: Job, actor: str) -> list[str]:
     if _finishing(job):
         return []
     batch = job.params.get("batch")
-    if job.status != "failed" or not batch:
-        runs = [job]
+    runs: list[Job] = []
+    if job.status is not JobStatus.FAILED or not batch:
+        runs.append(job)
     else:
-        runs = [
-            run
-            for run in list_batch(CloneLinksTask.RUN, batch, actor)
-            if run.status == "failed"
-            and (run.hidden_at is None or run.id == job.id)
-            and not _finishing(run)
-        ]
+        for run in list_batch(CloneLinksTask.RUN, batch, actor):
+            shown = run.hidden_at is None or run.id == job.id
+            if run.status is JobStatus.FAILED and shown and not _finishing(run):
+                runs.append(run)
     if not runs:
         return []
-    links = [run.params["link"] for run in runs]
+    links = []
+    for each_run in runs:
+        links.append(each_run.params["link"])
     since = min(run.created_at for run in runs)
     redone = redone_links(CloneLinksTask.RUN, actor, links, since)
-    return [link for link in links if link not in redone]
+    links_2: list[str] = []
+    for link in links:
+        if link not in redone:
+            links_2.append(link)
+    return links_2
 
 
 def recreate(job_id: str, actor: str) -> RecreateLinks:
@@ -384,5 +399,5 @@ def stop(job_id: str, actor: str) -> BatchStopped:
     logger.info("clone-links batch %s stopped by %s", batch, actor)
     return BatchStopped(
         batch=batch,
-        running=sum(run.status == "running" for run in runs),
+        running=sum(run.status is JobStatus.RUNNING for run in runs),
     )

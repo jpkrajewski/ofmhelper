@@ -5,9 +5,7 @@ import mimetypes
 import zipfile
 from contextlib import contextmanager
 from datetime import UTC
-from functools import lru_cache
-from types import MappingProxyType
-from typing import cast, override
+from typing import override
 from urllib.parse import quote
 lazy from collections.abc import Iterator
 lazy from pathlib import Path
@@ -21,7 +19,6 @@ from dropbox.files import (
     FileMetadata,
     FolderMetadata,
     PathOrLink,
-    ThumbnailSize,
     UploadSessionCursor,
     WriteMode,
 )
@@ -29,15 +26,18 @@ from dropbox.files import (
 from ofmhelpers.config import settings
 from ofmhelpers.db.drive_folders.schema import DriveFile
 from ofmhelpers.integrations import outbound
-from ofmhelpers.integrations.storage.base import (
+from ofmhelpers.integrations.storage.base import StorageClient
+from ofmhelpers.integrations.storage.dropbox.constants import (
+    dropbox_constants,
+    thumbnail_sizes,
+)
+from ofmhelpers.integrations.storage.errors import (
     DriveAuthError,
     DriveError,
     DriveFullError,
     DriveNotSetUpError,
     FolderGoneError,
-    StorageClient,
 )
-from ofmhelpers.integrations.storage.dropbox.constants import dropbox_constants
 from ofmhelpers.integrations.storage.gdrive.sheets import read_xlsx
 from ofmhelpers.integrations.storage.models import (
     DriveDownload,
@@ -73,23 +73,6 @@ def _guard(what: str) -> Iterator[None]:
         raise _failure(exc, what) from exc
 
 
-@lru_cache(maxsize=1)
-def _thumbnail_sizes() -> MappingProxyType[int, ThumbnailSize]:
-    return MappingProxyType(
-        {
-            32: ThumbnailSize.w32h32,
-            64: ThumbnailSize.w64h64,
-            128: ThumbnailSize.w128h128,
-            256: ThumbnailSize.w256h256,
-            480: ThumbnailSize.w480h320,
-            640: ThumbnailSize.w640h480,
-            960: ThumbnailSize.w960h640,
-            1024: ThumbnailSize.w1024h768,
-            2048: ThumbnailSize.w2048h1536,
-        },
-    )
-
-
 def _is_image(name: str) -> bool:
     return name.lower().endswith(dropbox_constants().image_suffixes)
 
@@ -103,17 +86,19 @@ def _parent_path(path_lower: str) -> str:
 
 
 def open_api(refresh_token: str, *, interactive: bool) -> Dropbox:
-    s = settings.dropbox
-    if not s.app_key or not (s.app_secret and s.app_secret.get_secret_value()):
+    dropbox = settings.dropbox
+    if not dropbox.app_key or not (
+        dropbox.app_secret and dropbox.app_secret.get_secret_value()
+    ):
         raise DriveNotSetUpError(dropbox_constants().not_set_up)
     return Dropbox(
         oauth2_refresh_token=refresh_token,
-        app_key=s.app_key,
-        app_secret=s.app_secret.get_secret_value(),
+        app_key=dropbox.app_key,
+        app_secret=dropbox.app_secret.get_secret_value(),
         session=outbound.mount(create_session()),
-        timeout=s.interactive_timeout_s if interactive else s.timeout_s,
-        max_retries_on_error=1 if interactive else s.tries,
-        max_retries_on_rate_limit=1 if interactive else s.tries,
+        timeout=dropbox.interactive_timeout_s if interactive else dropbox.timeout_s,
+        max_retries_on_error=1 if interactive else dropbox.tries,
+        max_retries_on_rate_limit=1 if interactive else dropbox.tries,
     )
 
 
@@ -154,13 +139,15 @@ class DropboxDrive(StorageClient):
     def _path(self, item_id: str) -> str:
         if self._is_root(item_id):
             return ""
-        return cast("str", self._meta(item_id).path_lower) or ""
+        path_lower: str | None = self._meta(item_id).path_lower
+        return path_lower or ""
 
     def _parent_id(self, path_lower: str) -> str:
         parent = _parent_path(path_lower)
         if not parent:
             return dropbox_constants().root_alias
-        return cast("str", self._meta(parent).id)
+        parent_id: str = self._meta(parent).id
+        return parent_id
 
     def _entry(self, meta: FileMetadata | FolderMetadata, parent_id: str) -> DriveFile:
         path_display = meta.path_display or meta.name
@@ -226,11 +213,13 @@ class DropboxDrive(StorageClient):
 
     @override
     def children_of(self, parent_ids: list[str]) -> DriveListing:
+        folders = []
+        for parent_id in parent_ids:
+            folders.append(
+                FolderItems(folder_id=parent_id, items=self.children(parent_id)),
+            )
         return DriveListing(
-            folders=[
-                FolderItems(folder_id=parent_id, items=self.children(parent_id))
-                for parent_id in parent_ids
-            ],
+            folders=folders,
         )
 
     @override
@@ -329,7 +318,7 @@ class DropboxDrive(StorageClient):
         if not _is_image(item.name):
             return None
         self._refuse_root(item.id, "thumbnail")
-        sizes = _thumbnail_sizes()
+        sizes = thumbnail_sizes()
         width = next((w for w in sorted(sizes) if w >= px), max(sizes))
         location = PathOrLink.path(self._ref(item.id))
         with _guard(f"thumbnail {item.id}"):
@@ -346,10 +335,10 @@ class DropboxDrive(StorageClient):
         mime_type: str,
     ) -> DriveFile:
         target = f"{self._path(parent_id)}/{name}"
-        c = dropbox_constants()
+        dropbox_constants_item = dropbox_constants()
         size = path.stat().st_size
         with _guard(f"upload {name!r}"), path.open("rb") as source:
-            if size <= c.upload_chunk_bytes:
+            if size <= dropbox_constants_item.upload_chunk_bytes:
                 meta = self._api.files_upload(
                     source.read(),
                     target,
@@ -358,13 +347,13 @@ class DropboxDrive(StorageClient):
                 )
             else:
                 started = self._api.files_upload_session_start(
-                    source.read(c.upload_chunk_bytes),
+                    source.read(dropbox_constants_item.upload_chunk_bytes),
                 )
                 cursor = UploadSessionCursor(started.session_id, source.tell())
                 commit = CommitInfo(target, mode=WriteMode.add, autorename=False)
-                while size - cursor.offset > c.upload_chunk_bytes:
+                while size - cursor.offset > dropbox_constants_item.upload_chunk_bytes:
                     self._api.files_upload_session_append_v2(
-                        source.read(c.upload_chunk_bytes),
+                        source.read(dropbox_constants_item.upload_chunk_bytes),
                         cursor,
                     )
                     cursor.offset = source.tell()

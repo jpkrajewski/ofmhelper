@@ -3,10 +3,10 @@
 import hashlib
 import logging
 import os
-import re
 import subprocess
 import tempfile
 import threading
+from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -21,14 +21,12 @@ from ofmhelpers.config import settings
 from ofmhelpers.config.settings import QueueName
 from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import drop_job, get_job, list_jobs_page
+from ofmhelpers.features.assets.constants import assets_constants
 from ofmhelpers.features.assets.manifests import keep_files
 from ofmhelpers.features.assets.names import download_name
-from ofmhelpers.features.assets.store import (
-    EDIT_STAGING,
-    register_generated_asset,
-    save_asset,
-)
+from ofmhelpers.features.assets.store import register_generated_asset, save_asset
 from ofmhelpers.features.edit.clips import Clip, checked
+from ofmhelpers.features.edit.constants import edit_constants
 from ofmhelpers.features.edit.options import Framing, PreparedKind
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.kinds import FileKind
@@ -51,19 +49,8 @@ logger = logging.getLogger(__name__)
 PREFIX = "/edit"
 TASK = "edit_cut"
 PREPARE_TASK = "edit_prepare"
-STAGING = EDIT_STAGING
 
 _FFMPEG_ERRORS = (OSError, ValueError, RuntimeError, subprocess.SubprocessError)
-
-_GONE = "That video is gone: pick it again"
-_UNREADABLE = "Could not read this video: pick another one"
-_NOT_PREPARED = "Could not make the light copy: open the video again"
-_NO_FRAME = "Could not save this frame: try again"
-_BUSY = "Busy saving frames: try again"
-_REPLACED = "Another video was opened"
-_JOIN_FPS = 30.0
-_JOIN_MAX_FPS = 60.0
-_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 class EditVideo(BaseModel):
@@ -105,7 +92,7 @@ class CutState(BaseModel):
 
 
 def staging(assets_root: Path) -> Path:
-    return assets_root / STAGING
+    return assets_root / assets_constants().edit_staging
 
 
 def prepared_dir() -> Path:
@@ -126,7 +113,7 @@ def _touch(path: Path) -> None:
 def _stored_video(video: str, assets_root: Path) -> Path:
     kept = keep_files([video], assets_root, FileKind.VIDEO)
     if not kept:
-        raise EditRefusedError(_GONE)
+        raise EditRefusedError(edit_constants().gone)
     return Path(kept[0])
 
 
@@ -135,7 +122,7 @@ def _seconds(path: Path) -> float:
         return duration_s(path, settings.web.ffmpeg_timeout_s)
     except _FFMPEG_ERRORS as exc:
         logger.warning("could not read the length of %s", path, exc_info=True)
-        raise EditRefusedError(_UNREADABLE) from exc
+        raise EditRefusedError(edit_constants().unreadable) from exc
 
 
 def _fps(path: Path) -> float | None:
@@ -157,7 +144,8 @@ def _video(path: Path, seconds: float, fps: float | None = None) -> EditVideo:
 
 
 def _span(seconds: float) -> str:
-    return f"{seconds:.0f} s" if seconds < 60 else f"{seconds / 60:.0f} min"  # noqa: PLR2004
+    minute = timedelta(minutes=1).total_seconds()
+    return f"{seconds:.0f} s" if seconds < minute else f"{seconds / minute:.0f} min"
 
 
 def _opened(path: Path) -> EditVideo:
@@ -192,7 +180,7 @@ def upload(
 
 def _key(path: Path) -> str:
     head, sep, _ = path.name.partition("__")
-    if sep and _SHA256.fullmatch(head):
+    if sep and edit_constants().sha256.fullmatch(head):
         return head
     where = f"{path.resolve()}:{path.stat().st_size}"
     return hashlib.sha256(where.encode()).hexdigest()
@@ -240,11 +228,11 @@ def _ready(path: Path) -> Prepared | None:
     files = _prepared_files(path).all()
     if not all(f.is_file() for f in files):
         return None
-    for f in files:
-        _touch(f)
+    for file in files:
+        _touch(file)
     video = quote(str(path))
     return Prepared(
-        status=JobStatus.done,
+        status=JobStatus.DONE,
         proxy_url=f"{PREFIX}/proxy?video={video}",
         strip_url=f"{PREFIX}/strip?video={video}",
         frames_url=f"{PREFIX}/frames?video={video}",
@@ -262,7 +250,7 @@ def _running_prepare(path: Path, actor: str) -> Job | None:
 
 def _unreadable(path: Path, actor: str) -> bool:
     return any(
-        j.params.get("video") == str(path) and j.error == _UNREADABLE
+        j.params.get("video") == str(path) and j.error == edit_constants().unreadable
         for j in _prepares(actor, "failed")
     )
 
@@ -271,12 +259,12 @@ def _drop_older(path: Path, actor: str) -> None:
     queue = JobQueue(name=QueueName.EDIT)
     for job in _prepares(actor, "running"):
         if job.params.get("video") != str(path) and queue.drop(job.id):
-            drop_job(job.id, _REPLACED)
+            drop_job(job.id, edit_constants().replaced)
 
 
 def _in_line(job_id: str) -> Prepared:
     ahead = JobQueue(name=QueueName.EDIT).line().ahead(job_id)
-    return Prepared(status=JobStatus.running, ahead=ahead)
+    return Prepared(status=JobStatus.RUNNING, ahead=ahead)
 
 
 def queue_prepare(
@@ -292,7 +280,7 @@ def queue_prepare(
     if job is not None:
         return _in_line(job.id)
     if _unreadable(path, actor):
-        return Prepared(status=JobStatus.failed)
+        return Prepared(status=JobStatus.FAILED)
     _drop_older(path, actor)
     params = {"video": str(path)}
     job_id = start_job(
@@ -317,7 +305,7 @@ def _queue_prepare_quietly(
         return queue_prepare(path, assets_root, actor, run)
     except RedisError:
         logger.warning("could not queue the light copy of %s", path, exc_info=True)
-        return Prepared(status=JobStatus.failed)
+        return Prepared(status=JobStatus.FAILED)
 
 
 class Asked(BaseModel):
@@ -350,7 +338,7 @@ class Asked(BaseModel):
         job = _running_prepare(path, self.actor)
         if job is not None:
             return _in_line(job.id)
-        return _ready(path) or Prepared(status=JobStatus.failed)
+        return _ready(path) or Prepared(status=JobStatus.FAILED)
 
 
 def prepared_file(video: str, assets_root: Path, kind: PreparedKind) -> Path | None:
@@ -414,12 +402,12 @@ def run_prepare(
 
 def _why_not_prepared(path: Path, exc: BaseException) -> str:
     if "timed out" in str(exc):
-        return _UNREADABLE
+        return edit_constants().unreadable
     try:
         _seconds(path)
     except EditRefusedError:  # silent: unreadable is the answer
-        return _UNREADABLE
-    return _NOT_PREPARED
+        return edit_constants().unreadable
+    return edit_constants().not_prepared
 
 
 def _picture(framing: Framing) -> str | None:
@@ -451,7 +439,7 @@ def frame(video: str, at: float, framing: Framing, assets_root: Path) -> FrameGr
     web = settings.web
     turn = _grabbing()
     if not turn.acquire(timeout=web.edit_frame_wait_s):
-        raise EditRefusedError(_BUSY)
+        raise EditRefusedError(edit_constants().busy)
     try:
         return _grab(path, at, framing)
     finally:
@@ -471,10 +459,10 @@ def _grab(path: Path, at: float, framing: Framing) -> FrameGrab:
         )
     except _FFMPEG_ERRORS as exc:
         logger.warning("could not grab %s at %.3f", path, at, exc_info=True)
-        raise EditRefusedError(_NO_FRAME) from exc
+        raise EditRefusedError(edit_constants().no_frame) from exc
     if not data:
         logger.warning("no frame in %s at %.3f", path, at)
-        raise EditRefusedError(_NO_FRAME)
+        raise EditRefusedError(edit_constants().no_frame)
     return FrameGrab(data=data, name=_frame_name(path, at))
 
 
@@ -486,12 +474,17 @@ def queue_cut(  # noqa: PLR0913, PLR0917
     actor: str,
     run: Callable[..., Any],
 ) -> str:
-    paths = [_stored_video(clip.video, assets_root) for clip in clips]
+    paths = []
+    for each_clip in clips:
+        paths.append(_stored_video(each_clip.video, assets_root))
     stored: list[Clip] = []
     for clip, path in zip(clips, paths, strict=True):
         stored.append(Clip(video=str(path), start=clip.start, end=clip.end))
-    fitted = checked(stored, [_seconds(path) for path in paths])
-    if list_jobs_page({TASK}, 0, 1, actor, status=JobStatus.running).total:
+    _seconds_list = []
+    for each_path in paths:
+        _seconds_list.append(_seconds(each_path))
+    fitted = checked(stored, _seconds_list)
+    if list_jobs_page({TASK}, 0, 1, actor, status=JobStatus.RUNNING).total:
         msg = "Your last cut is still running: wait for it"
         raise EditRefusedError(msg)
     first = fitted[0]
@@ -509,7 +502,10 @@ def queue_cut(  # noqa: PLR0913, PLR0917
         "speed": speed,
     }
     if len(fitted) > 1:
-        params["clips"] = [clip.model_dump() for clip in fitted]
+        model_dump_results = []
+        for fitted_item in fitted:
+            model_dump_results.append(fitted_item.model_dump())
+        params["clips"] = model_dump_results
     return start_job(
         TASK,
         params,
@@ -527,16 +523,11 @@ def cut_timeout_s(params: dict[str, Any]) -> int:
     return settings.web.edit_cut_timeout_s * clips + 60
 
 
-def _make_cut(  # noqa: PLR0913, PLR0917
-    path: Path,
-    start: float,
-    end: float,
-    framing: Framing,
-    speed: float,
-    root: Path,
-) -> Path:
+def _make_cut(clip: Clip, framing: Framing, speed: float, root: Path) -> Path:
+    path = Path(clip.video)
+    start, end = clip.start, clip.end
     web = settings.web
-    work = Path(settings.infra.uploads_root) / STAGING
+    work = Path(settings.infra.uploads_root) / assets_constants().edit_staging
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         made = Path(tmp) / f"{Path(_shown_name(path)).stem}_cut.mp4"
@@ -561,11 +552,16 @@ def _make_cut(  # noqa: PLR0913, PLR0917
 def _make_join(clips: list[Clip], framing: Framing, speed: float, root: Path) -> Path:
     web = settings.web
     limit = web.edit_cut_timeout_s
-    paths = [_stored_video(clip.video, root) for clip in clips]
-    work = Path(settings.infra.uploads_root) / STAGING
+    paths = []
+    for each_clip in clips:
+        paths.append(_stored_video(each_clip.video, root))
+    work = Path(settings.infra.uploads_root) / assets_constants().edit_staging
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as tmp:
-        fps = min(_fps(paths[0]) or _JOIN_FPS, _JOIN_MAX_FPS)
+        fps = min(
+            _fps(paths[0]) or edit_constants().join_fps,
+            edit_constants().join_max_fps,
+        )
         frame: Size | None = None
         parts: list[Path] = []
         for index, (clip, path) in enumerate(zip(clips, paths, strict=True)):
@@ -627,10 +623,13 @@ def run_cut(  # noqa: PLR0913
     )
     try:
         if clips:
-            joined = [Clip.model_validate(clip) for clip in clips]
+            joined = []
+            for clip in clips:
+                joined.append(Clip.model_validate(clip))
             stored = _make_join(joined, framing, speed, root)
         else:
-            stored = _make_cut(path, start, end, framing, speed, root)
+            cut = Clip(video=str(path), start=start, end=end)
+            stored = _make_cut(cut, framing, speed, root)
         _touch(stored)
         return _video(stored, _seconds(stored))
     except EditRefusedError:
@@ -644,18 +643,18 @@ def run_cut(  # noqa: PLR0913
 def cut_state(job_id: str, actor: str) -> CutState:
     job = get_job(job_id, actor)
     if job is None:
-        return CutState(status=JobStatus.failed, error="This cut is gone: cut again")
-    if job.status == JobStatus.done and isinstance(job.result, dict):
+        return CutState(status=JobStatus.FAILED, error="This cut is gone: cut again")
+    if job.status == JobStatus.DONE and isinstance(job.result, dict):
         return CutState(
-            status=JobStatus.done,
+            status=JobStatus.DONE,
             video=EditVideo.model_validate(job.result),
         )
-    if job.status == JobStatus.failed:
+    if job.status == JobStatus.FAILED:
         return CutState(
-            status=JobStatus.failed,
+            status=JobStatus.FAILED,
             error=job.error or "Could not cut: try again",
         )
     return CutState(
-        status=JobStatus.running,
+        status=JobStatus.RUNNING,
         ahead=JobQueue(name=QueueName.EDIT).line().ahead(job_id),
     )

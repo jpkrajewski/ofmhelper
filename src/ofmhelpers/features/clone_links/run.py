@@ -6,9 +6,8 @@ import subprocess
 import time
 from pathlib import Path
 from urllib.parse import urlparse
-lazy from collections.abc import Callable
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ofmhelpers.cache import get_text, set_text
 from ofmhelpers.config import settings
@@ -17,12 +16,19 @@ from ofmhelpers.db.jobs.schema import Job, ResultFile
 from ofmhelpers.db.jobs.store import get_job, merge_params
 from ofmhelpers.features.assets.store import register_generated_asset
 from ofmhelpers.features.clone.export import (
+    ResultExport,
     export_choice,
     export_results,
 )
+from ofmhelpers.features.clone.run import CloneCall, clone_video
 from ofmhelpers.features.clone_links.constants import (
     HaltKind,
     clone_links_constants,
+)
+from ofmhelpers.features.clone_links.errors import (
+    LinkFetchError,
+    LinkStoppedError,
+    RunGoneError,
 )
 from ofmhelpers.features.clone_links.review import start_reviews
 from ofmhelpers.features.clone_links.stop import stopped
@@ -53,15 +59,6 @@ logger = logging.getLogger(__name__)
 def _owner(job: Job | None) -> int | None:
     actor = job.actor if job else None
     return int(actor) if actor and actor.isdigit() else None
-
-
-class LinkFetchError(RuntimeError): ...
-
-
-class LinkStoppedError(RuntimeError): ...
-
-
-class RunGoneError(RuntimeError): ...
 
 
 class _Source(BaseModel):
@@ -194,10 +191,29 @@ def _refuse_too_long(seconds: float, target: CloneTarget) -> None:
     raise InvalidInputError(msg)
 
 
-def _source(  # noqa: PLR0913, PLR0917
-    job_id: str,
-    link: str,
-    assets_root: str,
+class CloneLinkRun(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    job_id: str
+    api_key: str
+    assets_root: str
+    link: str
+    provider: str
+    prompt: str
+    resolution: str
+    reference_images: list[str]
+    audio: bool = False
+    export: str | None = None
+    mirror: bool = False
+    capcut: bool = False
+    model: str | None = None
+    batch: str | None = None
+    source_video: str | None = None
+    source_seconds: float | None = None
+    export_failures: int = 0
+
+
+def _source(
+    run: CloneLinkRun,
     owner: int,
     target: CloneTarget,
     saved: _Source | None,
@@ -205,22 +221,22 @@ def _source(  # noqa: PLR0913, PLR0917
     paid: bool,
 ) -> _Source:
     if paid and saved is not None and Path(saved.source_video).is_file():
-        logger.info("clone-links %s resumes on %s", job_id, saved.source_video)
+        logger.info("clone-links %s resumes on %s", run.job_id, saved.source_video)
         return saved
     try:
-        found = _download(link, assets_root, owner)
+        found = _download(run.link, run.assets_root, owner)
         _refuse_too_long(found.source_seconds, target)
     except Exception as exc:
         if not paid:
             raise
         logger.warning(
             "clone-links %s: paid, but %s not downloaded again",
-            job_id,
-            link,
+            run.job_id,
+            run.link,
             exc_info=True,
         )
         raise ProviderUnavailableError(clone_links_constants().refetch) from exc
-    merge_params(job_id, found.model_dump())
+    merge_params(run.job_id, found.model_dump())
     return found
 
 
@@ -254,125 +270,70 @@ def _fetched(client: Provider, url: str, dest: Path) -> Path:
     raise ProviderUnavailableError(clone_links_constants().run_not_saved) from last
 
 
-def _saved_here(  # noqa: PLR0913, PLR0917
-    job_id: str,
-    api_key: str,
-    assets_root: str,
-    provider: str,
-    results: list[ResultFile],
-    export_name: str | None,
-    *,
-    capcut: bool,
-    mirror: bool,
-    export_failures: int,
-) -> list[ResultFile]:
+def _saved_here(run: CloneLinkRun, results: list[ResultFile]) -> list[ResultFile]:
     if all(r.path is not None or not r.remote_url for r in results):
         return results
-    client = ProviderFactory().create(provider, api_key)
-    export = export_choice(export_name, capcut=capcut)
-    options = ExportOptions(mirror=mirror)
-    root = Path(assets_root)
+    client = ProviderFactory().create(run.provider, run.api_key)
+    plan = ResultExport(
+        export=export_choice(run.export, capcut=run.capcut),
+        options=ExportOptions(mirror=run.mirror),
+        assets_root=Path(run.assets_root),
+        failures=run.export_failures,
+    )
     saved = []
     for index, result in enumerate(results):
         if result.path is not None or not result.remote_url:
             saved.append(result)
             continue
         url = result.remote_url
-        path = _fetched(client, url, _hosted_dest(provider, job_id, url, index))
-        register_generated_asset(path, root)
+        path = _fetched(client, url, _hosted_dest(run.provider, run.job_id, url, index))
+        register_generated_asset(path, plan.assets_root)
         local = ResultFile(name=path.name, path=str(path), remote_url=url)
-        exported = export_results(
-            job_id,
-            [local],
-            export,
-            options,
-            root,
-            failures=export_failures,
+        exported = export_results(run.job_id, [local], plan)
+        logger.info(
+            "clone-links %s: hosted result %d saved as %s",
+            run.job_id,
+            index,
+            path,
         )
-        logger.info("clone-links %s: hosted result %d saved as %s", job_id, index, path)
         saved.extend(exported)
     return saved
 
 
-def run_clone_link(  # noqa: PLR0913, PLR0917
-    job_id: str,
-    api_key: str,
-    assets_root: str,
-    link: str,
-    provider: str,
-    prompt: str,
-    resolution: str,
-    reference_images: list[str],
-    *,
-    audio: bool = False,
-    export: str | None = None,
-    mirror: bool = False,
-    capcut: bool = False,
-    model: str | None = None,
-    batch: str | None = None,
-    source_video: str | None = None,
-    source_seconds: float | None = None,
-    export_failures: int = 0,
-    reference_videos: list[str] | None = None,  # noqa: ARG001
-    duration: int | None = None,
-    run_clone: Callable[..., list[ResultFile]],
-) -> list[ResultFile]:
-    saved = _saved_source(source_video, source_seconds)
+def run_clone_link(run: CloneLinkRun) -> list[ResultFile]:
+    job_id = run.job_id
+    saved = _saved_source(run.source_video, run.source_seconds)
     owner = _owner_of(job_id)
-    batch = _batch(batch)
+    batch = _batch(run.batch)
     _refuse_if_stopped(job_id, batch)
     paid = tasks.recall(job_id) is not None
     if not paid:
-        _refuse_if_halted(job_id, batch, provider)
-    target = clone_targets()[provider]
-    source = _source(job_id, link, assets_root, owner, target, saved, paid=paid)
+        _refuse_if_halted(job_id, batch, run.provider)
+    target = clone_targets()[run.provider]
+    source = _source(run, owner, target, saved, paid=paid)
     video, seconds = source.source_video, source.source_seconds
     duration = clip_duration(target.spec, seconds)
     target.spec.check(
         clone_values(
             target,
-            prompt,
-            resolution,
+            run.prompt,
+            run.resolution,
             duration,
-            audio=audio,
-            images=reference_images,
+            audio=run.audio,
+            images=run.reference_images,
             video=video,
         ).model_dump(),
     )
     _refuse_if_stopped(job_id, batch)
     try:
-        results = run_clone(
-            job_id,
-            api_key,
-            assets_root,
-            provider=provider,
-            prompt=prompt,
-            resolution=resolution,
-            duration=duration,
-            reference_images=reference_images,
-            reference_videos=[video],
-            audio=audio,
-            link=link,
-            export=export,
-            mirror=mirror,
-            capcut=capcut,
-            model=model,
-            batch=batch,
-            export_failures=export_failures,
-        )
+        call = CloneCall.model_validate(run, from_attributes=True)
+        results = clone_video(call, duration=duration, video=video)
     except (ProviderAuthError, ProviderNoCreditsError) as exc:
         _halt(batch, exc)
         raise
-    results = _saved_here(
-        job_id,
-        api_key,
-        assets_root,
-        provider,
-        results,
-        export,
-        capcut=capcut,
-        mirror=mirror,
-        export_failures=export_failures,
-    )
-    start_reviews(job_id, owner, [r.path for r in results])
+    results = _saved_here(run, results)
+    paths = []
+    for result in results:
+        paths.append(result.path)
+    start_reviews(job_id, owner, paths)
     return results

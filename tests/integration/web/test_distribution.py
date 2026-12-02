@@ -218,7 +218,7 @@ def test_each_pin_carries_its_own_models_board_title_caption_and_link(
     assert {p.preset for p in posts} == {"dane", "clark"}
     for post in posts:
         model = DANE if post.preset == "dane" else CLARK
-        assert post.status is PostStatus.published
+        assert post.status is PostStatus.PUBLISHED
         assert post.title == model.title
         assert post.description in model.descriptions
         assert post.link == f"https://{DOMAIN}/{model.key}"
@@ -268,7 +268,7 @@ def test_rate_limited_the_pin_goes_back_in_line_and_the_account_waits(
     (post,) = store.repository().recent([channel.id], 1)
     after = store.repository().channel(channel.id)
     assert after is not None
-    assert (post.status, post.attempts) == (PostStatus.queued, 0)
+    assert (post.status, post.attempts) == (PostStatus.QUEUED, 0)
     assert after.resume_at is not None
     assert after.resume_at > time.time()
     assert pinterest.pins == []
@@ -490,7 +490,7 @@ def test_a_file_pinterest_cannot_process_is_not_tried_again(pinterest, drive, pi
     sweep.start_next(channel)
 
     (post,) = store.repository().recent([channel.id], 1)
-    assert post.status is PostStatus.failed
+    assert post.status is PostStatus.FAILED
     following = store.repository().next_post(channel, 3)
     assert following is not None
     assert following.id != post.id

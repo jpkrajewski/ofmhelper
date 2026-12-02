@@ -44,7 +44,11 @@ class HiggsfieldRequest(Lenient):
     @property
     def urls(self) -> list[str]:
         media = [*self.images, self.video, self.audio]
-        return [m.url for m in media if m is not None]
+        urls_2: list[str] = []
+        for media_item in media:
+            if media_item is not None:
+                urls_2.append(media_item.url)
+        return urls_2
 
     @property
     def failure(self) -> str:

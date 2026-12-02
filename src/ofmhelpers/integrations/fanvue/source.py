@@ -23,14 +23,12 @@ from ofmhelpers.db.chats.schema import (
 from ofmhelpers.integrations.chat_source import ChatSource
 from ofmhelpers.integrations.fanvue import webhooks
 from ofmhelpers.integrations.fanvue.client import FanvueClient
+from ofmhelpers.integrations.fanvue.constants import fanvue_constants
 from ofmhelpers.integrations.fanvue.errors import FanvueError, FanvueRefusedError
+from ofmhelpers.integrations.fanvue.models import MessageStatus
 lazy from ofmhelpers.integrations.fanvue.models import FanvueChat, FanvueMessage
 
 logger = logging.getLogger(__name__)
-
-_MASS_TYPES = frozenset({"BROADCAST", "GHOST_PROMOTION"})
-_SENT = "SENT"
-_NOT_A_CHAT_MESSAGE = frozenset({"MARKETING_KYC"})
 
 
 class TokenKeeper(ABC):
@@ -75,7 +73,7 @@ class FanvueSource(ChatSource):
                 found[account.account_id] = ChatModel(
                     model_id=account.account_id,
                     username=account.username,
-                    client=_Handle(client, None),
+                    client=_Handle(client=client, creator_uuid=None),
                     owner=account.account_id,
                 )
                 continue
@@ -116,10 +114,12 @@ class FanvueSource(ChatSource):
 
     @override
     def subscriptions(self, model: ChatModel) -> list[Subscription]:
-        return [
-            Subscription(id=item.id, url=item.url, events=item.events)
-            for item in model.client.client.subscriptions()
-        ]
+        subscriptions_2: list[Subscription] = []
+        for item in model.client.client.subscriptions():
+            subscriptions_2.append(
+                Subscription(id=item.id, url=item.url, events=item.events),
+            )
+        return subscriptions_2
 
     @override
     def subscribe(self, model: ChatModel, url: str) -> CreatedSubscription:
@@ -164,7 +164,7 @@ def _new_messages(
                 return found
             found.append(message)
             answered = answered or (
-                message.sender.uuid != fan_uuid and message.status == _SENT
+                message.sender.uuid != fan_uuid and message.status is MessageStatus.SENT
             )
         before = page.date_filter
         if not page.data or before is None:
@@ -174,9 +174,10 @@ def _new_messages(
 
 
 def _event(message: FanvueMessage, fan_uuid: str) -> ChatEvent | None:
-    if message.sent_at is None or message.type in _NOT_A_CHAT_MESSAGE:
+    if message.sent_at is None or message.type in fanvue_constants().not_a_chat_message:
         return None
-    if message.status and message.status != _SENT:
+    unsent = message.status is not MessageStatus.SENT
+    if unsent and message.status is not MessageStatus.NOT_GIVEN:
         return None
     return ChatEvent(
         message_id=message.uuid,
@@ -188,6 +189,15 @@ def _event(message: FanvueMessage, fan_uuid: str) -> ChatEvent | None:
 
 def _fan_name(chat: FanvueChat) -> str:
     return chat.user.nickname or chat.user.display_name or chat.user.handle
+
+
+def _events_of(messages: list[FanvueMessage], fan_uuid: str) -> list[ChatEvent]:
+    events: list[ChatEvent] = []
+    for message in reversed(messages):
+        event = _event(message, fan_uuid)
+        if event is not None:
+            events.append(event)
+    return events
 
 
 def _new_reads(model: ChatModel, scope: ReadScope) -> Iterator[ChatRead]:
@@ -209,7 +219,10 @@ def _new_reads(model: ChatModel, scope: ReadScope) -> Iterator[ChatRead]:
         ):
             return
         events: list[ChatEvent] = []
-        if last.type not in _MASS_TYPES or channel in scope.open_channels:
+        if (
+            last.type not in fanvue_constants().mass_types
+            or channel in scope.open_channels
+        ):
             try:
                 messages = _new_messages(
                     model,
@@ -227,8 +240,7 @@ def _new_reads(model: ChatModel, scope: ReadScope) -> Iterator[ChatRead]:
                     raise
                 continue
             failed = 0
-            found = (_event(m, chat.user.uuid) for m in reversed(messages))
-            events = [event for event in found if event is not None]
+            events = _events_of(messages, chat.user.uuid)
         yield ChatRead(
             channel_id=channel,
             model_username=model.username,

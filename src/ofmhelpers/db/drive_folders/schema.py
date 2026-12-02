@@ -2,10 +2,11 @@
 
 import mimetypes
 from datetime import datetime
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
-FOLDER_MIME = "application/vnd.google-apps.folder"
+from ofmhelpers.db.drive_folders.constants import drive_folders_constants
 
 
 def folder_url(folder_id: str) -> str:
@@ -32,7 +33,10 @@ class DriveFile(BaseModel):
     def _folder_from_mime_type(cls, data: JsonValue) -> JsonValue:
         if isinstance(data, dict) and "is_folder" not in data:
             mime_type = data.get("mimeType", data.get("mime_type", ""))
-            return {**data, "is_folder": mime_type == FOLDER_MIME}
+            return {
+                **data,
+                "is_folder": mime_type == drive_folders_constants().folder_mime,
+            }
         return data
 
     @property
@@ -73,6 +77,13 @@ class UploadPick(BaseModel):
     back_url: str = "/clone"
 
 
+class UploadStatus(StrEnum):
+    QUEUED = "queued"
+    DONE = "done"
+    FAILED = "failed"
+    REMOVED = "removed"
+
+
 class DriveUpload(BaseModel):
     id: int
     job_id: str
@@ -80,7 +91,7 @@ class DriveUpload(BaseModel):
     login_id: int | None = None
     va_id: int | None = None
     folder_name: str
-    status: str
+    status: UploadStatus
     drive_url: str | None = None
     error: str | None = None
 

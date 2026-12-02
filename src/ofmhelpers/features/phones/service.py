@@ -35,6 +35,7 @@ from ofmhelpers.db.tracked_accounts.store import get_account
 from ofmhelpers.features.accounts.tracker import track_login
 from ofmhelpers.features.phones import workbook
 from ofmhelpers.features.phones.catalog.render import render as draw
+from ofmhelpers.features.phones.errors import SecretsUnreadableError
 from ofmhelpers.features.refusals import (
     ConflictError,
     NotFoundError,
@@ -44,9 +45,6 @@ from ofmhelpers.features.refusals import (
 from ofmhelpers.features.storage import jobs as storage_jobs
 lazy from ofmhelpers.db.devices.models import DeviceFields
 lazy from ofmhelpers.features.storage.service import StorageServiceFolders
-
-
-class SecretsUnreadableError(RuntimeError): ...
 
 
 @contextmanager
@@ -119,17 +117,32 @@ def _placing(login_id: int | None, phoneless: list[DeviceLogin]) -> Assigning | 
 
 def page_view(query: PhoneQuery, scope: int) -> PageView:
     devices = store.list_devices(scope)
-    active = [d for d in devices if not d.retired]
+    active = []
+    for device in devices:
+        if not device.retired:
+            active.append(device)
     phoneless = store.phoneless_logins(scope)
+    items = []
+    for active_item in active:
+        if query.matches(active_item):
+            items.append(active_item)
+    items_2 = []
+    for each_d in devices:
+        if each_d.retired:
+            items_2.append(each_d)
+    unique_owners = set()
+    for each_d_2 in active:
+        if each_d_2.owner:
+            unique_owners.add(each_d_2.owner)
     return PageView(
         assigning=_assigning(query.assign, scope) or _placing(query.place, phoneless),
-        devices=query.ordered([d for d in active if query.matches(d)]),
-        retired=query.ordered([d for d in devices if d.retired]),
+        devices=query.ordered(items),
+        retired=query.ordered(items_2),
         phoneless=phoneless,
         archived=store.archived_logins(scope),
         total=len(active),
         logins=sum(len(d.logins) for d in active),
-        owners=sorted({d.owner for d in active if d.owner}, key=str.lower),
+        owners=sorted(unique_owners, key=str.lower),
         sorts=PhoneSort,
         default_sort=PhoneQuery().sort,
         services=services(),
@@ -145,7 +158,10 @@ def drawing(model: str, color: str) -> str:
 
 
 def workbook_of(devices: list[Device], name: str) -> Workbook:
-    active = [d for d in devices if not d.retired]
+    active = []
+    for each_d in devices:
+        if not each_d.retired:
+            active.append(each_d)
     return Workbook(
         content=workbook.build(active),
         name=name,
@@ -345,7 +361,9 @@ class SavedLogin:
         _track(self.login_id, body, revive=False)
 
     def restore(self) -> None:
-        archived = {x.id: x for x in store.archived_logins(self.scope)}
+        archived = {}
+        for login in store.archived_logins(self.scope):
+            archived[login.id] = login
         if self.login_id in archived and not archived[self.login_id].on:
             msg = "No phone has this account any more: add it to a phone instead"
             raise ConflictError(msg)

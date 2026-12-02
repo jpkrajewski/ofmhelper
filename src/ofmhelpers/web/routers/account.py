@@ -70,7 +70,7 @@ def drive_space_now(storage: Storage) -> DriveSpace | None:
     return storage.space.drive_space()
 
 
-@router.post("/password", dependencies=[Can(Action.CHANGE_PASSWORD)])
+@router.post("/password", dependencies=[Can(Action.CHANGE_CREDENTIALS)])
 def change_password(
     request: Request,
     me: CurrentUser,

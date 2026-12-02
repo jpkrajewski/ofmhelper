@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import re
 import subprocess
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +17,7 @@ from ofmhelpers.features.account.keys import Keys
 from ofmhelpers.features.assets.cards import job_assets
 from ofmhelpers.features.assets.manifests import build_ordered_paths, keep_files
 from ofmhelpers.features.assets.store import strip_asset_hash_prefix
+from ofmhelpers.features.clone.constants import clone_constants
 from ofmhelpers.features.clone.export import export_choice
 from ofmhelpers.features.clone_pricing.pricing import clip_duration
 from ofmhelpers.features.clone_pricing.targets import (
@@ -43,8 +43,6 @@ lazy from ofmhelpers.features.storage.service import StorageServiceUploads
 TASK = "clone"
 PREFIX = "/clone"
 FILES_PREFIX = f"{PREFIX}/files"
-SOURCE_THUMB_PX = 400
-_SHA256 = re.compile(r"[0-9a-f]{64}")
 SUBJECT_TASKS = {TASK, "clone_links"}
 
 
@@ -145,54 +143,59 @@ def _require_max_length(paths: list[str], seconds: list[float], limit: int) -> N
             raise CloneRefusedError(msg)
 
 
-def plan_runs(  # noqa: PLR0913
-    choices: RunChoices,
-    prompt: str,
-    *,
-    audio: bool,
-    mirror: bool,
-    images: list[str],
-    videos: list[str],
-    probe: Callable[[str], float],
-) -> list[CloneRun]:
+class RunPlan(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    prompt: str
+    audio: bool
+    mirror: bool
+    images: list[str]
+    videos: list[str]
+    seconds: list[float]
+
+
+def require_media(images: list[str], videos: list[str]) -> None:
     _require_counts(images, videos)
     require_kind(images, FileKind.IMAGE, "The subject")
     require_kind(videos, FileKind.VIDEO, "Videos")
+
+
+def plan_runs(choices: RunChoices, plan: RunPlan) -> list[CloneRun]:
     target = choices.target
-    with ThreadPoolExecutor(settings.web.clone_probe_workers) as pool:
-        seconds = list(pool.map(in_this_trace(probe), videos))
-    _require_max_length(videos, seconds, target.max_reference_s)
-    durations = [clip_duration(target.spec, s) for s in seconds]
+    _require_max_length(plan.videos, plan.seconds, target.max_reference_s)
+    durations: list[int] = []
+    for length in plan.seconds:
+        durations.append(clip_duration(target.spec, length))
+    runs: list[CloneRun] = []
     try:
-        for video, duration in zip(videos, durations, strict=True):
+        for video, duration in zip(plan.videos, durations, strict=True):
             target.spec.check(
                 clone_values(
                     target,
-                    prompt,
+                    plan.prompt,
                     choices.resolution,
                     duration,
-                    audio=audio,
-                    images=images,
+                    audio=plan.audio,
+                    images=plan.images,
                     video=video,
                 ).model_dump(),
             )
+            runs.append(
+                CloneRun(
+                    provider=choices.provider,
+                    model=target.model,
+                    prompt=plan.prompt,
+                    resolution=choices.resolution,
+                    audio=plan.audio,
+                    export=choices.export,
+                    mirror=plan.mirror,
+                    reference_images=plan.images,
+                    duration=duration,
+                    reference_videos=[video],
+                ),
+            )
     except InvalidInputError as exc:
         raise CloneRefusedError(str(exc)) from None
-    return [
-        CloneRun(
-            provider=choices.provider,
-            model=target.model,
-            prompt=prompt,
-            resolution=choices.resolution,
-            audio=audio,
-            export=choices.export,
-            mirror=mirror,
-            reference_images=images,
-            duration=duration,
-            reference_videos=[video],
-        )
-        for video, duration in zip(videos, durations, strict=True)
-    ]
+    return runs
 
 
 class Submit(BaseModel):
@@ -231,33 +234,46 @@ class Submit(BaseModel):
             submitted.resolution,
             self.owner,
         )
-        runs = plan_runs(
-            choices,
-            submitted.prompt,
+        images = self._picked(submitted.image_manifest, submitted.image)
+        videos = self._picked(submitted.videos_manifest, submitted.videos)
+        require_media(images, videos)
+        plan = RunPlan(
+            prompt=submitted.prompt,
             audio=submitted.audio,
             mirror=submitted.mirror,
-            images=self._picked(submitted.image_manifest, submitted.image),
-            videos=self._picked(submitted.videos_manifest, submitted.videos),
-            probe=self.probe,
+            images=images,
+            videos=videos,
+            seconds=self._seconds(videos),
         )
-        return [self._queue(run, choices.api_key) for run in runs]
+        job_ids: list[str] = []
+        for run in plan_runs(choices, plan):
+            job_ids.append(self._queue(run, choices.api_key))
+        return job_ids
+
+    def _seconds(self, videos: list[str]) -> list[float]:
+        with ThreadPoolExecutor(settings.web.clone_probe_workers) as pool:
+            return list(pool.map(in_this_trace(self.probe), videos))
 
 
-def export_label(params: dict[str, Any]) -> str:
-    name = export_choice(params.get("export"), capcut=bool(params.get("capcut")))
+def export_label(job: Job) -> str:
+    name = export_choice(
+        job.params.get("export"),
+        capcut=bool(job.params.get("capcut")),
+    )
     choice = exports().get(name)
     return choice.label if choice else name
 
 
-def source(params: dict[str, Any]) -> CloneSource | None:
-    videos = params.get("reference_videos") or []
+def source(job: Job) -> CloneSource | None:
+    videos = job.params.get("reference_videos") or []
     if not videos:
         return None
     path = Path(str(videos[0]))
     name = strip_asset_hash_prefix(path.name)
     if name == path.name or not path.is_file():
         return None
-    thumb = f"/refs/thumb?path={quote(str(path), safe='')}&size={SOURCE_THUMB_PX}"
+    size = clone_constants().source_thumb_px
+    thumb = f"/refs/thumb?path={quote(str(path), safe='')}&size={size}"
     return CloneSource(name=name, thumb_url=thumb)
 
 
@@ -268,20 +284,26 @@ def card(job: Job, uploads: list[DriveUpload]) -> CloneCard:
         found.assets,
         found.failed_sources,
         {
-            "task_label": export_label(job.params),
+            "task_label": export_label(job),
             "poll_prefix": PREFIX,
             "result_kind": "video",
             "drive_uploads": uploads,
-            "source": source(job.params),
+            "source": source(job),
         },
     )
 
 
 def cards(jobs: list[Job]) -> list[CloneCard]:
     uploads: dict[str, list[DriveUpload]] = {}
-    for upload in upload_store.for_jobs([j.id for j in jobs]):
+    items = []
+    for job in jobs:
+        items.append(job.id)
+    for upload in upload_store.for_jobs(items):
         uploads.setdefault(upload.job_id, []).append(upload)
-    return [card(j, uploads.get(j.id, [])) for j in jobs]
+    cards_2: list[CloneCard] = []
+    for each_j in jobs:
+        cards_2.append(card(each_j, uploads.get(each_j.id, [])))
+    return cards_2
 
 
 def cards_of(job_ids: list[str], actor: str) -> list[CloneCard]:
@@ -295,7 +317,11 @@ def drive_picker(uploads: StorageServiceUploads) -> DrivePicker:
     return DrivePicker(
         drive_targets=sorted(
             found,
-            key=lambda t: (t.waiting is None, t.waiting or 0, -(t.followers or 0)),
+            key=lambda found_item: (
+                found_item.waiting is None,
+                found_item.waiting or 0,
+                -(found_item.followers or 0),
+            ),
         ),
         drive_ready=uploads.connected(),
     )
@@ -315,12 +341,12 @@ def subject_picks(actor: str | frozenset[str], assets_root: Path) -> SubjectPick
     )
     return SubjectPicks(
         last_used=_stored(
-            subjects.last_used_firsts,
+            subjects.last_used_firsts(web.clone_last_subjects * 3),
             assets_root,
             web.clone_last_subjects,
         ),
         most_used=_stored(
-            subjects.most_used_firsts,
+            subjects.most_used_firsts(web.clone_top_subjects * 3),
             assets_root,
             web.clone_top_subjects,
         ),
@@ -331,13 +357,9 @@ def _digest(path: str) -> str:
     return Path(path).name.split("__", 1)[0]
 
 
-def _stored(
-    query: Callable[[int], list[str]],
-    assets_root: Path,
-    limit: int,
-) -> list[str]:
+def _stored(candidates: list[str], assets_root: Path, limit: int) -> list[str]:
     found: list[str] = []
-    for path in query(limit * 3):
+    for path in candidates:
         if len(found) == limit:
             break
         if copy := _stored_copy(path, assets_root):
@@ -353,7 +375,7 @@ def _stored_copy(path: str, assets_root: Path) -> str | None:
     ):
         return kept[0]
     digest = _digest(path)
-    if not _SHA256.fullmatch(digest):
+    if not clone_constants().sha256.fullmatch(digest):
         return None
     others = sorted(str(p) for p in assets_root.glob(f"{digest}__*"))
     return next(iter(keep_files(others, assets_root, FileKind.IMAGE)), None)
@@ -364,7 +386,11 @@ def upload_states(
     actors: Readers,
     team: frozenset[int],
 ) -> list[DriveUpload]:
+    items = []
+    for job_id in job_ids:
+        if get_job(job_id, actors) is not None:
+            items.append(job_id)
     return upload_store.for_jobs(
-        [j for j in job_ids if get_job(j, actors) is not None],
+        items,
         team,
     )

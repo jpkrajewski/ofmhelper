@@ -3,12 +3,11 @@
 import io
 import json
 import logging
-import re
 import threading
 import zipfile
 from functools import lru_cache
 from http import HTTPStatus
-from typing import cast, override
+from typing import override
 lazy from pathlib import Path
 
 import logfire
@@ -26,18 +25,15 @@ lazy from googleapiclient.errors import HttpError
 lazy from googleapiclient.http import HttpRequest, MediaFileUpload, MediaIoBaseUpload
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.drive_folders.schema import (
-    FOLDER_MIME,
-    DriveFile,
-)
-from ofmhelpers.integrations.storage.base import (
+from ofmhelpers.db.drive_folders.constants import drive_folders_constants
+from ofmhelpers.integrations.storage.base import StorageClient
+from ofmhelpers.integrations.storage.errors import (
     DriveAuthError,
     DriveError,
     DriveFullError,
     DriveNotSetUpError,
     FolderGoneError,
     FolderTrashedError,
-    StorageClient,
 )
 from ofmhelpers.integrations.storage.gdrive.constants import gdrive_constants
 from ofmhelpers.integrations.storage.gdrive.models import (
@@ -46,7 +42,7 @@ from ofmhelpers.integrations.storage.gdrive.models import (
     DriveRow,
     DriveRowList,
 )
-from ofmhelpers.integrations.storage.gdrive.sheets import XLSX_MIME, read_xlsx
+from ofmhelpers.integrations.storage.gdrive.sheets import read_xlsx
 from ofmhelpers.integrations.storage.models import (
     DriveDownload,
     DriveFolder,
@@ -56,56 +52,45 @@ from ofmhelpers.integrations.storage.models import (
     DriveThumb,
     FolderItems,
 )
+lazy from ofmhelpers.db.drive_folders.schema import DriveFile
 lazy from ofmhelpers.integrations.storage.gdrive.fake import (
-    FAKE_BOT_EMAIL,
     fake_drive,
     fake_person,
 )
 
 logger = logging.getLogger(__name__)
-
-
-GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105
 SCOPES: tuple[str, ...] = ("https://www.googleapis.com/auth/drive",)
 _CacheKey = tuple[str, float | None, int | None, int]
-_FILE_FIELDS = "id, name, mimeType, webViewLink, hasThumbnail, createdTime, size"
-_THUMB_SIZE = re.compile(r"=s\d+$")
-_THUMB_TIMEOUT_S = 20
-_DOWNLOAD_TIMEOUT_S = 300
-_UPLOAD_CHUNK = 8 * 1024 * 1024
-_PARENTS_PER_QUERY = 40
 
 
 @lru_cache(maxsize=1)
 def _credentials(key_json: str) -> service_account.Credentials:
     try:
-        return cast(
-            "service_account.Credentials",
-            service_account.Credentials.from_service_account_info(  # type: ignore[no-untyped-call]
+        credentials: service_account.Credentials = (
+            service_account.Credentials.from_service_account_info(
                 json.loads(key_json),
                 scopes=SCOPES,
-            ),
+            )
         )
     except (ValueError, KeyError, GoogleAuthError) as exc:
         msg = "OFM_GDRIVE_SERVICE_ACCOUNT is not a service account key (JSON)"
         raise DriveError(msg) from exc
+    return credentials
 
 
 def drive_credentials(refresh_token: str) -> Credentials:
-    s = settings.signin
-    if not s.google_configured or s.google_client_secret is None:
+    signin = settings.signin
+    if not signin.google_configured or signin.google_client_secret is None:
         msg = "Google Drive sign in is not set up"
         raise DriveNotSetUpError(msg)
-    return cast(
-        "Credentials",
-        OAuthCredentials(  # type: ignore[no-untyped-call]
-            token=None,
-            refresh_token=refresh_token,
-            token_uri=GOOGLE_TOKEN_URL,
-            client_id=s.google_client_id,
-            client_secret=s.google_client_secret.get_secret_value(),
-        ),
+    credentials: Credentials = OAuthCredentials(
+        token=None,
+        refresh_token=refresh_token,
+        token_uri=gdrive_constants().google_oauth_endpoint,
+        client_id=signin.google_client_id,
+        client_secret=signin.google_client_secret.get_secret_value(),
     )
+    return credentials
 
 
 def _key() -> str:
@@ -118,27 +103,26 @@ def _key() -> str:
 
 def service_account_email() -> str | None:
     if settings.infra.fake_externals:
-        return FAKE_BOT_EMAIL
+        return gdrive_constants().fake_bot_email
     try:
-        return cast("str", _credentials(_key()).service_account_email)
+        email: str = _credentials(_key()).service_account_email
     except DriveError:
         logger.warning("drive: service account not usable", exc_info=True)
         return None
+    return email
 
 
 def _quoted(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
-_SCOPE_REASONS = frozenset(
-    {"insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "authError"},
-)
-_FULL_REASON = "storageQuotaExceeded"
-
-
 def _reasons(exc: HttpError) -> set[str]:
     details = exc.error_details if isinstance(exc.error_details, list) else []
-    return {str(d["reason"]) for d in details if isinstance(d, dict) and "reason" in d}
+    unique_strs: set[str] = set()
+    for detail in details:
+        if isinstance(detail, dict) and "reason" in detail:
+            unique_strs.add(str(detail["reason"]))
+    return unique_strs
 
 
 def _auth_refused(exc: Exception) -> bool:
@@ -149,13 +133,16 @@ def _auth_refused(exc: Exception) -> bool:
     if exc.resp.status == HTTPStatus.UNAUTHORIZED:
         return True
     return exc.resp.status == HTTPStatus.FORBIDDEN and bool(
-        _reasons(exc) & _SCOPE_REASONS,
+        _reasons(exc) & gdrive_constants().scope_reasons,
     )
 
 
 def _refused(exc: HttpError, what: str) -> DriveError:
     message = f"{what}: Drive refused ({exc.reason})"
-    if _FULL_REASON in _reasons(exc) or "storage quota" in exc.reason.lower():
+    if (
+        gdrive_constants().full_reason in _reasons(exc)
+        or "storage quota" in exc.reason.lower()
+    ):
         return DriveFullError(message)
     return DriveError(message)
 
@@ -232,7 +219,7 @@ class Drive(StorageClient):
             f"Folder {folder_id}",
             DriveRow,
         )
-        if found.trashed or found.mime_type != FOLDER_MIME:
+        if found.trashed or found.mime_type != drive_folders_constants().folder_mime:
             msg = f"Folder {folder_id} is trashed or not a folder"
             raise FolderTrashedError(msg)
         return DriveFolder(id=found.id, name=found.name, parents=found.parents)
@@ -268,19 +255,28 @@ class Drive(StorageClient):
     ) -> list[DriveFile]:
         query = f"'{_quoted(parent_id)}' in parents and trashed = false"
         if folders_only:
-            query += f" and mimeType = '{FOLDER_MIME}'"
-        rows = self._list(query, _FILE_FIELDS, f"Listing folder {parent_id}")
-        return [row.as_file() for row in rows]
+            query += f" and mimeType = '{drive_folders_constants().folder_mime}'"
+        rows = self._list(
+            query,
+            gdrive_constants().file_fields,
+            f"Listing folder {parent_id}",
+        )
+        as_file_results: list[DriveFile] = []
+        for row in rows:
+            as_file_results.append(row.as_file())
+        return as_file_results
 
     @override
     def children_of(self, parent_ids: list[str]) -> DriveListing:
-        found: dict[str, list[DriveFile]] = {p: [] for p in parent_ids}
-        for start in range(0, len(parent_ids), _PARENTS_PER_QUERY):
-            chunk = parent_ids[start : start + _PARENTS_PER_QUERY]
+        found: dict[str, list[DriveFile]] = {}
+        for parent_id in parent_ids:
+            found[parent_id] = []
+        for start in range(0, len(parent_ids), gdrive_constants().parents_per_query):
+            chunk = parent_ids[start : start + gdrive_constants().parents_per_query]
             either = " or ".join(f"'{_quoted(p)}' in parents" for p in chunk)
             rows = self._list(
                 f"({either}) and trashed = false",
-                f"{_FILE_FIELDS}, parents",
+                f"{gdrive_constants().file_fields}, parents",
                 f"Listing {len(chunk)} folders",
             )
             for row in rows:
@@ -288,15 +284,19 @@ class Drive(StorageClient):
                 for parent in item.parents:
                     if parent in found:
                         found[parent].append(item)
+        folders = []
+        for found_item, found_items in found.items():
+            folders.append(FolderItems(folder_id=found_item, items=found_items))
         return DriveListing(
-            folders=[FolderItems(folder_id=p, items=found[p]) for p in found],
+            folders=folders,
         )
 
     @override
     def find_folder(self, parent_id: str, name: str) -> DriveFolder | None:
         query = (
             f"'{_quoted(parent_id)}' in parents and name = '{_quoted(name)}'"
-            f" and mimeType = '{FOLDER_MIME}' and trashed = false"
+            f" and mimeType = '{drive_folders_constants().folder_mime}' and trashed = "
+            "false"
         )
         rows = self._list(query, "id, name, createdTime", f"Finding {name!r}")
         if not rows:
@@ -306,7 +306,11 @@ class Drive(StorageClient):
 
     @override
     def create_folder(self, parent_id: str, name: str) -> DriveFolder:
-        body = {"name": name, "mimeType": FOLDER_MIME, "parents": [parent_id]}
+        body = {
+            "name": name,
+            "mimeType": drive_folders_constants().folder_mime,
+            "parents": [parent_id],
+        }
         made = self._run(
             self._files.create(body=body, fields="id, name", supportsAllDrives=True),
             f"Creating {name!r}",
@@ -339,7 +343,9 @@ class Drive(StorageClient):
         found = self._run(
             self._files.get(
                 fileId=file_id,
-                fields=f"{_FILE_FIELDS}, parents, thumbnailLink, ownedByMe, trashed",
+                fields=f"{gdrive_constants().file_fields}, parents, thumbnailLink, "
+                "o"
+                "wnedByMe, trashed",
                 supportsAllDrives=True,
             ),
             f"File {file_id}",
@@ -354,9 +360,10 @@ class Drive(StorageClient):
     def find_file(self, parent_id: str, name: str) -> DriveFile | None:
         query = (
             f"'{_quoted(parent_id)}' in parents and name = '{_quoted(name)}'"
-            f" and mimeType != '{FOLDER_MIME}' and trashed = false"
+            f" and mimeType != '{drive_folders_constants().folder_mime}' and trashed "
+            "= false"
         )
-        rows = self._list(query, _FILE_FIELDS, f"Finding {name!r}")
+        rows = self._list(query, gdrive_constants().file_fields, f"Finding {name!r}")
         if not rows:
             return None
         oldest = min(rows, key=lambda row: row.created_time)
@@ -366,7 +373,10 @@ class Drive(StorageClient):
     def sheet(self, file_id: str) -> DriveSheet:
         what = f"Sheet {file_id}"
         try:
-            content = self._files.export(fileId=file_id, mimeType=XLSX_MIME).execute(
+            content = self._files.export(
+                fileId=file_id,
+                mimeType=gdrive_constants().xlsx_mime,
+            ).execute(
                 num_retries=self._retries,
             )
         except (
@@ -392,7 +402,10 @@ class Drive(StorageClient):
 
     @override
     def create_sheet(self, parent_id: str, name: str, content: bytes) -> DriveFile:
-        media = MediaIoBaseUpload(io.BytesIO(content), mimetype=XLSX_MIME)
+        media = MediaIoBaseUpload(
+            io.BytesIO(content),
+            mimetype=gdrive_constants().xlsx_mime,
+        )
         made = self._run(
             self._files.create(
                 body={
@@ -401,7 +414,7 @@ class Drive(StorageClient):
                     "mimeType": gdrive_constants().sheet_mime,
                 },
                 media_body=media,
-                fields=f"{_FILE_FIELDS}, parents",
+                fields=f"{gdrive_constants().file_fields}, parents",
                 supportsAllDrives=True,
             ),
             f"Making the sheet {name!r}",
@@ -415,10 +428,10 @@ class Drive(StorageClient):
     def thumbnail(self, item: DriveFile, px: int) -> DriveThumb | None:
         if not item.thumbnail_link:
             return None
-        url = _THUMB_SIZE.sub(f"=s{px}", item.thumbnail_link)
+        url = gdrive_constants().thumb_size.sub(f"=s{px}", item.thumbnail_link)
         try:
-            with AuthorizedSession(self._credentials) as session:  # type: ignore[no-untyped-call]
-                response = session.get(url, timeout=_THUMB_TIMEOUT_S)
+            with AuthorizedSession(self._credentials) as session:
+                response = session.get(url, timeout=gdrive_constants().thumb_timeout_s)
         except (GoogleAuthError, OSError) as exc:
             raise _failure(exc, f"Preview of {item.id}") from exc
         if response.status_code != HTTPStatus.OK:
@@ -438,11 +451,11 @@ class Drive(StorageClient):
         item = self.file(file_id)
         url = f"https://www.googleapis.com/drive/v3/files/{file_id}"
         try:
-            with AuthorizedSession(self._credentials) as session:  # type: ignore[no-untyped-call]
+            with AuthorizedSession(self._credentials) as session:
                 response = session.get(
                     url,
                     params={"alt": "media", "supportsAllDrives": "true"},
-                    timeout=_DOWNLOAD_TIMEOUT_S,
+                    timeout=gdrive_constants().download_timeout_s,
                 )
         except (GoogleAuthError, OSError) as exc:
             raise _failure(exc, f"Download of {file_id}") from exc
@@ -463,7 +476,7 @@ class Drive(StorageClient):
             str(path),
             mimetype=mime_type,
             resumable=True,
-            chunksize=_UPLOAD_CHUNK,
+            chunksize=gdrive_constants().upload_chunk,
         )
         with logfire.span(
             "drive upload {name}",
@@ -474,7 +487,7 @@ class Drive(StorageClient):
                 self._files.create(
                     body={"name": name, "parents": [parent_id]},
                     media_body=media,
-                    fields=f"{_FILE_FIELDS}, parents",
+                    fields=f"{gdrive_constants().file_fields}, parents",
                     supportsAllDrives=True,
                 ),
                 f"Uploading {name!r}",
@@ -519,14 +532,14 @@ _THREAD = _PerThread()
 def connect(*, interactive: bool = False) -> StorageClient:
     if settings.infra.fake_externals:
         return fake_drive()
-    s = settings.gdrive
+    gdrive = settings.gdrive
     key = _key()
     timeout_s, retries = (
-        (s.interactive_timeout_s, s.interactive_retries)
+        (gdrive.interactive_timeout_s, gdrive.interactive_retries)
         if interactive
         else (None, None)
     )
-    cache_key: _CacheKey = (key, timeout_s, retries, s.retries)
+    cache_key: _CacheKey = (key, timeout_s, retries, gdrive.retries)
     drives = _THREAD.drives
     if cache_key not in drives:
         drives[cache_key] = Drive(
@@ -540,14 +553,14 @@ def connect(*, interactive: bool = False) -> StorageClient:
 def connect_as(refresh_token: str, *, interactive: bool = False) -> StorageClient:
     if settings.infra.fake_externals:
         return fake_person(refresh_token)
-    s = settings.gdrive
+    gdrive = settings.gdrive
     timeout_s, retries = (
-        (s.interactive_timeout_s, s.interactive_retries)
+        (gdrive.interactive_timeout_s, gdrive.interactive_retries)
         if interactive
         else (None, None)
     )
     drives = _THREAD.people
-    key = (refresh_token, timeout_s, retries, s.retries)
+    key = (refresh_token, timeout_s, retries, gdrive.retries)
     if key not in drives:
         drives[key] = Drive(
             drive_credentials(refresh_token),

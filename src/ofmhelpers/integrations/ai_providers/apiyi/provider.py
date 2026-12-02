@@ -7,6 +7,7 @@ lazy from pathlib import Path
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.ai_providers.apiyi.client import ApiyiClient
+from ofmhelpers.integrations.ai_providers.apiyi.constants import apiyi_constants
 from ofmhelpers.integrations.ai_providers.apiyi.families import (
     families,
     family_for,
@@ -20,7 +21,6 @@ from ofmhelpers.integrations.ai_providers.apiyi.keys import (
     slot_listing,
     slot_of,
 )
-from ofmhelpers.integrations.ai_providers.apiyi.models import PROVIDER
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import ProviderError
@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 class ApiyiProvider(Provider):
     name = ProviderType.APIYI
-    label = PROVIDER
+    label = apiyi_constants().provider
 
     def __init__(self, api_key: str) -> None:
         super().__init__(api_key)

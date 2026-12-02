@@ -13,7 +13,7 @@ def use(user_id: int, provider: StorageProvider) -> None:
     current = users.get_user(user_id)
     if current is None or current.storage_provider != provider:
         users.set_storage_provider(user_id, provider)
-    users.set_drive_root(user_id, None)
+    users.set_drive_root(user_id, folder_id=None)
     try:
         storage_jobs.queue_sync(user_id)
     except Exception:

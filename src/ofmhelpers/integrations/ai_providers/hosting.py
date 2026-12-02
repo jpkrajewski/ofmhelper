@@ -9,6 +9,7 @@ from redis.exceptions import RedisError
 
 from ofmhelpers.cache import get_redis
 from ofmhelpers.config import settings
+from ofmhelpers.integrations.ai_providers.constants import ai_providers_constants
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderInputError,
     ProviderUnavailableError,
@@ -18,12 +19,9 @@ from ofmhelpers.integrations.ai_providers.uploads import memoized
 logger = logging.getLogger(__name__)
 
 HOSTED_PATH = "/files/ai"
-_PREFIX = "aigen:hosted:"
-_TOKEN_BYTES = 32
 _TOKEN_CHARS = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-",
 )
-_TOKEN_MAX = 64
 
 
 def public_base() -> str:
@@ -55,9 +53,13 @@ def link(path: Path, label: str, reuse_s: int) -> str:
 
 
 def _new_link(base: str, path: Path, ttl_s: int) -> str:
-    token = secrets.token_urlsafe(_TOKEN_BYTES)
+    token = secrets.token_urlsafe(ai_providers_constants().token_bytes)
     try:
-        get_redis().set(f"{_PREFIX}{token}", str(path.resolve()), ex=ttl_s)
+        get_redis().set(
+            f"{ai_providers_constants().prefix}{token}",
+            str(path.resolve()),
+            ex=ttl_s,
+        )
     except RedisError as exc:
         msg = f"Could not share {path.name}: Redis unavailable"
         raise ProviderUnavailableError(msg, maybe_made=False) from exc
@@ -71,10 +73,14 @@ def _token_of(url: str) -> str:
 
 
 def hosted_file(token: str) -> Path | None:
-    if not token or len(token) > _TOKEN_MAX or not set(token) <= _TOKEN_CHARS:
+    if (
+        not token
+        or len(token) > ai_providers_constants().token_max
+        or not set(token) <= _TOKEN_CHARS
+    ):
         return None
     try:
-        found = get_redis().get(f"{_PREFIX}{token}")
+        found = get_redis().get(f"{ai_providers_constants().prefix}{token}")
     except RedisError:
         logger.warning("hosted file lookup unavailable (Redis)", exc_info=True)
         return None

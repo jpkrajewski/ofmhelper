@@ -18,8 +18,9 @@ from ofmhelpers.features.clone_links.ai_check import check as check_module
 from ofmhelpers.features.clone_links.constants import clone_links_constants
 from ofmhelpers.features.clone_links.folders import folder_for
 from ofmhelpers.integrations.llm.base import Answered
-from ofmhelpers.integrations.llm.gemini.fake import FAKE_KEY, FAKE_KEY_2, fake_gemini
-from ofmhelpers.integrations.llm.groq.fake import FAKE_KEY as GROQ_KEY
+from ofmhelpers.integrations.llm.gemini.constants import gemini_constants
+from ofmhelpers.integrations.llm.gemini.fake import fake_gemini
+from ofmhelpers.integrations.llm.groq.constants import groq_constants
 from ofmhelpers.integrations.llm.groq.fake import fake_groq
 from ofmhelpers.integrations.llm.registry import LLMFactory
 from ofmhelpers.media import fake_media
@@ -34,7 +35,7 @@ QUOTA = (429, "RESOURCE_EXHAUSTED", "Quota exceeded")
 
 @pytest.fixture
 def video(fake_externals, monkeypatch, tmp_path) -> Path:
-    monkeypatch.setenv("GEMINI_API_KEY", FAKE_KEY)
+    monkeypatch.setenv("GEMINI_API_KEY", gemini_constants().fake_key)
     monkeypatch.setenv("OFM_LLM_RETRIES", "0")
     path = tmp_path / "reel.mp4"
     path.write_bytes(fake_media.mp4())
@@ -183,38 +184,52 @@ def test_a_model_out_of_quota_hands_the_check_to_the_next_gemini(video):
 
 
 def test_a_key_out_of_quota_hands_the_same_model_to_the_next_key(video, monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", f"{FAKE_KEY},{FAKE_KEY_2}")
+    monkeypatch.setenv(
+        "GEMINI_API_KEY",
+        f"{gemini_constants().fake_key},{gemini_constants().fake_key_2}",
+    )
     fake_gemini().fail_next(*QUOTA)
 
     found = check_clone(video)
 
     assert found.error is None
     assert found.model == "gemini-3.6-flash"
-    assert fake_gemini().keys == [FAKE_KEY, FAKE_KEY_2]
+    assert fake_gemini().keys == [
+        gemini_constants().fake_key,
+        gemini_constants().fake_key_2,
+    ]
 
 
 def test_an_overloaded_model_goes_to_the_next_model_not_the_next_key(
     video,
     monkeypatch,
 ):
-    monkeypatch.setenv("GEMINI_API_KEY", f"{FAKE_KEY},{FAKE_KEY_2}")
+    monkeypatch.setenv(
+        "GEMINI_API_KEY",
+        f"{gemini_constants().fake_key},{gemini_constants().fake_key_2}",
+    )
     fake_gemini().fail_next(503, "UNAVAILABLE", "This model is overloaded")
 
     found = check_clone(video)
 
     assert found.error is None
     assert fake_gemini().models == ["gemini-3.6-flash", "gemini-3.8-flash"]
-    assert fake_gemini().keys == [FAKE_KEY, FAKE_KEY]
+    assert fake_gemini().keys == [
+        gemini_constants().fake_key,
+        gemini_constants().fake_key,
+    ]
 
 
 def test_a_rejected_key_hands_over_to_the_next_key(video, monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", f"revoked-key, {FAKE_KEY}")
+    monkeypatch.setenv("GEMINI_API_KEY", f"revoked-key, {gemini_constants().fake_key}")
 
     found = check_clone(video)
 
     assert found.error is None
     assert found.model == "gemini-3.6-flash"
-    assert fake_gemini().keys == [FAKE_KEY], "the revoked key got no answer"
+    assert fake_gemini().keys == [gemini_constants().fake_key], (
+        "the revoked key got no answer"
+    )
 
 
 def test_every_gemini_out_of_quota_is_an_error_and_groq_never_judges(
@@ -222,7 +237,7 @@ def test_every_gemini_out_of_quota_is_an_error_and_groq_never_judges(
     monkeypatch,
     caplog,
 ):
-    monkeypatch.setenv("GROQ_API_KEY", GROQ_KEY)
+    monkeypatch.setenv("GROQ_API_KEY", groq_constants().fake_key)
     for _ in range(4):
         fake_gemini().fail_next(*QUOTA)
 
@@ -251,7 +266,7 @@ def test_every_gemini_out_of_quota_is_an_error_and_groq_never_judges(
 
 def test_an_image_only_provider_in_the_chain_is_skipped(video, monkeypatch):
     monkeypatch.setenv("LLM_FALLBACK_VIDEO", "groq")
-    monkeypatch.setenv("GROQ_API_KEY", GROQ_KEY)
+    monkeypatch.setenv("GROQ_API_KEY", groq_constants().fake_key)
     fake_gemini().fail_next(*QUOTA)
 
     found = check_clone(video)
@@ -267,7 +282,7 @@ def test_an_image_only_provider_in_the_chain_is_skipped(video, monkeypatch):
 def test_a_chain_of_image_only_providers_is_a_setup_error(video, monkeypatch):
     monkeypatch.setenv("LLM_DEFAULT_VIDEO", "groq")
     monkeypatch.setenv("LLM_FALLBACK_VIDEO", "cerebras")
-    monkeypatch.setenv("GROQ_API_KEY", GROQ_KEY)
+    monkeypatch.setenv("GROQ_API_KEY", groq_constants().fake_key)
 
     found = check_clone(video)
 

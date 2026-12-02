@@ -37,7 +37,7 @@ from ofmhelpers.features.chatting.webhooks import (
 )
 from ofmhelpers.features.trials.constants import TrialsPhase
 from ofmhelpers.features.trials.tasks import Made
-from ofmhelpers.integrations.chat_source import ChatSourceError
+from ofmhelpers.integrations.errors import ChatSourceError
 from ofmhelpers.integrations.fanvue.source import FanvueSource
 from ofmhelpers.integrations.stacked.client import StackedClient, reach
 from ofmhelpers.integrations.stacked.errors import StackedAuthError

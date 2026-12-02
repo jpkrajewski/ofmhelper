@@ -5,8 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 lazy from pydantic import JsonValue
 
-TWEET = "tweet"
-MOCK_TWEET = "mock_tweet"
+from ofmhelpers.integrations.apify.constants import apify_constants
 
 
 class _Item(BaseModel):
@@ -69,7 +68,7 @@ class ApifyTweet(_Item):
     @property
     def own_post(self) -> bool:
         return (
-            self.type == TWEET
+            self.type == apify_constants().tweet
             and self.id.isdigit()
             and self.created_at is not None
             and self.author is not None

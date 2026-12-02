@@ -2,38 +2,35 @@
 
 import argparse
 import hashlib
-import json
 import random
 import time
+from abc import ABC, abstractmethod
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from pathlib import Path
 from statistics import mean
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 import optuna
 from pydantic import BaseModel
 
 from ofmhelpers.media.repurpose.lab.calibrate import Calibration, cross_pairs
-from ofmhelpers.media.repurpose.lab.measure import Measurement, measure
-from ofmhelpers.media.repurpose.lab.space import BY_NAME, OVER_CAP, Part, knobs
+from ofmhelpers.media.repurpose.lab.constants import lab_constants
+from ofmhelpers.media.repurpose.lab.measure import (
+    Measurement,
+    Throw,
+    measure,
+    measured,
+)
+from ofmhelpers.media.repurpose.lab.space import Part, Strengths, knobs
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
-
-VMAF_DROP = 3.0
-_DEFAULT_BASELINE = 95.0
-_SEEDS = {"video": 16, "audio": 8}
-_ABLATION_STEPS = (1 / 3, 2 / 3, 1.0, OVER_CAP)
-_RANDOM_ON = 0.35
-_PHASE_ENDS = {"ablation": 0.35, "random": 0.60, "search": 1.0}
+    from collections.abc import Iterator
 
 
 class Job(BaseModel):
-    trial: str
+    throw: Throw
     phase: str
-    part: Part
-    strengths: dict[str, float]
-    sample: str
+    sample: Path
     seed: int
     study_trial: int | None = None
 
@@ -42,43 +39,41 @@ def _seed(trial: str, clip: str) -> int:
     return int(hashlib.sha256(f"{trial}|{clip}".encode()).hexdigest()[:8], 16)
 
 
-def _jobs(  # noqa: PLR0913, PLR0917
-    trial: str,
+def _jobs(
+    throw: Throw,
     phase: str,
-    part: Part,
-    strengths: dict[str, float],
     clips: list[Path],
     study_trial: int | None = None,
 ) -> list[Job]:
-    return [
-        Job(
-            trial=trial,
-            phase=phase,
-            part=part,
-            strengths=strengths,
-            sample=str(c),
-            seed=_seed(trial, c.name),
-            study_trial=study_trial,
+    planned: list[Job] = []
+    for clip in clips:
+        planned.append(
+            Job(
+                throw=throw,
+                phase=phase,
+                sample=clip,
+                seed=_seed(throw.trial, clip.name),
+                study_trial=study_trial,
+            ),
         )
-        for c in clips
-    ]
+    return planned
 
 
 def ablation(clips: list[Path]) -> Iterator[Job]:
     pair = clips[:2]
     for part in Part:
-        yield from _jobs(f"base_{part.value}", "baseline", part, {}, pair)
+        baseline = Throw(trial=f"base_{part.value}", part=part, strengths=Strengths({}))
+        yield from _jobs(baseline, "baseline", pair)
     for part in Part:
         for knob in knobs(part):
-            for step in _ABLATION_STEPS:
+            for step in (1 / 3, 2 / 3, 1.0, lab_constants().over_cap):
                 s = round(knob.cap * step, 5)
-                yield from _jobs(
-                    f"abl_{knob.name}_{step:.2f}",
-                    "ablation",
-                    part,
-                    {knob.name: s},
-                    pair,
+                alone = Throw(
+                    trial=f"abl_{knob.name}_{step:.2f}",
+                    part=part,
+                    strengths=Strengths({knob.name: s}),
                 )
+                yield from _jobs(alone, "ablation", pair)
 
 
 def throws(clips: list[Path], rng: random.Random) -> Iterator[Job]:
@@ -86,19 +81,27 @@ def throws(clips: list[Path], rng: random.Random) -> Iterator[Job]:
     while True:
         n += 1
         part = Part.AUDIO if n % 3 == 0 else Part.VIDEO
-        strengths = {
-            k.name: round(k.cap * rng.uniform(0.2, OVER_CAP), 5)
-            for k in knobs(part)
-            if rng.random() < _RANDOM_ON
-        }
-        yield from _jobs(f"rnd_{n}", "random", part, strengths, rng.sample(clips, 2))
+        picked: dict[str, float] = {}
+        for knob in knobs(part):
+            if rng.random() < lab_constants().random_on:
+                picked[knob.name] = round(
+                    knob.cap * rng.uniform(0.2, lab_constants().over_cap),
+                    5,
+                )
+        thrown = Throw(trial=f"rnd_{n}", part=part, strengths=Strengths(picked))
+        yield from _jobs(thrown, "random", rng.sample(clips, 2))
 
 
-class Searcher:
+class MeasurementSink(ABC):
+    @abstractmethod
+    def done(self, job: Job, result: Measurement) -> None: ...
+
+
+class Searcher(MeasurementSink):
     def __init__(self, clips: list[Path], seed: int, baseline: float) -> None:
         self.clips = clips
         self.baseline = baseline
-        self.rng = random.Random(seed)  # noqa: S311 - sampling, not cryptography
+        self.rng = random.Random(seed)
         self.studies = {
             Part.VIDEO: optuna.create_study(
                 directions=["minimize", "maximize"],
@@ -122,23 +125,26 @@ class Searcher:
             trial = self.studies[part].ask()
             strengths = {}
             for k in knobs(part):
-                on = trial.suggest_categorical(f"{k.name}_on", [False, True])
-                s = trial.suggest_float(k.name, 0.15 * k.cap, k.cap)
-                if on:
-                    strengths[k.name] = round(s, 5)
+                suggest_categorical = trial.suggest_categorical(
+                    f"{k.name}_on",
+                    [False, True],
+                )
+                suggest_float = trial.suggest_float(k.name, 0.15 * k.cap, k.cap)
+                if suggest_categorical:
+                    strengths[k.name] = round(suggest_float, 5)
             picked = self.rng.sample(self.clips, min(3, len(self.clips)))
             self.open[(part, trial.number)] = (trial, [], len(picked))
-            yield from _jobs(
-                f"opt_{part.value}_{trial.number}",
-                "search",
-                part,
-                strengths,
-                picked,
-                trial.number,
+            asked = Throw(
+                trial=f"opt_{part.value}_{trial.number}",
+                part=part,
+                strengths=Strengths(strengths),
             )
+            yield from _jobs(asked, "search", picked, trial.number)
 
+    @override
     def done(self, job: Job, result: Measurement) -> None:
-        key = (job.part, job.study_trial or 0)
+        part = job.throw.part
+        key = (part, job.study_trial or 0)
         if job.study_trial is None or key not in self.open:
             return
         trial, got, want = self.open[key]
@@ -146,13 +152,16 @@ class Searcher:
         if len(got) < want:
             return
         del self.open[key]
-        study = self.studies[job.part]
+        study = self.studies[part]
         if any(m.error for m in got):
             study.tell(trial, state=optuna.trial.TrialState.FAIL)
             return
-        if job.part is Part.VIDEO:
+        if part is Part.VIDEO:
             vmaf = mean(m.vmaf or 0 for m in got)
-            trial.set_constraint("vmaf_floor", self.baseline - VMAF_DROP - vmaf)
+            trial.set_constraint(
+                "vmaf_floor",
+                self.baseline - lab_constants().vmaf_drop - vmaf,
+            )
             study.tell(trial, [mean(_found(m) for m in got), min(vmaf, self.baseline)])
         else:
             study.tell(
@@ -163,39 +172,65 @@ class Searcher:
                 ],
             )
 
-    def seed(self, results: Path) -> int:
-        rows: dict[str, list[dict[str, Any]]] = {}
-        for line in results.read_text(encoding="utf-8").splitlines():
-            row = json.loads(line)
-            if row["phase"] == "random" and not row["error"]:
-                rows.setdefault(row["trial"], []).append(row)
-        ranked: dict[Part, list[tuple[float, dict[str, float]]]] = {p: [] for p in Part}
-        for found in rows.values():
-            strengths = found[0]["strengths"]
-            if any(s > BY_NAME[k].cap for k, s in strengths.items()):
+    def _ranked(self, results: Path) -> list[_Ranked]:
+        trials: dict[str, list[Measurement]] = {}
+        for row in measured(results):
+            if row.phase == "random" and not row.error:
+                trials.setdefault(row.trial, []).append(row)
+        ranked: list[_Ranked] = []
+        for found in trials.values():
+            first = found[0]
+            if first.strengths.over_cap():
                 continue
-            part = Part(found[0]["part"])
-            if part is Part.VIDEO:
-                if mean(r["vmaf"] or 0 for r in found) < self.baseline - VMAF_DROP:
-                    continue
-                score = mean(mean(r["video"].values() or [0]) for r in found)
-            else:
-                score = mean(r["audio"] or 0 for r in found)
-            ranked[part].append((score, strengths))
+            score = self._score(first.part, found)
+            if score is not None:
+                ranked.append(
+                    _Ranked(score=score, part=first.part, strengths=first.strengths),
+                )
+        return ranked
+
+    def _score(self, part: Part, found: list[Measurement]) -> float | None:
+        vmafs: list[float] = []
+        caught: list[float] = []
+        heard: list[float] = []
+        for row in found:
+            vmafs.append(row.vmaf or 0)
+            caught.append(mean(row.video.values() or [0]))
+            heard.append(row.audio or 0)
+        if part is Part.AUDIO:
+            return mean(heard)
+        if mean(vmafs) < self.baseline - lab_constants().vmaf_drop:
+            return None
+        return mean(caught)
+
+    def seed(self, results: Path) -> int:
+        ranked = sorted(self._ranked(results), key=lambda found: found.score)
         count = 0
-        for part, best in ranked.items():
-            for _, strengths in sorted(best, key=lambda b: b[0])[: _SEEDS[part.value]]:
+        for part in Part:
+            taken = 0
+            for found in ranked:
+                if found.part is not part or taken >= lab_constants().seeds[part.value]:
+                    continue
                 params: dict[str, Any] = {}
-                for k in knobs(part):
-                    on = k.name in strengths
-                    params[f"{k.name}_on"] = on
-                    params[k.name] = min(
-                        max(strengths.get(k.name, 0.5 * k.cap), 0.15 * k.cap),
-                        k.cap,
+                for knob in knobs(part):
+                    params[f"{knob.name}_on"] = knob.name in found.strengths.root
+                    params[knob.name] = min(
+                        max(
+                            found.strengths.root.get(knob.name, 0.5 * knob.cap),
+                            0.15 * knob.cap,
+                        ),
+                        knob.cap,
                     )
                 self.studies[part].enqueue_trial(params)
+                taken += 1
                 count += 1
         return count
+
+
+class _Ranked(BaseModel):
+    score: float
+    part: Part
+    strengths: Strengths
 
 
 def _found(m: Measurement) -> float:
@@ -204,40 +239,29 @@ def _found(m: Measurement) -> float:
 
 def baseline_vmaf(results: Path) -> float:
     if not results.exists():
-        return _DEFAULT_BASELINE
-    got = [
-        row["vmaf"]
-        for line in results.read_text(encoding="utf-8").splitlines()
-        if (row := json.loads(line))["trial"] == "base_video" and row["vmaf"]
-    ]
-    return round(mean(got), 2) if got else _DEFAULT_BASELINE
+        return lab_constants().default_baseline
+    got: list[float] = []
+    for row in measured(results):
+        if row.trial == "base_video" and row.vmaf:
+            got.append(row.vmaf)
+    return round(mean(got), 2) if got else lab_constants().default_baseline
 
 
 class Runner:
-    def __init__(self, workers: int, results: Path) -> None:
+    def __init__(self, workers: int, results: Path, sink: MeasurementSink) -> None:
         self.pool = ProcessPoolExecutor(workers)
         self.room = workers + 4
         self.results = results
+        self.sink = sink
         self.inflight: dict[Future[Measurement], Job] = {}
         self.count = 0
+        self.started = time.monotonic()
 
     def submit(self, job: Job) -> None:
-        future = self.pool.submit(
-            measure,
-            job.trial,
-            job.strengths,
-            job.part,
-            Path(job.sample),
-            job.seed,
-        )
+        future = self.pool.submit(measure, job.throw, job.sample, job.seed)
         self.inflight[future] = job
 
-    def collect(
-        self,
-        on_done: Callable[[Job, Measurement], None],
-        *,
-        block: bool,
-    ) -> None:
+    def collect(self, *, block: bool) -> None:
         if not self.inflight:
             return
         finished, _ = wait(
@@ -249,31 +273,31 @@ class Runner:
             for future in finished:
                 job = self.inflight.pop(future)
                 result = future.result()
-                row = {
-                    **result.model_dump(mode="json"),
-                    "phase": job.phase,
-                    "strengths": job.strengths,
-                }
-                out.write(json.dumps(row) + "\n")
+                result.phase = job.phase
+                out.write(result.model_dump_json() + "\n")
                 self.count += 1
-                on_done(job, result)
+                self.sink.done(job, result)
+                self._progress(job)
 
-    def phase(
-        self,
-        jobs: Iterator[Job],
-        until: float,
-        on_done: Callable[[Job, Measurement], None],
-    ) -> None:
+    def _progress(self, job: Job) -> None:
+        if self.count % 25 == 0:
+            print(
+                f"{time.monotonic() - self.started:6.0f}s  "
+                f"{self.count} measured  ({job.phase})",
+                flush=True,
+            )
+
+    def phase(self, jobs: Iterator[Job], until: float) -> None:
         for job in jobs:
             while len(self.inflight) >= self.room:
-                self.collect(on_done, block=True)
+                self.collect(block=True)
             if time.monotonic() >= until:
                 return
             self.submit(job)
 
-    def finish(self, on_done: Callable[[Job, Measurement], None]) -> None:
+    def finish(self) -> None:
         while self.inflight:
-            self.collect(on_done, block=True)
+            self.collect(block=True)
         self.pool.shutdown()
 
 
@@ -314,34 +338,28 @@ def main(argv: list[str] | None = None) -> None:
     started = time.monotonic()
     budget = args.minutes * 60
     results = args.out / "results.jsonl"
-    runner = Runner(args.workers, results)
     baseline = baseline_vmaf(results)
     searcher = Searcher(clips, args.seed, baseline)
+    runner = Runner(args.workers, results, searcher)
     wanted = args.phases.split(",")
     if "random" not in wanted and results.exists():
         print(f"seeded {searcher.seed(results)} trials", flush=True)
-    print(f"VMAF baseline {baseline}, floor {baseline - VMAF_DROP}", flush=True)
-
-    def on_done(job: Job, result: Measurement) -> None:
-        searcher.done(job, result)
-        if runner.count % 25 == 0:
-            print(
-                f"{time.monotonic() - started:6.0f}s  "
-                f"{runner.count} measured  ({job.phase})",
-                flush=True,
-            )
+    print(
+        f"VMAF baseline {baseline}, floor {baseline - lab_constants().vmaf_drop}",
+        flush=True,
+    )
 
     phases = {
         "ablation": ablation(clips),
-        "random": throws(clips, random.Random(args.seed)),  # noqa: S311 - sampling
+        "random": throws(clips, random.Random(args.seed)),
         "search": searcher.jobs(),
     }
     for name, jobs in phases.items():
         if name not in wanted:
             continue
         print(f"phase {name}", flush=True)
-        runner.phase(jobs, started + budget * _PHASE_ENDS[name], on_done)
-    runner.finish(on_done)
+        runner.phase(jobs, started + budget * lab_constants().phase_ends[name])
+    runner.finish()
     print(
         f"done: {runner.count} measurements in {time.monotonic() - started:.0f}s",
         flush=True,

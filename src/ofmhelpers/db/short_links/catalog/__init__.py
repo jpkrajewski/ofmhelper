@@ -6,6 +6,7 @@ from types import MappingProxyType
 
 from pydantic import TypeAdapter
 
+from ofmhelpers.db.documents.short_links import Usage
 from ofmhelpers.db.short_links.catalog.schema import (
     DayStat,
     HourStat,
@@ -16,7 +17,6 @@ from ofmhelpers.db.short_links.catalog.schema import (
     RemoteLink,
     SlugRules,
     Target,
-    Usage,
 )
 
 __all__ = [

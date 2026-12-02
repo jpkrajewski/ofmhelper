@@ -2,13 +2,8 @@
 
 from pydantic import BaseModel, Field
 
-from ofmhelpers.db.clone_ai_checks.schema import (
-    CloneAiCheck,
-    ErrorKind,
-    Glitch,
-    GlitchSeverity,
-    Verdict,
-)
+from ofmhelpers.db.clone_ai_checks.schema import CloneAiCheck, ErrorKind, Verdict
+from ofmhelpers.db.documents.clone_ai_checks import Glitch, GlitchSeverity
 
 __all__ = ["CloneAiCheck", "CloneAiVerdict", "ErrorKind", "Glitch", "Verdict"]
 

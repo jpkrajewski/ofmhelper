@@ -1,9 +1,9 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
+from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 from pathlib import Path
-lazy from collections.abc import Callable
 
 from ofmhelpers.db.cookies import store as login_cookies
 from ofmhelpers.db.downloads import store
@@ -28,7 +28,7 @@ def _on_disk(result: DownloadResult | None) -> bool:
 
 def _team_of(user_id: int | None) -> frozenset[int]:
     user = users.get_user(user_id) if user_id is not None else None
-    return viewer_for(user, None).team_ids if user is not None else frozenset()
+    return viewer_for(user, viewing=None).team_ids if user is not None else frozenset()
 
 
 def _already_here(user_id: int | None, urls: list[str]) -> list[DownloadResult]:
@@ -37,15 +37,26 @@ def _already_here(user_id: int | None, urls: list[str]) -> list[DownloadResult]:
     found: dict[str, list[Path]] = {}
     for file in store.stored_by(_team_of(user_id), urls):
         found.setdefault(file.url, []).append(Path(file.file_path))
-    return [
-        DownloadResult(url=url, success=True, output_paths=paths)
-        for url, paths in found.items()
-        if all(path.is_file() for path in paths)
-    ]
+    download_results: list[DownloadResult] = []
+    for url, paths in found.items():
+        if all(path.is_file() for path in paths):
+            download_results.append(
+                DownloadResult(url=url, success=True, output_paths=paths),
+            )
+    return download_results
+
+
+class Downloader(ABC):
+    @abstractmethod
+    def download_all(
+        self,
+        urls: list[str],
+        cookies: str | None,
+    ) -> list[DownloadResult]: ...
 
 
 def fetch(
-    download_all: Callable[..., list[DownloadResult]],
+    downloader: Downloader,
     urls: list[str],
     assets_root: str,
     user_id: int | None,
@@ -53,12 +64,23 @@ def fetch(
 ) -> list[DownloadResult]:
     job = get_job(job_id) if job_id else None
     before = {r.url: r for r in job.download_results() if r.success} if job else {}
-    missing = [url for url in urls if not _on_disk(before.get(url))]
+    missing = []
+    for each_url in urls:
+        if not _on_disk(before.get(each_url)):
+            missing.append(each_url)
     if job is not None:
-        before |= {r.url: r for r in _already_here(job.user_id or user_id, missing)}
-    wanted = [url for url in missing if not _on_disk(before.get(url))]
+        mapping = {}
+        for each_r in _already_here(job.user_id or user_id, missing):
+            mapping[each_r.url] = each_r
+        before |= mapping
+    wanted = []
+    for missing_item in missing:
+        if not _on_disk(before.get(missing_item)):
+            wanted.append(missing_item)
     fetched = iter(
-        download_all(wanted, cookies=login_cookies.for_user(user_id)) if wanted else [],
+        downloader.download_all(wanted, login_cookies.for_user(user_id))
+        if wanted
+        else [],
     )
     results: list[DownloadResult] = []
     for url in urls:

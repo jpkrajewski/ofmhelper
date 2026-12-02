@@ -24,8 +24,10 @@ from ofmhelpers.db.tracked_accounts.store import list_accounts, record_scan, tra
 from ofmhelpers.db.users import store as users
 from ofmhelpers.features.reports import asks, daily
 from ofmhelpers.features.reports.schedule import Due
-from ofmhelpers.integrations.senders.telegram.fake import TOKEN, error, fake_telegram
-from ofmhelpers.integrations.short_links.fake import OOPSIE_FAKE_KEY, fake_oopsie
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
+from ofmhelpers.integrations.senders.telegram.fake import error, fake_telegram
+from ofmhelpers.integrations.short_links.constants import short_links_constants
+from ofmhelpers.integrations.short_links.fake import fake_oopsie
 from ofmhelpers.integrations.socials import AccountProfile, AccountStats, PostStat
 from ofmhelpers.integrations.stacked.fake import CREATOR, CREATOR_KEY, fake_stacked
 lazy from ofmhelpers.background.sweeps import sweeps
@@ -40,7 +42,10 @@ _STACKED_MODEL = "fake_creator"
 
 @pytest.fixture(autouse=True)
 def _services(fake_externals, monkeypatch):
-    monkeypatch.setenv("OFM_TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv(
+        "OFM_TELEGRAM_BOT_TOKEN",
+        telegram_constants().fake_bot_credential,
+    )
     monkeypatch.setenv("OFM_TELEGRAM_CHAT_IDS", "111")
     monkeypatch.setenv("STACKED_API_KEY_DANE", CREATOR_KEY)
     monkeypatch.setenv("FANVUE_EVENT_SECRET", "fanvue-secret")
@@ -360,7 +365,7 @@ Sales: —"""
 
 @pytest.fixture
 def live(agency, monkeypatch) -> None:
-    monkeypatch.setenv("OOPSIE_API_KEY_ADMIN", OOPSIE_FAKE_KEY)
+    monkeypatch.setenv("OOPSIE_API_KEY_ADMIN", short_links_constants().oopsie_fake_key)
     dane, rachel = _the_day_before(agency)
     _what_came_in(dane, rachel)
     fake_oopsie().add_page("dane1", "https://www.stacked.com/@fake_creator")

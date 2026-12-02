@@ -15,15 +15,17 @@ def provider_choices(
     notices: bool = True,
 ) -> list[ProviderChoice]:
     classes = ProviderFactory().classes()
-    return [
-        ProviderChoice(
-            name=name,
-            label=classes[name].label,
-            needs_key=classes[name].needs_key,
-            notice=classes[name].notice() if notices else "",
+    provider_choices_2: list[ProviderChoice] = []
+    for name in names or classes.keys():
+        provider_choices_2.append(
+            ProviderChoice(
+                name=name,
+                label=classes[name].label,
+                needs_key=classes[name].needs_key,
+                notice=classes[name].notice() if notices else "",
+            ),
         )
-        for name in (names or classes.keys())
-    ]
+    return provider_choices_2
 
 
 def model_choices() -> list[ModelChoice]:

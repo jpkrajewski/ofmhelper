@@ -6,17 +6,16 @@ from pydantic import Field
 
 from ofmhelpers.config import settings
 from ofmhelpers.config.types import ImageLimits
+from ofmhelpers.integrations.ai_providers.apiyi.constants import apiyi_constants
+from ofmhelpers.integrations.ai_providers.apiyi.families.constants import (
+    families_constants,
+)
 from ofmhelpers.integrations.ai_providers.apiyi.families.sync import Made, SyncImages
-from ofmhelpers.integrations.ai_providers.apiyi.models import PROVIDER, Text
 from ofmhelpers.integrations.ai_providers.errors import ProviderGenerationError
 from ofmhelpers.integrations.ai_providers.http import Lenient, parsed
 lazy from ofmhelpers.integrations.ai_providers.apiyi.client import ApiyiClient
+lazy from ofmhelpers.integrations.ai_providers.apiyi.models import Text
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
-
-_MAX_IMAGE_BYTES = 7 * 1000 * 1000
-_MAX_REQUEST_IMAGE_BYTES = 60 * 1000 * 1000
-_MAX_SIDE = 8000
-AUTO = "auto"
 
 
 class GeminiInline(Lenient):
@@ -48,32 +47,42 @@ class GeminiAnswer(Lenient):
     prompt_feedback: GeminiFeedback | None = Field(default=None, alias="promptFeedback")
 
     def _parts(self) -> list[GeminiPart]:
-        return [
-            part
-            for candidate in self.candidates or []
-            for part in (candidate.content.parts if candidate.content else None) or []
-        ]
+        parts_2: list[GeminiPart] = []
+        for candidate in self.candidates or []:
+            parts_2.extend(
+                (candidate.content.parts if candidate.content else None) or [],
+            )
+        return parts_2
 
     def image(self) -> GeminiInline | None:
-        found = [
-            p.inline_data for p in self._parts() if p.inline_data and p.inline_data.data
-        ]
+        found = []
+        for part in self._parts():
+            if part.inline_data and part.inline_data.data:
+                found.append(part.inline_data)
         return found[-1] if found else None
 
     def refusal(self) -> str:
         if self.prompt_feedback and self.prompt_feedback.block_reason:
             return (
-                f"{PROVIDER}: flagged by moderation: input blocked "
+                f"{apiyi_constants().provider}: flagged by moderation: input blocked "
                 f"({self.prompt_feedback.block_reason})"
             )
-        reasons = [c.finish_reason for c in self.candidates or [] if c.finish_reason]
+        reasons = []
+        for candidate in self.candidates or []:
+            if candidate.finish_reason:
+                reasons.append(candidate.finish_reason)
         said = " ".join(p.text for p in self._parts() if p.text).strip()
         reason = reasons[-1] if reasons else ""
         if reason and reason not in ("STOP", "MAX_TOKENS", "NO_IMAGE"):
-            return f"{PROVIDER}: flagged by moderation: {reason} {said[:200]}".strip()
+            return (
+                f"{apiyi_constants().provider}: flagged by "
+                f"moderation: {reason} {said[:200]}".strip()
+            )
         if said:
-            return f"{PROVIDER}: answered text, no image: {said[:300]}"
-        return f"{PROVIDER}: no image ({reason or 'empty answer'})"
+            return (
+                f"{apiyi_constants().provider}: answered text, no image: {said[:300]}"
+            )
+        return f"{apiyi_constants().provider}: no image ({reason or 'empty answer'})"
 
 
 class Gemini(SyncImages):
@@ -83,15 +92,18 @@ class Gemini(SyncImages):
     def make(self, client: ApiyiClient, spec: ModelSpec, payload: Payload) -> Made:
         refs = payload.get("image_urls") or []
         images = refs if isinstance(refs, list) else [refs]
-        each = min(_MAX_IMAGE_BYTES, _MAX_REQUEST_IMAGE_BYTES // max(len(images), 1))
-        limits = ImageLimits(max_bytes=each, max_side=_MAX_SIDE)
+        each = min(
+            families_constants().max_image_bytes,
+            families_constants().max_request_image_bytes // max(len(images), 1),
+        )
+        limits = ImageLimits(max_bytes=each, max_side=families_constants().max_side)
         parts: list[dict[str, Any]] = [{"text": str(payload.get("prompt", ""))}]
         for ref in images:
             sent = client.inline(str(ref), limits)
             parts.append({"inlineData": {"mimeType": sent.mime, "data": sent.data}})
         image_config: dict[str, Any] = {}
         ratio = payload.get("aspect_ratio")
-        if ratio and ratio != AUTO:
+        if ratio and ratio != families_constants().auto:
             image_config["aspectRatio"] = ratio
         if payload.get("resolution"):
             image_config["imageSize"] = payload["resolution"]
@@ -107,7 +119,7 @@ class Gemini(SyncImages):
             json=body,
             timeout=settings.apiyi.image_timeout_s,
         )
-        answer = parsed(response, GeminiAnswer, PROVIDER)
+        answer = parsed(response, GeminiAnswer, apiyi_constants().provider)
         image = answer.image()
         if image is None:
             raise ProviderGenerationError(answer.refusal())

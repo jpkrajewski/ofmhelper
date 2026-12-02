@@ -5,8 +5,10 @@ from datetime import UTC, datetime
 import pytest
 
 from ofmhelpers.config.settings import Environment, InfraSettings
-from ofmhelpers.db.clone_ai_checks.schema import ErrorKind, Glitch, GlitchSeverity
-from ofmhelpers.db.jobs.schema import JobMeta, JobStatus, TaskStatus
+from ofmhelpers.db.clone_ai_checks.schema import ErrorKind
+from ofmhelpers.db.documents.clone_ai_checks import Glitch, GlitchSeverity
+from ofmhelpers.db.documents.jobs import JobMeta, TaskStatus
+from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.short_links.schema import LinkHitKind, LinkStatus, SelfClick
 from ofmhelpers.features.clone_links.constants import HaltKind
 from ofmhelpers.features.downloads.cleanup import Rule
@@ -63,9 +65,9 @@ def test_a_provider_status_validates_from_its_string() -> None:
 
 
 def test_the_edit_page_states_are_the_job_statuses() -> None:
-    assert Prepared.model_validate({"status": "done"}).status is JobStatus.done
-    assert CutState.model_validate({"status": "failed"}).status is JobStatus.failed
-    assert Prepared(status=JobStatus.running).model_dump(mode="json")["status"] == (
+    assert Prepared.model_validate({"status": "done"}).status is JobStatus.DONE
+    assert CutState.model_validate({"status": "failed"}).status is JobStatus.FAILED
+    assert Prepared(status=JobStatus.RUNNING).model_dump(mode="json")["status"] == (
         "running"
     )
 

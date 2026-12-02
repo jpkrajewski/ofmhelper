@@ -12,6 +12,7 @@ lazy from rq.job import Job as RqJob
 from ofmhelpers.cache import JobQueue, Line, QueueName
 from ofmhelpers.config import settings
 from ofmhelpers.db.drive_folders import store as drive_store
+from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import (
     create_job,
     get_job,
@@ -22,9 +23,8 @@ from ofmhelpers.db.jobs.store import (
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.previews.render import PREVIEW_ERRORS
 from ofmhelpers.features.trials import media, tasks
-from ofmhelpers.features.trials.constants import TrialsPhase
+from ofmhelpers.features.trials.constants import TrialsPhase, trials_constants
 from ofmhelpers.features.trials.state import (
-    CAPTION_MAX,
     FolderState,
     ReelState,
     ReelStatus,
@@ -48,12 +48,8 @@ RUNS: frozendict[str, Callable[..., object]] = frozendict(
         TrialsPhase.UPLOAD: tasks.upload_trials,
     },
 )
-_RESTARTS_MAX = 2
 
 NO_FOLDER = "No such account folder"
-NO_REEL = "No such reel"
-NOT_GENERATED = "Not generated yet"
-NO_POSTER = "No poster"
 
 
 class NotFoundError(LookupError): ...
@@ -116,7 +112,7 @@ def _at_work(uid: int, job_id: str | None) -> bool:
     if not job_id:
         return False
     job = get_job(job_id, str(uid))
-    return job is not None and job.status == "running"
+    return job is not None and job.status is JobStatus.RUNNING
 
 
 class FolderView(BaseModel):
@@ -130,18 +126,24 @@ class FolderView(BaseModel):
     @classmethod
     def of(cls, uid: int, state: FolderState) -> Self:
         ids = {state.job_id, *(r.job_id for r in state.reels)}
-        active = {i for i in ids if i and _at_work(uid, i)}
-        busy = {r.key for r in state.reels if r.job_id in active}
+        active = set()
+        for ids_item in ids:
+            if ids_item and _at_work(uid, ids_item):
+                active.add(ids_item)
+        busy = set()
+        for reel in state.reels:
+            if reel.job_id in active:
+                busy.add(reel.key)
+        uploading_2 = set()
+        for each_r in state.reels:
+            if each_r.key in busy and each_r.status == ReelStatus.UPLOADING:
+                uploading_2.add(each_r.key)
         return cls(
             state=state,
             active=active,
             making=state.job_id in active,
             busy=busy,
-            uploading={
-                r.key
-                for r in state.reels
-                if r.key in busy and r.status == ReelStatus.UPLOADING
-            },
+            uploading=uploading_2,
             line=JobQueue(name=QueueName.MEDIA).line() if active else Line(),
         )
 
@@ -157,7 +159,11 @@ class FolderView(BaseModel):
     def pending(self) -> list[ReelState]:
         if not self.making:
             return []
-        return [r for r in self.state.todo if r.status != ReelStatus.FAILED]
+        items: list[ReelState] = []
+        for todo_item in self.state.todo:
+            if todo_item.status != ReelStatus.FAILED:
+                items.append(todo_item)
+        return items
 
     @property
     def failed(self) -> list[ReelState]:
@@ -169,7 +175,11 @@ class FolderView(BaseModel):
 
     @property
     def queued(self) -> set[str]:
-        return {r.key for r in self.state.reels if r.job_id and r.job_id in self.line}
+        unique_keys: set[str] = set()
+        for reel in self.state.reels:
+            if reel.job_id and reel.job_id in self.line:
+                unique_keys.add(reel.key)
+        return unique_keys
 
     @property
     def pending_stamp(self) -> str:
@@ -198,7 +208,10 @@ class FolderView(BaseModel):
         return self.state.note or ""
 
     def _upload_status(self) -> str:
-        reels = [r for r in self.state.reels if r.key in self.uploading]
+        reels = []
+        for reel in self.state.reels:
+            if reel.key in self.uploading:
+                reels.append(reel)
         ahead = [
             a
             for r in reels
@@ -226,23 +239,45 @@ class FolderView(BaseModel):
         )
 
     def made_among(self, keys: set[str]) -> list[ReelState]:
-        return [r for r in self.made if r.key in keys]
+        items: list[ReelState] = []
+        for made_item in self.made:
+            if made_item.key in keys:
+                items.append(made_item)
+        return items
 
     def pending_among(self, keys: set[str]) -> list[ReelState]:
-        return [r for r in self.pending if f"pending-{r.key}" in keys]
+        items: list[ReelState] = []
+        for pending_item in self.pending:
+            if f"pending-{pending_item.key}" in keys:
+                items.append(pending_item)
+        return items
 
     def failed_among(self, keys: set[str]) -> list[ReelState]:
-        return [r for r in self.failed if f"failed-{r.key}" in keys]
+        items: list[ReelState] = []
+        for failed_item in self.failed:
+            if f"failed-{failed_item.key}" in keys:
+                items.append(failed_item)
+        return items
 
     def live(self) -> FolderLive:
-        cards = [CardStamp(key=r.key, stamp=self.stamp(r)) for r in self.made]
-        cards += [
-            CardStamp(key=f"pending-{r.key}", stamp=self.pending_stamp)
-            for r in self.pending
-        ]
-        cards += [
-            CardStamp(key=f"failed-{r.key}", stamp=r.error or "") for r in self.failed
-        ]
+        cards = []
+        for made_item in self.made:
+            cards.append(CardStamp(key=made_item.key, stamp=self.stamp(made_item)))
+        card_stamps = []
+        for pending_item in self.pending:
+            card_stamps.append(
+                CardStamp(key=f"pending-{pending_item.key}", stamp=self.pending_stamp),
+            )
+        cards += card_stamps
+        card_stamps_2 = []
+        for failed_item in self.failed:
+            card_stamps_2.append(
+                CardStamp(
+                    key=f"failed-{failed_item.key}",
+                    stamp=failed_item.error or "",
+                ),
+            )
+        cards += card_stamps_2
         return FolderLive(
             running=bool(self.active),
             making=self.making,
@@ -262,16 +297,15 @@ def _card(folders: StorageServiceFolders, viewer: int, login_id: int) -> DriveCa
     return card
 
 
-STOPPED = "Stopped by an update: upload again"
-
-
 def _released(uid: int, state: FolderState) -> None:
     for reel in state.reels:
         if not reel.job_id or _at_work(uid, reel.job_id):
             continue
         if reel.status == ReelStatus.UPLOADING:
             job = get_job(reel.job_id, str(uid))
-            reel.upload_failed(job.error if job and job.error else STOPPED)
+            reel.upload_failed(
+                job.error if job and job.error else trials_constants().stopped,
+            )
         else:
             reel.job_id = None
 
@@ -281,7 +315,11 @@ def _synced(card: DriveCard, state: FolderState) -> None:
     state.posted_folder_id = card.posted_folder_id or ""
     if not card.posted_folder_id or card.error or card.unread:
         return
-    tasks.merge_posted(state, [f for f in card.scan.posted if f.kind == "video"])
+    items = []
+    for posted_item in card.scan.posted:
+        if posted_item.kind == "video":
+            items.append(posted_item)
+    tasks.merge_posted(state, items)
 
 
 class _Synced(BaseModel):
@@ -325,16 +363,18 @@ class OpenedFolder(BaseModel):
 
 def phone_cards(uid: int, folders: StorageServiceFolders) -> PhoneCards:
     board = folders.saved_board(viewer=uid)
-    running = {j.id for j in running_jobs() if j.actor == str(uid)}
+    running = set()
+    for job in running_jobs():
+        if job.actor == str(uid):
+            running.add(job.id)
     line = JobQueue(name=QueueName.MEDIA).line()
-    progress = {
-        c.target.login_id: FolderProgress.of(
-            load(uid, c.target.login_id),
+    progress = {}
+    for card in board.cards:
+        progress[card.target.login_id] = FolderProgress.of(
+            load(uid, card.target.login_id),
             running,
             line,
         )
-        for c in board.cards
-    }
     return PhoneCards(board=board, progress=progress)
 
 
@@ -415,7 +455,7 @@ def restart(job: Job) -> bool:
     if (
         label not in (TrialsPhase.GENERATE, TrialsPhase.REMAKE, TrialsPhase.UPLOAD)
         or job.actor is None
-        or restarts >= _RESTARTS_MAX
+        or restarts >= trials_constants().restarts_max
         or (label != TrialsPhase.GENERATE and not isinstance(args, dict))
     ):
         return False
@@ -441,7 +481,10 @@ def restart(job: Job) -> bool:
             len(load(uid, login_id).reels),
         )
         return True
-    stored = {r.key for r in load(uid, login_id).reels if r.stored}
+    stored = set()
+    for reel in load(uid, login_id).reels:
+        if reel.stored:
+            stored.add(reel.key)
     remade = set(upload.keys) - stored
     claim.launch(
         JobQueue(name=QueueName.MEDIA if remade else QueueName.DEFAULT).put,
@@ -499,7 +542,7 @@ class Trials:
         def take(state: FolderState) -> None:
             if not self.busy(state.job_id):
                 state.job_id = claim.job()
-                state.tell(None)
+                state.tell(note=None)
                 for reel in state.failed:
                     reel.try_again()
 
@@ -550,7 +593,7 @@ class Reel:
     def _change(self, edit: Callable[[ReelState], None]) -> FolderState:
         state = change_reel(self.trials.uid, self.trials.login_id, self.key, edit)
         if state.reel(self.key) is None:
-            raise NotFoundError(NO_REEL)
+            raise NotFoundError(trials_constants().no_reel)
         return state
 
     def remake(self, caption: str | None = None) -> Started:
@@ -589,7 +632,7 @@ class Reel:
         return Started(started=bool(claim.job_id))
 
     def apply_caption(self, caption: str) -> Started:
-        text = " ".join(caption.split())[:CAPTION_MAX]
+        text = " ".join(caption.split())[: trials_constants().caption_max]
         if not text:
             return Started(started=False)
         return self.remake(text)
@@ -602,7 +645,7 @@ class Reel:
         reel = load(self.trials.uid, self.trials.login_id).reel(self.key)
         path = at(self.trials.uid, self.trials.login_id, reel.out) if reel else None
         if path is None or not path.is_file():
-            raise NotFoundError(NOT_GENERATED)
+            raise NotFoundError(trials_constants().not_generated)
         return path
 
     def playable(self) -> Path:
@@ -627,4 +670,4 @@ class Reel:
             return media.poster(copy)
         except PREVIEW_ERRORS as exc:
             logger.warning("trials: poster of %s failed", copy, exc_info=True)
-            raise NotFoundError(NO_POSTER) from exc
+            raise NotFoundError(trials_constants().no_poster) from exc

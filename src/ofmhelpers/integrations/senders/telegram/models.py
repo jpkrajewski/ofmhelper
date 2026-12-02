@@ -2,9 +2,51 @@
 
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
-MAX_TEXT = 4096
+
+class LinkPreviewOptions(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    is_disabled: bool = True
+
+
+class SendMessage(BaseModel):
+    model_config = ConfigDict(frozen=True, coerce_numbers_to_str=True)
+
+    chat_id: str
+    text: str = ""
+    link_preview_options: LinkPreviewOptions = LinkPreviewOptions()
+
+
+class DeleteMessage(BaseModel):
+    model_config = ConfigDict(frozen=True, coerce_numbers_to_str=True)
+
+    chat_id: str
+    message_id: int
+
+
+class GetUpdates(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    timeout: int | None = None
+    allowed_updates: list[str] | None = None
+    offset: int | None = None
+
+
+class GetMe(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+
+class BotInProcess(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    token: str
+    pid: int
+
+
+class UpdateId(BaseModel):
+    update_id: int = Field(strict=True)
 
 
 class ResponseParameters(BaseModel):

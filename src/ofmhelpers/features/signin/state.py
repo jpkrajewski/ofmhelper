@@ -10,15 +10,11 @@ lazy from fastapi.responses import Response
 
 from ofmhelpers.cache import get_redis
 from ofmhelpers.config import settings
+from ofmhelpers.features.signin.constants import signin_constants
 from ofmhelpers.integrations.signin import SignInError
 
 logger = logging.getLogger(__name__)
-
-STATE_COOKIE = "ofm_signin"
-_COOKIE_PATH = "/auth/"
 HOME = "/home"
-_SPACE = 0x20
-_VERIFIER_KEY = "signin:verifier:{state}"
 
 
 class SignInState(BaseModel):
@@ -36,7 +32,7 @@ def safe_next(next_url: str | None) -> str:
         or not next_url.startswith("/")
         or next_url.startswith("//")
         or "\\" in next_url
-        or any(ord(c) < _SPACE for c in next_url)
+        or any(ord(c) < signin_constants().space for c in next_url)
     ):
         return HOME
     return next_url
@@ -66,7 +62,7 @@ def unseal(cookie: str, name: str, state: str) -> SignInState:
 
 def keep_verifier(state: str, verifier: str) -> None:
     get_redis().set(
-        _VERIFIER_KEY.format(state=state),
+        signin_constants().verifier_key.format(state=state),
         verifier,
         ex=settings.signin.state_ttl_s,
     )
@@ -74,7 +70,7 @@ def keep_verifier(state: str, verifier: str) -> None:
 
 def take_verifier(state: str) -> str:
     try:
-        raw = get_redis().getdel(_VERIFIER_KEY.format(state=state))
+        raw = get_redis().getdel(signin_constants().verifier_key.format(state=state))
     except RedisError as exc:
         logger.warning("sign-in: verifier store unreachable", exc_info=True)
         msg = "Sign-in did not work. Try again."
@@ -88,15 +84,18 @@ def take_verifier(state: str) -> str:
 def carry_state(response: Response, sealed: str) -> None:
     secure = settings.session.session_https_only
     response.set_cookie(
-        STATE_COOKIE,
+        signin_constants().state_cookie,
         sealed,
         max_age=settings.signin.state_ttl_s,
         httponly=True,
         secure=secure,
         samesite="none" if secure else "lax",
-        path=_COOKIE_PATH,
+        path=signin_constants().cookie_path,
     )
 
 
 def drop_state(response: Response) -> None:
-    response.delete_cookie(STATE_COOKIE, path=_COOKIE_PATH)
+    response.delete_cookie(
+        signin_constants().state_cookie,
+        path=signin_constants().cookie_path,
+    )

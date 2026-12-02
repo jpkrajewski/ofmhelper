@@ -28,9 +28,12 @@ def _distribution(
 
 
 def _uploads(files: Annotated[list[FileUpload], File()]) -> list[service.Upload]:
-    return [
-        service.Upload(name=f.filename or "cookies.txt", file=f.file) for f in files
-    ]
+    upload_results: list[service.Upload] = []
+    for file in files:
+        upload_results.append(
+            service.Upload(name=file.filename or "cookies.txt", file=file.file),
+        )
+    return upload_results
 
 
 Distribution = Annotated[service.Distribution, Depends(_distribution)]

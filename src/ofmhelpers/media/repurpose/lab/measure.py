@@ -1,21 +1,21 @@
 # Copyright (C) 2026 jpkrajewski
 
-import json
 import logging
-import subprocess
 import tempfile
 import time
 from pathlib import Path
 
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.config import settings
-from ofmhelpers.media.ffmpeg import binary, run
+from ofmhelpers.media.ffmpeg import binary, run, run_bytes, run_log
 from ofmhelpers.media.repurpose import Repurpose
 from ofmhelpers.media.repurpose.checker import check
 from ofmhelpers.media.repurpose.command import input_args
-from ofmhelpers.media.repurpose.lab.space import Part, preset
+from ofmhelpers.media.repurpose.lab.constants import lab_constants
+from ofmhelpers.media.repurpose.lab.schema import VmafLog
+from ofmhelpers.media.repurpose.lab.space import Part, Strengths
 from ofmhelpers.media.repurpose.transformations.video import (
     VideoSettings,
     VideoTransformer,
@@ -25,17 +25,12 @@ lazy from ofmhelpers.media.repurpose.repurpose import EncodeStep, RunResult
 
 logger = logging.getLogger(__name__)
 
-DEVICE = "strip"
-_TIMEOUT_S = 900
-_FPS = 30
 
-_RATE = 16000
-_FRAME = 512
-_HOP = 256
-_BANDS = 48
-_MAX_LAG = 40
-_MIN_FRAMES = 50
-_MIN_LOUD = 25
+class Throw(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    trial: str
+    part: Part
+    strengths: Strengths
 
 
 class Measurement(BaseModel):
@@ -43,6 +38,8 @@ class Measurement(BaseModel):
     sample: str
     seed: int
     part: Part
+    strengths: Strengths
+    phase: str = ""
     video: dict[str, int] = Field(default_factory=dict)
     audio: int | None = None
     tmk_level2: float | None = None
@@ -54,6 +51,14 @@ class Measurement(BaseModel):
     @property
     def video_caught(self) -> int:
         return max(self.video.values(), default=0)
+
+
+def measured(results: Path) -> list[Measurement]:
+    rows: list[Measurement] = []
+    for line in results.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            rows.append(Measurement.model_validate_json(line))
+    return rows
 
 
 def reference(
@@ -89,20 +94,23 @@ def reference(
             "6",
             str(dst),
         ],
-        _TIMEOUT_S,
+        lab_constants().measure_timeout_s,
     )
 
 
 def vmaf(copy: Path, ref: Path, work: Path) -> float:
     graph = (
-        f"[0:v]setpts=PTS-STARTPTS,fps={_FPS},format=yuv420p[d];"
-        f"[1:v]setpts=PTS-STARTPTS,fps={_FPS},format=yuv420p[r];"
+        f"[0:v]setpts=PTS-STARTPTS,fps={lab_constants().fps},format=yuv420p[d];"
+        f"[1:v]setpts=PTS-STARTPTS,fps={lab_constants().fps},format=yuv420p[r];"
     )
     tool = settings.repurpose.lab_vmaf_ffmpeg
     if tool:
         log = work / "vmaf.json"
-        graph += f"[d][r]libvmaf=log_fmt=json:log_path={log}:n_threads=2:n_subsample=2:shortest=1"  # noqa: E501
-        subprocess.run(  # noqa: S603
+        graph += (
+            f"[d][r]libvmaf=log_fmt=json:log_path={log}"
+            ":n_threads=2:n_subsample=2:shortest=1"
+        )
+        run(
             [
                 tool,
                 "-v",
@@ -117,16 +125,12 @@ def vmaf(copy: Path, ref: Path, work: Path) -> float:
                 "null",
                 "-",
             ],
-            check=True,
-            capture_output=True,
-            timeout=_TIMEOUT_S,
+            lab_constants().measure_timeout_s,
         )
-        return round(
-            float(json.loads(log.read_text())["pooled_metrics"]["vmaf"]["mean"]),
-            2,
-        )
+        pooled = VmafLog.model_validate_json(log.read_text()).pooled_metrics
+        return round(pooled.vmaf.mean, 2)
     graph += "[d][r]ssim=shortest=1"
-    out = subprocess.run(  # noqa: S603
+    out = run_log(
         [
             binary("ffmpeg"),
             "-i",
@@ -139,38 +143,48 @@ def vmaf(copy: Path, ref: Path, work: Path) -> float:
             "null",
             "-",
         ],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=_TIMEOUT_S,
-    ).stderr
+        lab_constants().measure_timeout_s,
+    )
     return round(float(out.rsplit("All:", 1)[1].split()[0]) * 100, 2)
 
 
-def _pcm(path: Path, start: float | None, seconds: float | None) -> np.ndarray:
+def _pcm(path: Path, start: float = 0.0, seconds: float = 0.0) -> np.ndarray:
     argv = [binary("ffmpeg"), "-v", "error"]
     if start:
         argv += ["-ss", f"{start:.3f}"]
     if seconds:
         argv += ["-t", f"{seconds:.3f}"]
-    argv += ["-i", str(path), "-vn", "-ac", "1", "-ar", str(_RATE), "-f", "f32le", "-"]
-    raw = subprocess.run(  # noqa: S603
-        argv,
-        check=True,
-        capture_output=True,
-        timeout=_TIMEOUT_S,
-    ).stdout
+    argv += [
+        "-i",
+        str(path),
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        str(lab_constants().rate),
+        "-f",
+        "f32le",
+        "-",
+    ]
+    raw = run_bytes(argv, lab_constants().measure_timeout_s)
     return np.frombuffer(raw, dtype=np.float32)
 
 
 def _bands(pcm: np.ndarray) -> np.ndarray:
-    frames = len(pcm) // _HOP - _FRAME // _HOP
+    frames = (
+        len(pcm) // lab_constants().hop - lab_constants().frame // lab_constants().hop
+    )
     if frames <= 0:
-        return np.zeros((0, _BANDS))
-    idx = np.arange(_FRAME)[None, :] + _HOP * np.arange(frames)[:, None]
-    spec = np.abs(np.fft.rfft(pcm[idx] * np.hanning(_FRAME), axis=1)) ** 2
-    freqs = np.fft.rfftfreq(_FRAME, 1 / _RATE)
-    edges = np.geomspace(80, 7600, _BANDS + 1)
+        return np.zeros((0, lab_constants().bands))
+    idx = (
+        np.arange(lab_constants().frame)[None, :]
+        + lab_constants().hop * np.arange(frames)[:, None]
+    )
+    spec = (
+        np.abs(np.fft.rfft(pcm[idx] * np.hanning(lab_constants().frame), axis=1)) ** 2
+    )
+    freqs = np.fft.rfftfreq(lab_constants().frame, 1 / lab_constants().rate)
+    edges = np.geomspace(80, 7600, lab_constants().bands + 1)
     band_energies: list[np.ndarray] = []
     for index in range(len(edges) - 1):
         in_band = (freqs >= edges[index]) & (freqs < edges[index + 1])
@@ -180,17 +194,21 @@ def _bands(pcm: np.ndarray) -> np.ndarray:
 
 
 def audio_change_db(copy: Path, sample: Path, start: float, seconds: float) -> float:
-    a = _bands(_pcm(sample, start, seconds))
-    b = _bands(_pcm(copy, None, None))
-    loud = a.max() - 60
+    source_bands = _bands(_pcm(sample, start, seconds))
+    copy_bands = _bands(_pcm(copy))
+    loud = source_bands.max() - 60
     best = float("inf")
-    for lag in range(-_MAX_LAG, _MAX_LAG + 1):
-        x, y = (a[lag:], b) if lag >= 0 else (a, b[-lag:])
+    for lag in range(-lab_constants().max_lag, lab_constants().max_lag + 1):
+        x, y = (
+            (source_bands[lag:], copy_bands)
+            if lag >= 0
+            else (source_bands, copy_bands[-lag:])
+        )
         n = min(len(x), len(y))
-        if n < _MIN_FRAMES:
+        if n < lab_constants().min_frames:
             continue
         mask = x[:n].max(axis=1) > loud
-        if mask.sum() < _MIN_LOUD:
+        if mask.sum() < lab_constants().min_loud:
             continue
         best = min(best, float(np.abs(x[:n][mask] - y[:n][mask]).mean()))
     return round(best, 2)
@@ -198,15 +216,13 @@ def audio_change_db(copy: Path, sample: Path, start: float, seconds: float) -> f
 
 def _require_step(result: RunResult) -> EncodeStep:
     if result.step is None:
-        msg = f"device {DEVICE} made no encode step"
+        msg = f"device {lab_constants().device} made no encode step"
         raise RuntimeError(msg)
     return result.step
 
 
-def measure(  # noqa: PLR0913
-    trial: str,
-    strengths: dict[str, float],
-    part: Part,
+def measure(
+    throw: Throw,
     sample: Path,
     seed: int,
     *,
@@ -214,21 +230,37 @@ def measure(  # noqa: PLR0913
     keep: Path | None = None,
 ) -> Measurement:
     started = time.monotonic()
-    out = Measurement(trial=trial, sample=sample.stem, seed=seed, part=part)
+    part = throw.part
+    out = Measurement(
+        trial=throw.trial,
+        sample=sample.stem,
+        seed=seed,
+        part=part,
+        strengths=throw.strengths,
+    )
     try:
         with tempfile.TemporaryDirectory(prefix="lab_") as tmp:
             work = Path(tmp)
             copy = work / "copy.mp4"
-            knobs = preset(strengths)
-            maker = Repurpose(sample, copy, seed=seed, timeout_s=_TIMEOUT_S)
-            maker.apply_device_preset(DEVICE)
+            knobs = throw.strengths.preset()
+            maker = Repurpose(
+                sample,
+                copy,
+                seed=seed,
+                timeout_s=lab_constants().measure_timeout_s,
+            )
+            maker.apply_device_preset(lab_constants().device)
             maker.video, maker.audio = knobs.video, knobs.audio
             result = maker.run()
             _require_step(result)
-            report = check(sample, copy, timeout_s=_TIMEOUT_S)
-            out.video = {
-                h.kind.value: round(h.sequence.share * 100) for h in report.hashes
-            } | {d.kind: round(d.sequence.share * 100) for d in report.descriptors}
+            report = check(sample, copy, timeout_s=lab_constants().measure_timeout_s)
+            video_2 = {}
+            for hashe in report.hashes:
+                video_2[hashe.kind.value] = round(hashe.sequence.share * 100)
+            video_3 = {}
+            for descriptor in report.descriptors:
+                video_3[descriptor.kind] = round(descriptor.sequence.share * 100)
+            out.video = video_2 | video_3
             if report.tmk:
                 weaker = min(report.tmk.level1, report.tmk.level2)
                 out.video["tmk"] = min(100, round(weaker / report.tmk.threshold * 50))
@@ -242,18 +274,23 @@ def measure(  # noqa: PLR0913
                 reference(step, result.source, sample, ref, work)
                 out.vmaf = vmaf(copy, ref, work)
             if (full or part is Part.AUDIO) and report.audio:
-                t = step.video.timeline
+                timeline = step.video.timeline
                 out.audio_change_db = audio_change_db(
                     copy,
                     sample,
-                    t.start_s,
-                    t.duration_s,
+                    timeline.start_s,
+                    timeline.duration_s,
                 )
             if keep:
                 keep.parent.mkdir(parents=True, exist_ok=True)
                 keep.write_bytes(copy.read_bytes())
     except Exception as exc:
-        logger.warning("lab: %s on %s not measured", trial, sample.name, exc_info=True)
-        out.error = f"{type(exc).__name__}: {exc}"[:500]
+        logger.warning(
+            "lab: %s on %s not measured",
+            throw.trial,
+            sample.name,
+            exc_info=True,
+        )
+        out.error = str(exc)[:500]
     out.seconds = round(time.monotonic() - started, 1)
     return out

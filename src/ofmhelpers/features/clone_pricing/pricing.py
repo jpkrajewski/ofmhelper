@@ -5,6 +5,7 @@ from types import MappingProxyType
 from pydantic import BaseModel
 
 from ofmhelpers.config import settings
+from ofmhelpers.features.clone_pricing.errors import UnpricedError
 from ofmhelpers.features.clone_pricing.targets import (
     CloneTarget,
     PriceRate,
@@ -12,9 +13,6 @@ from ofmhelpers.features.clone_pricing.targets import (
 )
 lazy from ofmhelpers.config.settings import WebSettings
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec
-
-
-class UnpricedError(ValueError): ...
 
 
 class ClonePrice(BaseModel):
@@ -34,7 +32,10 @@ class ClonePrice(BaseModel):
 
 
 def _price(target: CloneTarget, rate: PriceRate, web: WebSettings) -> ClonePrice:
-    named = {name for name in (rate.per_second, rate.usd_per_credit) if name}
+    named = set()
+    for name in (rate.per_second, rate.usd_per_credit):
+        if name:
+            named.add(name)
     prices = web.model_dump(include=named)
     return ClonePrice(
         credits_per_video_s=prices[rate.per_second],
@@ -48,12 +49,12 @@ def _price(target: CloneTarget, rate: PriceRate, web: WebSettings) -> ClonePrice
 
 def clone_pricing() -> MappingProxyType[str, ClonePrice]:
     web = settings.web
+    mapping = {}
+    for name, target in clone_targets().items():
+        if target.price:
+            mapping[name] = _price(target, target.price, web)
     return MappingProxyType(
-        {
-            name: _price(target, target.price, web)
-            for name, target in clone_targets().items()
-            if target.price
-        },
+        mapping,
     )
 
 

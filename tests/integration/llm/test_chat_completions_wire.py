@@ -21,17 +21,24 @@ from ofmhelpers.integrations.llm import (
     Prompt,
 )
 from ofmhelpers.integrations.llm import base as llm_base
-from ofmhelpers.integrations.llm.cerebras.fake import FAKE_KEY as CEREBRAS_KEY
+from ofmhelpers.integrations.llm.cerebras.constants import cerebras_constants
 from ofmhelpers.integrations.llm.cerebras.fake import fake_cerebras
-from ofmhelpers.integrations.llm.chat_completions_fake import USAGE, FakeChatCompletions
-from ofmhelpers.integrations.llm.groq.fake import FAKE_KEY as GROQ_KEY
+from ofmhelpers.integrations.llm.chat_completions_fake import FakeChatCompletions
+from ofmhelpers.integrations.llm.constants import llm_constants
+from ofmhelpers.integrations.llm.groq.constants import groq_constants
 from ofmhelpers.integrations.llm.groq.fake import fake_groq
 from ofmhelpers.integrations.llm.registry import LLMFactory
 from ofmhelpers.media import fake_media
 
 VENDORS = {
-    "groq": ("GROQ_API_KEY", GROQ_KEY, fake_groq, "Groq", 3),
-    "cerebras": ("CEREBRAS_API_KEY", CEREBRAS_KEY, fake_cerebras, "Cerebras", 2),
+    "groq": ("GROQ_API_KEY", groq_constants().fake_key, fake_groq, "Groq", 3),
+    "cerebras": (
+        "CEREBRAS_API_KEY",
+        cerebras_constants().fake_key,
+        fake_cerebras,
+        "Cerebras",
+        2,
+    ),
 }
 
 
@@ -117,9 +124,9 @@ def test_text_and_images_go_inline_with_a_strict_schema(fake, tmp_path):
 def test_the_answer_says_the_tokens_the_vendor_counted(fake):
     found = LLMFactory().create(LLMUse.CHAT).answered(Prompt.of(["Check"]), Verdict)
     assert (found.input_tokens, found.thinking_tokens, found.output_tokens) == (
-        USAGE["prompt_tokens"],
+        llm_constants().usage["prompt_tokens"],
         None,
-        USAGE["completion_tokens"],
+        llm_constants().usage["completion_tokens"],
     )
 
 
@@ -267,7 +274,7 @@ def test_an_answer_failing_the_vendors_schema_check_is_an_output_error(fake, lab
 
 
 def test_groq_asks_qwen_not_to_think(fake_externals, monkeypatch):
-    monkeypatch.setenv("GROQ_API_KEY", GROQ_KEY)
+    monkeypatch.setenv("GROQ_API_KEY", groq_constants().fake_key)
     LLMFactory().create(provider="groq").ask(Prompt.of(["Check"]), Verdict)
     [body] = fake_groq().requests
     assert body["reasoning_effort"] == "none"

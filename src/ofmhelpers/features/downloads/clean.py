@@ -30,14 +30,19 @@ def run_clean(
     files: list[str] | None = None,
 ) -> list[ResultFile]:
     outputs = clean_metadata(Path(job_dir), None if files is None else set(files))
-    for p in outputs:
-        register_generated_asset(p, Path(assets_root))
-    return [ResultFile(name=p.name, path=str(p)) for p in outputs]
+    for output_item in outputs:
+        register_generated_asset(output_item, Path(assets_root))
+    result_files: list[ResultFile] = []
+    for output in outputs:
+        result_files.append(ResultFile(name=output.name, path=str(output)))
+    return result_files
 
 
 def start(files: Sequence[ImageUpload], actor: str, assets_root: Path) -> JobQueued:
     job_dir = make_job_dir(upload_root())
-    saved_names = [Path(save_upload(job_dir, f)).name for f in files]
+    saved_names = []
+    for file in files:
+        saved_names.append(Path(save_upload(job_dir, file)).name)
     job_id = create_job(TASK, {"dir": str(job_dir), "files": saved_names}, actor=actor)
     enqueue(
         run_job,

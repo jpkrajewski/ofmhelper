@@ -3,7 +3,7 @@
 import subprocess
 from pathlib import Path
 
-from ofmhelpers.features.clone_long.domain.exceptions import (
+from ofmhelpers.features.clone_long.errors import (
     AssemblyError,
     AssemblyTimeoutError,
 )

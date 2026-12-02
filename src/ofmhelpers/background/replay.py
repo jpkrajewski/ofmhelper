@@ -6,6 +6,7 @@ lazy from collections.abc import Callable
 
 from pydantic import BaseModel, SkipValidation
 
+from ofmhelpers.background.errors import NotReplayableError
 from ofmhelpers.background.registry import RESTARTS, RESUMABLE
 from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.store import get_job, reopen_settled
@@ -53,9 +54,6 @@ NOT_REPLAYABLE: frozendict[str, str] = frozendict(
         "viewing_end": "the end of View as, not work",
     },
 )
-
-
-class NotReplayableError(ValueError): ...
 
 
 class Replay(BaseModel):

@@ -1,6 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
-from ofmhelpers.features.clone.addons import prompt_addons
+from ofmhelpers.features.clone.constants import prompt_addons
 
 
 def test_the_start_dialog_asks_what_reruns_added_most():

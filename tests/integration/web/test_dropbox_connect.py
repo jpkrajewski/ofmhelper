@@ -14,7 +14,7 @@ from ofmhelpers.db.storage_accounts import store as storage_accounts
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import StorageProvider
 from ofmhelpers.features.storage import dropbox_connect
-from ofmhelpers.integrations.storage.base import DriveAuthError
+from ofmhelpers.integrations.storage.errors import DriveAuthError
 from ofmhelpers.web.main import app
 
 EMAIL = "dropbox-user@example.com"

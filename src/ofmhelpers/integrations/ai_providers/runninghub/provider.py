@@ -4,11 +4,14 @@ from typing import override
 lazy from pathlib import Path
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import TaskStatus
+from ofmhelpers.db.documents.jobs import TaskStatus
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
 from ofmhelpers.integrations.ai_providers.runninghub.client import RunningHubClient
+from ofmhelpers.integrations.ai_providers.runninghub.constants import (
+    runninghub_constants,
+)
 from ofmhelpers.integrations.ai_providers.runninghub.models import (
     FAILED,
     PENDING,
@@ -17,8 +20,6 @@ from ofmhelpers.integrations.ai_providers.runninghub.models import (
 )
 from ofmhelpers.integrations.ai_providers.spec import Fields
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
-
-WIRE_TYPE = "x-wire"
 
 
 class RunningHubProvider(Provider):
@@ -75,6 +76,6 @@ def wire_body(spec: ModelSpec, payload: Payload) -> Fields:
             continue
         if name not in body and "default" in field:
             body[name] = field["default"]
-        if field.get(WIRE_TYPE) == "string" and name in body:
+        if field.get(runninghub_constants().wire_type) == "string" and name in body:
             body[name] = str(body[name])
     return Fields(values=body)

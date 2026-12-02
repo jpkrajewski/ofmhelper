@@ -10,13 +10,14 @@ from pydantic import ValidationError
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations import outbound
-from ofmhelpers.integrations.storage.base import DriveAuthError, DriveError
 from ofmhelpers.integrations.storage.dropbox.client import open_api
 from ofmhelpers.integrations.storage.dropbox.constants import dropbox_constants
 from ofmhelpers.integrations.storage.dropbox.schema import (
+    CodeExchange,
     DropboxAccount,
     DropboxGrant,
 )
+from ofmhelpers.integrations.storage.errors import DriveAuthError, DriveError
 
 logger = logging.getLogger(__name__)
 
@@ -36,26 +37,21 @@ def authorize_url(redirect_uri: str, state: str, challenge: str) -> str:
     return f"{dropbox_constants().authorize_url}?{query}"
 
 
-def _token_call(fields: dict[str, str]) -> requests.Response:
+def _token_call(grant: CodeExchange) -> requests.Response:
     secret = settings.dropbox.app_secret
     session = outbound.mount(requests.Session())
     return session.post(
         dropbox_constants().token_url,
-        data=fields,
+        data=grant.model_dump(),
         auth=(settings.dropbox.app_key, secret.get_secret_value() if secret else ""),
         timeout=settings.dropbox.interactive_timeout_s,
     )
 
 
 def exchange(code: str, redirect_uri: str, verifier: str) -> DropboxGrant:
-    fields = {
-        "grant_type": "authorization_code",
-        "code": code,
-        "redirect_uri": redirect_uri,
-        "code_verifier": verifier,
-    }
+    grant = CodeExchange(code=code, redirect_uri=redirect_uri, code_verifier=verifier)
     try:
-        reply = _token_call(fields)
+        reply = _token_call(grant)
     except requests.RequestException as exc:
         logger.warning("dropbox token call failed", exc_info=exc)
         raise DriveError(dropbox_constants().no_answer) from exc

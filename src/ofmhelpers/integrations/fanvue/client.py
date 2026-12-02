@@ -119,7 +119,7 @@ class FanvueClient:
         json: dict[str, Any] | None = None,
     ) -> requests.Response:
         try:
-            r = self._session.request(
+            request = self._session.request(
                 method,
                 f"{settings.fanvue.api_url}/{path}",
                 headers=self._auth().model_dump(by_alias=True),
@@ -129,7 +129,7 @@ class FanvueClient:
         except requests.RequestException as exc:
             msg = "Fanvue is not answering"
             raise FanvueError(msg) from exc
-        return _ok(r)
+        return _ok(request)
 
     def _auth(self) -> BearerHeader:
         return BearerHeader(authorization=f"Bearer {self._token()}")
@@ -142,7 +142,7 @@ class FanvueClient:
         params = params or {}
         for attempt in range(1, settings.fanvue.tries):
             try:
-                r = self._request(path, params)
+                request = self._request(path, params)
             except requests.RequestException:
                 logger.warning(
                     "fanvue GET %s try %d failed",
@@ -152,15 +152,15 @@ class FanvueClient:
                 )
                 time.sleep(settings.fanvue.retry_wait_s)
                 continue
-            if not _retried(r):
-                return _ok(r)
+            if not _retried(request):
+                return _ok(request)
             logger.warning(
                 "fanvue GET %s try %d answered %s",
                 path,
                 attempt,
-                r.status_code,
+                request.status_code,
             )
-            time.sleep(_retry_wait(r))
+            time.sleep(_retry_wait(request))
         try:
             return _ok(self._request(path, params))
         except requests.RequestException as e:

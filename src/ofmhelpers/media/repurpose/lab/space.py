@@ -3,12 +3,10 @@
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from ofmhelpers.media.repurpose.presets import Preset
 from ofmhelpers.media.repurpose.transformations.patterns import Pattern
-
-OVER_CAP = 1.5
 
 
 class Part(StrEnum):
@@ -31,6 +29,15 @@ class Shape(StrEnum):
     AROUND = "around"
 
 
+class KnobExtra(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    look: list[str] = Field(default_factory=list)
+    pattern: list[str] = Field(default_factory=list)
+    echo: list[str] = Field(default_factory=list)
+    reverb_ms: list[float] = Field(default_factory=list)
+    loud: list[str] = Field(default_factory=list)
+
+
 class Knob(BaseModel):
     model_config = ConfigDict(frozen=True)
     name: str
@@ -41,45 +48,32 @@ class Knob(BaseModel):
     cap: float
     base: float = 0.0
     integer: bool = False
-    extra: dict[str, Any] = Field(default_factory=dict)
+    extra: KnobExtra = Field(default_factory=KnobExtra)
 
     def value(self, strength: float) -> list[float]:
-        s = strength
+        strength_item = strength
         lo, hi = {
-            Shape.SYM: (-s, s),
-            Shape.AROUND_ONE: (1 - s, 1 + s),
-            Shape.UP: (1 + s / 2, 1 + s),
-            Shape.POS: (s / 2, s),
-            Shape.DOWN: (1 - s, 1 - s / 2),
-            Shape.NEG: (-s, -s / 2),
-            Shape.AROUND: (self.base - s, self.base + s),
+            Shape.SYM: (-strength_item, strength_item),
+            Shape.AROUND_ONE: (1 - strength_item, 1 + strength_item),
+            Shape.UP: (1 + strength_item / 2, 1 + strength_item),
+            Shape.POS: (strength_item / 2, strength_item),
+            Shape.DOWN: (1 - strength_item, 1 - strength_item / 2),
+            Shape.NEG: (-strength_item, -strength_item / 2),
+            Shape.AROUND: (self.base - strength_item, self.base + strength_item),
         }[self.shape]
         if self.integer:
             lo, hi = max(1, round(lo)), max(1, round(hi))
         return [round(lo, 5), round(hi, 5)]
 
 
-def _v(  # noqa: PLR0913
-    name: str,
-    role: Role,
-    shape: Shape,
-    cap: float,
-    *,
-    field: str | None = None,
-    base: float = 0.0,
-    integer: bool = False,
-    extra: dict[str, Any] | None = None,
-) -> Knob:
+def _v(name: str, role: Role, shape: Shape, cap: float) -> Knob:
     return Knob(
         name=name,
-        field=field or name,
+        field=name,
         part=Part.VIDEO,
         role=role,
         shape=shape,
         cap=cap,
-        base=base,
-        integer=integer,
-        extra=extra or {},
     )
 
 
@@ -87,8 +81,9 @@ def _a(
     name: str,
     shape: Shape,
     cap: float,
-    field: str | None = None,
-    extra: dict[str, Any] | None = None,
+    *,
+    field: str = "",
+    extra: KnobExtra | None = None,
 ) -> Knob:
     return Knob(
         name=name,
@@ -97,8 +92,23 @@ def _a(
         role=Role.LOOK,
         shape=shape,
         cap=cap,
-        extra=extra or {},
+        extra=extra or KnobExtra(),
     )
+
+
+def _loud_knobs() -> list[Knob]:
+    loud: list[Knob] = []
+    for effect in ("chorus", "flanger", "phaser", "tremolo", "vibrato"):
+        loud.append(
+            _a(
+                f"loud_{effect}",
+                Shape.POS,
+                1.0,
+                field="loudness",
+                extra=KnobExtra(loud=[effect]),
+            ),
+        )
+    return loud
 
 
 F, L = Role.FRAMING, Role.LOOK
@@ -122,23 +132,48 @@ KNOBS: list[Knob] = [
     _v("contrast", L, Shape.AROUND_ONE, 0.1),
     _v("brightness", L, Shape.SYM, 0.05),
     _v("gamma", L, Shape.AROUND_ONE, 0.04),
-    _v("colortemp", L, Shape.AROUND, 700.0, base=6500.0),
+    Knob(
+        name="colortemp",
+        field="colortemp",
+        part=Part.VIDEO,
+        role=L,
+        shape=Shape.AROUND,
+        cap=700.0,
+        base=6500.0,
+    ),
     _v("tone_mid", L, Shape.SYM, 10.0),
     _v("tone_shoulder", L, Shape.SYM, 6.0),
     _v("tint", L, Shape.SYM, 0.06),
     _v("sharpen", L, Shape.POS, 1.2),
     _v("vignette", L, Shape.POS, 0.4),
-    _v("chroma_px", L, Shape.POS, 2.0, integer=True),
+    Knob(
+        name="chroma_px",
+        field="chroma_px",
+        part=Part.VIDEO,
+        role=L,
+        shape=Shape.POS,
+        cap=2.0,
+        integer=True,
+    ),
     _v("noise", L, Shape.POS, 10.0),
     _v("exposure", L, Shape.SYM, 0.15),
-    _v("border", L, Shape.POS, 0.03, extra={"look": ["border"]}),
-    _v(
-        "pattern",
-        L,
-        Shape.POS,
-        0.06,
+    Knob(
+        name="border",
+        field="border",
+        part=Part.VIDEO,
+        role=L,
+        shape=Shape.POS,
+        cap=0.03,
+        extra=KnobExtra(look=["border"]),
+    ),
+    Knob(
+        name="pattern",
         field="pattern_opacity",
-        extra={"look": ["pattern"], "pattern": _PATTERNS},
+        part=Part.VIDEO,
+        role=L,
+        shape=Shape.POS,
+        cap=0.06,
+        extra=KnobExtra(look=["pattern"], pattern=_PATTERNS),
     ),
     _v("sharpen_late", L, Shape.POS, 0.4),
     _v("particles", L, Shape.POS, 12.0),
@@ -153,19 +188,15 @@ KNOBS: list[Knob] = [
         Shape.POS,
         0.45,
         field="reverb_decay",
-        extra={"echo": ["reverb"], "reverb_ms": [40.0, 90.0]},
+        extra=KnobExtra(echo=["reverb"], reverb_ms=[40.0, 90.0]),
     ),
-    _a("room", Shape.POS, 50.0, field="room_ms", extra={"echo": ["room"]}),
-    *[
-        _a(f"loud_{e}", Shape.POS, 1.0, field="loudness", extra={"loud": [e]})
-        for e in ("chorus", "flanger", "phaser", "tremolo", "vibrato")
-    ],
+    _a("room", Shape.POS, 50.0, field="room_ms", extra=KnobExtra(echo=["room"])),
+    *_loud_knobs(),
     _a("compress_db", Shape.NEG, 24.0),
     _a("deess_db", Shape.POS, 3.0),
     _a("limit", Shape.DOWN, 0.12),
 ]
 BY_NAME = {k.name: k for k in KNOBS}
-_AUDIO_BASE: dict[str, Any] = {"match_level": True}
 
 
 class _Settings(BaseModel, extra="allow"):
@@ -173,32 +204,51 @@ class _Settings(BaseModel, extra="allow"):
 
 
 def knobs(part: Part) -> list[Knob]:
-    return [k for k in KNOBS if k.part is part]
+    items: list[Knob] = []
+    for knob in KNOBS:
+        if knob.part is part:
+            items.append(knob)
+    return items
 
 
-def _settings(strengths: dict[str, float], part: Part) -> _Settings:
-    out: dict[str, Any] = dict(_AUDIO_BASE) if part is Part.AUDIO else {}
-    for name, strength in strengths.items():
-        knob = BY_NAME[name]
-        if knob.part is not part or strength <= 0:
-            continue
-        if knob.field == "loudness":
-            out[knob.field] = max(out.get("loudness", 0.0), round(strength, 3))
-        else:
-            out[knob.field] = knob.value(strength)
-        for key, extra in knob.extra.items():
-            if isinstance(extra, list):
-                out[key] = sorted({*out.get(key, []), *extra})
+class Strengths(RootModel[dict[str, float]]):
+    model_config = ConfigDict(frozen=True)
+
+    def over_cap(self) -> bool:
+        for name, strength in self.root.items():
+            if strength > BY_NAME[name].cap + 1e-9:
+                return True
+        return False
+
+    def described(self) -> str:
+        knob_values: list[str] = []
+        for name, strength in sorted(self.root.items()):
+            knob_values.append(f"{name}={strength:g}")
+        return " ".join(knob_values)
+
+    def settings(self, part: Part) -> _Settings:
+        values: dict[str, Any] = {"match_level": True} if part is Part.AUDIO else {}
+        for name, strength in self.root.items():
+            knob = BY_NAME[name]
+            if knob.part is not part or strength <= 0:
+                continue
+            if knob.field == "loudness":
+                values[knob.field] = max(
+                    values.get("loudness", 0.0),
+                    round(strength, 3),
+                )
             else:
-                out[key] = extra
-    return _Settings(**out)
+                values[knob.field] = knob.value(strength)
+            for key, extra in knob.extra:
+                if extra:
+                    values[key] = sorted({*values.get(key, []), *extra})
+        return _Settings.model_validate(values)
 
-
-def preset(strengths: dict[str, float], label: str = "") -> Preset:
-    return Preset.model_validate(
-        {
-            "label": label,
-            "video": _settings(strengths, Part.VIDEO).model_dump(),
-            "audio": _settings(strengths, Part.AUDIO).model_dump(),
-        },
-    )
+    def preset(self, label: str = "") -> Preset:
+        return Preset.model_validate(
+            {
+                "label": label,
+                "video": self.settings(Part.VIDEO).model_dump(),
+                "audio": self.settings(Part.AUDIO).model_dump(),
+            },
+        )

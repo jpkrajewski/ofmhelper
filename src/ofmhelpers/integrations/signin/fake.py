@@ -11,9 +11,7 @@ from pydantic import BaseModel, ValidationError
 lazy import requests
 
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
-
-_PREFIX = "fake:"
-_HOSTS = ("oauth2.googleapis.com", "appleid.apple.com")
+from ofmhelpers.integrations.signin.constants import signin_constants
 
 
 class FakeAccount(BaseModel):
@@ -30,13 +28,13 @@ def _b64(data: bytes) -> str:
 
 
 def fake_code(account: FakeAccount) -> str:
-    return _PREFIX + _b64(account.model_dump_json().encode())
+    return signin_constants().prefix + _b64(account.model_dump_json().encode())
 
 
 def _account(code: str) -> FakeAccount | None:
-    if not code.startswith(_PREFIX):
+    if not code.startswith(signin_constants().prefix):
         return None
-    raw = code.removeprefix(_PREFIX)
+    raw = code.removeprefix(signin_constants().prefix)
     try:
         decoded = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
         return FakeAccount.model_validate_json(decoded)
@@ -44,18 +42,11 @@ def _account(code: str) -> FakeAccount | None:
         return None
 
 
-_ISSUERS = {
-    "oauth2.googleapis.com": "https://accounts.google.com",
-    "appleid.apple.com": "https://appleid.apple.com",
-}
-_VALID_S = 600
-
-
 def _id_token(host: str, account: FakeAccount, client_id: str) -> str:
     claims = {
-        "iss": _ISSUERS[host],
+        "iss": signin_constants().issuers[host],
         "aud": client_id,
-        "exp": time.time() + _VALID_S,
+        "exp": time.time() + signin_constants().valid_s,
         "sub": account.subject or f"{host}:{account.email}",
         "email": account.email,
         "email_verified": "true" if account.email_verified else "false",
@@ -94,4 +85,7 @@ class SignInTokenHandler(FakeHandler):
 
 
 def routes() -> list[FakeRoute]:
-    return [FakeRoute(host=host, handler=SignInTokenHandler()) for host in _HOSTS]
+    fake_routes: list[FakeRoute] = []
+    for host in signin_constants().hosts:
+        fake_routes.append(FakeRoute(host=host, handler=SignInTokenHandler()))
+    return fake_routes

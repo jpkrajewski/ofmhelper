@@ -5,7 +5,7 @@ from functools import lru_cache
 from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
-from ofmhelpers.features.clone_long.domain.exceptions import TransitionError
+from ofmhelpers.features.clone_long.errors import TransitionError
 
 
 class Transitions(BaseModel):

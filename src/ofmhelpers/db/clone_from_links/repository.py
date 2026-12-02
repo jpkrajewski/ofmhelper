@@ -17,11 +17,10 @@ from sqlalchemy.dialects.postgresql import insert
 
 from ofmhelpers.db.cached_repository import CachedRepository
 from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink, ReviewStatus
+from ofmhelpers.db.clone_from_links.constants import clone_from_links_constants
 from ofmhelpers.db.jobs.schema import Job, JobStatus
 from ofmhelpers.db.models import CloneFromLinkRow, JobRow
 from ofmhelpers.db.session import session_scope
-
-_RUNNING = ("checking", "uploading")
 
 
 def _review(row: CloneFromLinkRow) -> CloneFromLink:
@@ -90,7 +89,9 @@ class CloneFromLinkRepository(CachedRepository):
                         or_(
                             CloneFromLinkRow.status == ReviewStatus.FAILED,
                             and_(
-                                CloneFromLinkRow.status.in_(_RUNNING),
+                                CloneFromLinkRow.status.in_(
+                                    clone_from_links_constants().running,
+                                ),
                                 since < stale_before,
                             ),
                         ),
@@ -110,7 +111,7 @@ class CloneFromLinkRepository(CachedRepository):
                 update(CloneFromLinkRow)
                 .where(
                     CloneFromLinkRow.id == review_id,
-                    CloneFromLinkRow.status.in_(_RUNNING),
+                    CloneFromLinkRow.status.in_(clone_from_links_constants().running),
                     CloneFromLinkRow.started_at.is_(None),
                 )
                 .values(started_at=time.time(), attempts=CloneFromLinkRow.attempts + 1)
@@ -132,7 +133,10 @@ class CloneFromLinkRepository(CachedRepository):
             rows = s.execute(
                 query.order_by(CloneFromLinkRow.job_id, CloneFromLinkRow.file_index),
             ).scalars()
-            return [_review(r) for r in rows]
+            _reviews: list[CloneFromLink] = []
+            for row_item in rows:
+                _reviews.append(_review(row_item))
+            return _reviews
 
     def checked(
         self,
@@ -168,7 +172,7 @@ class CloneFromLinkRepository(CachedRepository):
             update(CloneFromLinkRow)
             .where(
                 CloneFromLinkRow.id == review_id,
-                CloneFromLinkRow.status.in_(_RUNNING),
+                CloneFromLinkRow.status.in_(clone_from_links_constants().running),
                 _held(claimed),
             )
             .values(
@@ -185,32 +189,38 @@ class CloneFromLinkRepository(CachedRepository):
             rows = s.execute(
                 select(CloneFromLinkRow)
                 .where(
-                    CloneFromLinkRow.status.in_(_RUNNING),
+                    CloneFromLinkRow.status.in_(clone_from_links_constants().running),
                     CloneFromLinkRow.started_at < stale_before,
                 )
                 .order_by(CloneFromLinkRow.id),
             ).scalars()
-            return [_review(r) for r in rows]
+            _reviews: list[CloneFromLink] = []
+            for row_item in rows:
+                _reviews.append(_review(row_item))
+            return _reviews
 
     def never_claimed(self, created_before: float) -> list[CloneFromLink]:
         with session_scope() as s:
             rows = s.execute(
                 select(CloneFromLinkRow)
                 .where(
-                    CloneFromLinkRow.status.in_(_RUNNING),
+                    CloneFromLinkRow.status.in_(clone_from_links_constants().running),
                     CloneFromLinkRow.started_at.is_(None),
                     CloneFromLinkRow.created_at < created_before,
                 )
                 .order_by(CloneFromLinkRow.id),
             ).scalars()
-            return [_review(r) for r in rows]
+            _reviews: list[CloneFromLink] = []
+            for row_item in rows:
+                _reviews.append(_review(row_item))
+            return _reviews
 
     def release(self, review_id: int, claimed: float | None) -> bool:
         return _changed(
             update(CloneFromLinkRow)
             .where(
                 CloneFromLinkRow.id == review_id,
-                CloneFromLinkRow.status.in_(_RUNNING),
+                CloneFromLinkRow.status.in_(clone_from_links_constants().running),
                 _held(claimed),
             )
             .values(started_at=None),
@@ -227,7 +237,10 @@ class CloneFromLinkRepository(CachedRepository):
                 )
                 .order_by(CloneFromLinkRow.id),
             ).scalars()
-            return [_review(r) for r in rows]
+            _reviews: list[CloneFromLink] = []
+            for row_item in rows:
+                _reviews.append(_review(row_item))
+            return _reviews
 
     def reopen(self, review_id: int, finished_at: float | None) -> bool:
         return _changed(
@@ -265,7 +278,7 @@ class CloneFromLinkRepository(CachedRepository):
                 )
                 .where(
                     JobRow.task == task,
-                    JobRow.status == JobStatus.done,
+                    JobRow.status == JobStatus.DONE,
                     JobRow.finished_at > since,
                     ~reviewed,
                 )

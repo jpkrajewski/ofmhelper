@@ -23,9 +23,10 @@ from ofmhelpers.db.session import session_scope
 from ofmhelpers.features.chatting import rechecks, wait_events
 from ofmhelpers.features.chatting.sync import sync
 from ofmhelpers.features.chatting.wait_events import emit_waiting, recheck_due, waited
-from ofmhelpers.integrations.senders.telegram.fake import TOKEN, fake_telegram
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
+from ofmhelpers.integrations.senders.telegram.fake import fake_telegram
 from ofmhelpers.web.main import app
-lazy from ofmhelpers.integrations.chat_source import ChatSourceError
+lazy from ofmhelpers.integrations.errors import ChatSourceError
 
 NOW = time.time()
 LOOK = 600
@@ -34,7 +35,10 @@ LIMIT = 300
 
 @pytest.fixture(autouse=True)
 def _telegram(fake_externals, monkeypatch):
-    monkeypatch.setenv("OFM_TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv(
+        "OFM_TELEGRAM_BOT_TOKEN",
+        telegram_constants().fake_bot_credential,
+    )
     monkeypatch.setenv("OFM_TELEGRAM_CHAT_IDS", "111")
     monkeypatch.setattr(dispatch_module, "_sleep", lambda _s: None)
 

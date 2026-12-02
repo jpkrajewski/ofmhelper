@@ -6,7 +6,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 from functools import lru_cache
-from typing import Any, cast, override
+from typing import Any, override
 from urllib.parse import urlsplit
 lazy from collections.abc import Iterable, Mapping
 
@@ -14,22 +14,22 @@ from pydantic import BaseModel, ConfigDict, Field
 lazy import requests
 lazy from _typeshed import SupportsRead
 
+from ofmhelpers.integrations.apify.constants import apify_constants
 from ofmhelpers.integrations.instagram.fake import CDN, fake_instagram
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.integrations.x import fake as x_fake
-from ofmhelpers.integrations.x.schema import SNOWFLAKE_EPOCH_MS
+from ofmhelpers.integrations.x.constants import x_constants
 
-HOST = "api.apify.com"
-REEL_SCRAPER = "apify~instagram-reel-scraper"
-PROFILE_SCRAPER = "apify~instagram-profile-scraper"
-X_SCRAPER = "kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest"
-X_MIN_ROWS = 15
-SNOWFLAKE_TIME_SHIFT = 22
-BROKE_KEY = "fake-apify-broke"
-WRONG_KEY = "fake-apify-wrong"
-USD_PER_REEL = 0.0026
-START_USD = 0.001
-CREDIT_USD = 5.0
+
+class _RunInput(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    sent_from: str = Field(default="", alias="from")
+    since_time: float | None = None
+    usernames: list[str] = Field(default_factory=list)
+    username: list[str] = Field(default_factory=list)
+    newer_than: str | None = Field(default=None, alias="onlyPostsNewerThan")
+    results_limit: int = Field(default=10, alias="resultsLimit")
 
 
 class _Stored(BaseModel):
@@ -117,7 +117,8 @@ def tweet_items(handle: str, since: float) -> list[FakeTweetItem | FakeMockItem]
             if posted < since:
                 continue
             post_id = str(
-                (int(posted * 1000) - SNOWFLAKE_EPOCH_MS) << SNOWFLAKE_TIME_SHIFT,
+                (int(posted * 1000) - x_constants().snowflake_epoch_ms)
+                << apify_constants().snowflake_time_shift,
             )
             found.append(
                 FakeTweetItem(
@@ -130,7 +131,10 @@ def tweet_items(handle: str, since: float) -> list[FakeTweetItem | FakeMockItem]
                     author=author,
                 ),
             )
-    return found + [FakeMockItem() for _ in range(max(X_MIN_ROWS - len(found), 0))]
+    fake_mock_items = []
+    for _ in range(max(apify_constants().x_min_rows - len(found), 0)):
+        fake_mock_items.append(FakeMockItem())
+    return found + fake_mock_items
 
 
 def _not_found(username: str) -> FakeItemError:
@@ -189,28 +193,33 @@ class FakeApify:
                     error_description="Empty or private data for provided input",
                 ),
             ]
-        rows = [
-            row
-            for row in fake_instagram().rows(profile)
-            if newer_than_s is None or row.taken_at >= newer_than_s
-        ][:limit]
-        return [
-            FakeReelItem(
-                id=row.pk,
-                code=row.code,
-                url=f"https://www.instagram.com/reel/{row.code}/",
-                video_url=row.video,
-                thumbnail_url=row.thumb,
-                play_count=row.reel.views,
-                view_count=row.reel.views // 2,
-                likes=row.reel.views // 20,
-                comments=row.reel.views // 500,
-                seconds=row.reel.duration_s,
-                timestamp=datetime.fromtimestamp(row.taken_at, UTC).isoformat(),
-                owner=username,
+        rows_2 = []
+        for each_row in fake_instagram().rows(profile):
+            if newer_than_s is None or each_row.taken_at >= newer_than_s:
+                rows_2.append(each_row)
+        rows = rows_2[:limit]
+        fake_reel_items: list[FakeReelItem | FakeItemError] = []
+        for each_row_2 in rows:
+            fake_reel_items.append(
+                FakeReelItem(
+                    id=each_row_2.pk,
+                    code=each_row_2.code,
+                    url=f"https://www.instagram.com/reel/{each_row_2.code}/",
+                    video_url=each_row_2.video,
+                    thumbnail_url=each_row_2.thumb,
+                    play_count=each_row_2.reel.views,
+                    view_count=each_row_2.reel.views // 2,
+                    likes=each_row_2.reel.views // 20,
+                    comments=each_row_2.reel.views // 500,
+                    seconds=each_row_2.reel.duration_s,
+                    timestamp=datetime.fromtimestamp(
+                        each_row_2.taken_at,
+                        UTC,
+                    ).isoformat(),
+                    owner=username,
+                ),
             )
-            for row in rows
-        ]
+        return fake_reel_items
 
     def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
         url = urlsplit(request.url or "")
@@ -218,17 +227,19 @@ class FakeApify:
         with self._lock:
             self.calls.append((request.method or "", path))
         token = str(request.headers.get("Authorization") or "").removeprefix("Bearer ")
-        if token == WRONG_KEY:
+        if token == apify_constants().wrong_key:
             return _error(401, "user-or-token-not-found", "User was not found")
         if request.method == "GET" and path == "/v2/users/me/limits":
             left = (
-                0.0 if token == BROKE_KEY else self.credit_left.get(token, CREDIT_USD)
+                0.0
+                if token == apify_constants().broke_key
+                else self.credit_left.get(token, apify_constants().credit_usd)
             )
-            used = CREDIT_USD - left
+            used = apify_constants().credit_usd - left
             return FakeReply.json_body(
                 {
                     "data": {
-                        "limits": {"maxMonthlyUsageUsd": CREDIT_USD},
+                        "limits": {"maxMonthlyUsageUsd": apify_constants().credit_usd},
                         "current": {"monthlyUsageUsd": used},
                     },
                 },
@@ -244,67 +255,67 @@ class FakeApify:
             return FakeReply.json_body(items)
         return _error(404, "page-not-found", f"No fake for {request.method} {path}")
 
+    def _stored_for(self, actor: str, run_input: _RunInput) -> list[_Stored]:
+        if actor == apify_constants().x_scraper:
+            return list(tweet_items(run_input.sent_from, run_input.since_time or 0))
+        stored: list[_Stored] = []
+        if actor == apify_constants().profile_scraper:
+            for username in run_input.usernames:
+                stored.extend(self.profile_items(username))
+            return stored
+        newer = _newer_than(run_input.newer_than)
+        for username in run_input.username:
+            stored.extend(self.reel_items(username, run_input.results_limit, newer))
+        return stored
+
     def _start(
         self,
         actor: str,
         token: str,
         body: bytes | str | Iterable[bytes | str] | SupportsRead[bytes | str] | None,
     ) -> FakeReply:
-        if actor not in (REEL_SCRAPER, PROFILE_SCRAPER, X_SCRAPER):
+        if actor not in (
+            apify_constants().reel_scraper,
+            apify_constants().profile_scraper,
+            apify_constants().x_scraper,
+        ):
             return _error(404, "record-not-found", f"Actor {actor} was not found")
-        if token == BROKE_KEY:
+        if token == apify_constants().broke_key:
             return _error(
                 402,
                 "not-enough-usage-to-run-paid-actor",
                 "You have reached your monthly usage limit",
             )
-        run_input = json.loads(cast("bytes | str", body) or b"{}")
+        sent = body if isinstance(body, bytes | str) else b""
+        run_input = json.loads(sent or b"{}")
         with self._lock:
             self.inputs.append({"actor": actor, **run_input})
-        if actor == X_SCRAPER:
-            stored: list[_Stored] = list(
-                tweet_items(
-                    str(run_input.get("from", "")),
-                    float(run_input.get("since_time") or 0),
-                ),
-            )
-        elif actor == PROFILE_SCRAPER:
-            stored = [
-                item
-                for username in run_input.get("usernames", [])
-                for item in self.profile_items(username)
-            ]
-        else:
-            newer = _newer_than(run_input.get("onlyPostsNewerThan"))
-            stored = [
-                item
-                for username in run_input.get("username", [])
-                for item in self.reel_items(
-                    username,
-                    int(run_input.get("resultsLimit", 10)),
-                    newer,
-                )
-            ]
-        items = [i.model_dump(by_alias=True, exclude_none=True) for i in stored]
+        stored = self._stored_for(actor, _RunInput.model_validate(run_input))
+        items = []
+        for stored_item in stored:
+            items.append(stored_item.model_dump(by_alias=True, exclude_none=True))
         cut = actor in self.cut_short
         if cut:
             items = items[: len(items) // 2]
         run_id = uuid.uuid4().hex[:17]
         dataset_id = uuid.uuid4().hex[:17]
-        reels = [i for i in items if "error" not in i]
+        reels = []
+        for each_i in items:
+            if "error" not in each_i:
+                reels.append(each_i)
         run = {
             "id": run_id,
             "status": "RUNNING",
             "_final": "ABORTED" if cut else "SUCCEEDED",
             "defaultDatasetId": dataset_id,
-            "usageTotalUsd": START_USD,
+            "usageTotalUsd": apify_constants().start_usd,
             "chargedEventCounts": {"reel": max(len(reels) - 1, 0), "actor-start": 1},
             "pricingInfo": {
                 "pricingModel": "PAY_PER_EVENT",
                 "pricingPerEvent": {
                     "actorChargeEvents": {
-                        "reel": {"eventPriceUsd": USD_PER_REEL},
-                        "actor-start": {"eventPriceUsd": START_USD},
+                        "reel": {"eventPriceUsd": apify_constants().usd_per_reel},
+                        "actor-start": {"eventPriceUsd": apify_constants().start_usd},
                     },
                 },
             },
@@ -312,7 +323,10 @@ class FakeApify:
         with self._lock:
             self.runs[run_id] = run
             self.datasets[dataset_id] = items
-        shown = {k: v for k, v in run.items() if k != "_final"}
+        shown = {}
+        for k, v in run.items():
+            if k != "_final":
+                shown[k] = v
         return FakeReply.json_body({"data": shown}, status=201)
 
     def _poll(self, run_id: str) -> FakeReply:
@@ -321,8 +335,12 @@ class FakeApify:
             if run is None:
                 return _error(404, "record-not-found", "Actor run was not found")
             run["status"] = run["_final"]
+            mapping = {}
+            for k, v in run.items():
+                if k != "_final":
+                    mapping[k] = v
             return FakeReply.json_body(
-                {"data": {k: v for k, v in run.items() if k != "_final"}},
+                {"data": mapping},
             )
 
 
@@ -353,4 +371,4 @@ class ApifyHandler(FakeHandler):
 
 
 def routes() -> list[FakeRoute]:
-    return [FakeRoute(host=HOST, handler=ApifyHandler())]
+    return [FakeRoute(host=apify_constants().host, handler=ApifyHandler())]

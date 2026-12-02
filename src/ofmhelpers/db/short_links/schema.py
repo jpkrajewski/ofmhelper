@@ -6,6 +6,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ofmhelpers.db.short_links.constants import short_links_constants
+
 
 class LinkStatus(StrEnum):
     CREATING = "creating"
@@ -157,12 +159,12 @@ class SelfDomainForm(BaseModel):
         return self
 
 
-STAT_PERIODS = (1, 7, 30, 90)
-MAX_STAT_DAYS = 366
-
-
 class SelfRange(BaseModel):
-    days: int | None = Field(default=None, ge=1, le=MAX_STAT_DAYS)
+    days: int | None = Field(
+        default=None,
+        ge=1,
+        le=short_links_constants().max_stat_days,
+    )
     start: date | None = Field(default=None, alias="from")
     end: date | None = Field(default=None, alias="to")
     page: str | None = None
@@ -172,9 +174,12 @@ class SelfRange(BaseModel):
     def resolved(self, today: date | None = None) -> DateSpan:
         today = today or utc_today()
         if self.start and self.end:
-            lo, hi = sorted((self.start, self.end))
-            lo = max(lo, today - timedelta(days=MAX_STAT_DAYS - 1))
-            return DateSpan(start=lo, end=min(hi, today))
+            first, last = sorted((self.start, self.end))
+            first = max(
+                first,
+                today - timedelta(days=short_links_constants().max_stat_days - 1),
+            )
+            return DateSpan(start=first, end=min(last, today))
         days = self.days or 7
         return DateSpan(start=today - timedelta(days=days - 1), end=today)
 
@@ -208,15 +213,12 @@ class SelfLinkStat(BaseModel):
         return ctr(self.views, self.clicks)
 
 
-_AXIS_STEPS = (1, 2, 2.5, 5, 10)
-
-
 def _nice_ceil(value: int) -> int:
     small = 5
     if value <= small:
         return max(value, 1)
     power = 10 ** (len(str(value)) - 1)
-    for step in _AXIS_STEPS:
+    for step in short_links_constants().axis_steps:
         top = int(step * power)
         if top >= value:
             return top
@@ -269,10 +271,9 @@ class SelfChart(BaseModel):
             )
         line = " ".join(f"{pt.x},{pt.y}" for pt in points)
         step = max(1, (n + 5) // 6)
-        x_ticks = [
-            SelfAxisTick(label=points[i].label, at=points[i].x)
-            for i in range(0, n, step)
-        ]
+        x_ticks = []
+        for index in range(0, n, step):
+            x_ticks.append(SelfAxisTick(label=points[index].label, at=points[index].x))
         y_ticks = [
             SelfAxisTick(label=str(y_max), at=0.0),
             SelfAxisTick(label=str(y_max // 2), at=50.0),

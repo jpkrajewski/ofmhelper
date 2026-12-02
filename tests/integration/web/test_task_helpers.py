@@ -10,6 +10,7 @@ from fastapi import HTTPException, UploadFile
 
 from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.features.assets import ref_usage
+from ofmhelpers.features.assets.cards import AssetFile
 from ofmhelpers.features.refusals import AssetRefusedError
 from ofmhelpers.web.routers.task_helpers import (
     asset_card,
@@ -250,25 +251,23 @@ def test_register_generated_asset_is_best_effort_on_a_missing_source(tmp_path):
     assert result is None
 
 
+REMOTE_CLIP = AssetFile(
+    name="clip.mp4",
+    index=0,
+    files_prefix="/kling3/files/abc123",
+    remote_url="https://cdn.kie.ai/x.mp4",
+)
+
+
 def test_asset_card_with_remote_url_points_view_and_download_at_it():
-    card = asset_card(
-        "clip.mp4",
-        0,
-        "/kling3/files/abc123",
-        remote_url="https://cdn.kie.ai/x.mp4",
-    )
+    card = asset_card(REMOTE_CLIP)
 
     assert card.view_url == "https://cdn.kie.ai/x.mp4"
     assert card.download_url == "https://cdn.kie.ai/x.mp4"
 
 
 def test_asset_card_prefers_remote_url_even_when_a_local_path_also_exists():
-    card = asset_card(
-        "clip.mp4",
-        0,
-        "/kling3/files/abc123",
-        remote_url="https://cdn.kie.ai/x.mp4",
-    )
+    card = asset_card(REMOTE_CLIP)
 
     assert card.view_url == "https://cdn.kie.ai/x.mp4"
     assert card.download_url == "https://cdn.kie.ai/x.mp4"

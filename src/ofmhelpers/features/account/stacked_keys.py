@@ -12,6 +12,8 @@ SLOT = "stacked"
 class StackedKeys(KeyRing):
     @override
     def keys(self) -> list[str]:
-        found = [k.key for k in settings.stacked.api_keys]
+        found = []
+        for api_key in settings.stacked.api_keys:
+            found.append(api_key.key)
         found += users.keys_in_slot(SLOT)
         return list(dict.fromkeys(found))

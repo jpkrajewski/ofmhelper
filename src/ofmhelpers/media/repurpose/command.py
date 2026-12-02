@@ -2,27 +2,24 @@
 
 import datetime as dt
 from fractions import Fraction
+from pathlib import Path
 lazy import random
-lazy from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.media.ffmpeg import binary
+from ofmhelpers.media.repurpose.constants import repurpose_constants
+from ofmhelpers.media.repurpose.devices import CreationTime, Device
+from ofmhelpers.media.repurpose.probe import Source
 from ofmhelpers.media.repurpose.transformations.audio import (
     AudioTransformer,
     room_tone_input,
 )
-from ofmhelpers.media.repurpose.values import draw, draw_int, pick
-lazy from ofmhelpers.media.repurpose.devices import CreationTime, Device
-lazy from ofmhelpers.media.repurpose.probe import Source
-lazy from ofmhelpers.media.repurpose.transformations.video import (
+from ofmhelpers.media.repurpose.transformations.video import (
     Timeline,
     VideoTransformer,
 )
-
-_SEI_STRIP = "filter_units=remove_types=6"
-_ISO = "%Y-%m-%dT%H:%M:%S.000000Z"
-_ROOM_TONE_SLACK_S = 1.0
+from ofmhelpers.media.repurpose.values import draw, draw_int, pick
 
 
 class EncodeDraws(BaseModel):
@@ -74,24 +71,30 @@ def input_args(src: Path, timeline: Timeline) -> list[str]:
     return [*args, "-t", f"{timeline.duration_s:.3f}", "-i", str(src)]
 
 
-def build(  # noqa: PLR0913
-    *,
-    src: Path,
-    dst: Path,
-    source: Source,
-    video: VideoTransformer,
-    audio: AudioTransformer,
-    device: Device,
-    encode: EncodeDraws,
-    makeup_db: float,
-    work_dir: Path,
-) -> list[str]:
+class EncodeJob(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+    src: Path
+    dst: Path
+    source: Source
+    video: VideoTransformer
+    audio: AudioTransformer
+    device: Device
+    encode: EncodeDraws
+    makeup_db: float
+
+
+def build(job: EncodeJob, work_dir: Path) -> list[str]:
+    source, video, audio = job.source, job.video, job.audio
+    device, encode = job.device, job.encode
     room_tone = audio.settings.room_tone and not source.has_audio
     caption_png = video.write_caption(work_dir)
     args = [binary("ffmpeg"), "-y", "-loglevel", "error"]
-    args += input_args(src, video.timeline)
+    args += input_args(job.src, video.timeline)
     if room_tone:
-        seconds = video.timeline.duration_s / video.timeline.speed + _ROOM_TONE_SLACK_S
+        seconds = (
+            video.timeline.duration_s / video.timeline.speed
+            + repurpose_constants().room_tone_slack_s
+        )
         args += room_tone_input(seconds, device.audio.sample_rate)
     caption_input = None
     if caption_png:
@@ -107,7 +110,7 @@ def build(  # noqa: PLR0913
     )
     args += ["-filter_complex" if caption_input is not None else "-vf", graph]
     if source.has_audio:
-        args += ["-filter:a", audio.filters(makeup_db)]
+        args += ["-filter:a", audio.filters(job.makeup_db)]
         args += audio_encode_args(device, encode)
     elif room_tone:
         args += ["-shortest", *audio_encode_args(device, encode)]
@@ -115,39 +118,45 @@ def build(  # noqa: PLR0913
         args += ["-an"]
     args += _video_encode(device, encode)
     args += container_args(device, encode, has_audio=source.has_audio or room_tone)
-    return [*args, str(dst)]
+    return [*args, str(job.dst)]
 
 
 def audio_encode_args(device: Device, encode: EncodeDraws) -> list[str]:
-    a = device.audio
+    audio = device.audio
     args = [
         "-c:a",
-        a.codec,
+        audio.codec,
         "-b:a",
         f"{encode.audio_kbps}k",
         "-ar",
-        str(a.sample_rate),
+        str(audio.sample_rate),
         "-ac",
-        str(a.channels),
+        str(audio.channels),
     ]
-    return [*args, "-flags:a", "+bitexact"] if a.bitexact else args
+    return [*args, "-flags:a", "+bitexact"] if audio.bitexact else args
 
 
-def _video_encode(device: Device, encode: EncodeDraws) -> list[str]:  # noqa: C901
-    v = device.video
-    args = ["-c:v", v.codec, "-profile:v", v.profile]
-    if v.level:
-        args += ["-level:v", v.level]
+def _video_encode(device: Device, encode: EncodeDraws) -> list[str]:
+    video = device.video
+    args = ["-c:v", video.codec, "-profile:v", video.profile]
+    if video.level:
+        args += ["-level:v", video.level]
     args += ["-preset", encode.x264_preset]
+    return [*args, *_rate_args(device, encode), *_stream_args(device)]
+
+
+def _rate_args(device: Device, encode: EncodeDraws) -> list[str]:
+    video = device.video
+    args: list[str] = []
     if encode.bitrate_kbps:
         kbps = encode.bitrate_kbps
         args += [
             "-b:v",
             f"{kbps}k",
             "-maxrate:v",
-            f"{round(kbps * v.maxrate_factor)}k",
+            f"{round(kbps * video.maxrate_factor)}k",
             "-bufsize:v",
-            f"{round(kbps * v.bufsize_factor)}k",
+            f"{round(kbps * video.bufsize_factor)}k",
         ]
     elif encode.crf is not None:
         args += ["-crf", str(encode.crf)]
@@ -155,23 +164,29 @@ def _video_encode(device: Device, encode: EncodeDraws) -> list[str]:  # noqa: C9
         args += ["-g", str(encode.gop)]
     if encode.bframes is not None:
         args += ["-bf", str(encode.bframes)]
-    if v.x264_params:
-        args += ["-x264-params", v.x264_params]
-    if v.tag:
-        args += ["-tag:v", v.tag]
-    if v.strip_sei:
-        args += ["-bsf:v", _SEI_STRIP]
-    args += ["-pix_fmt", v.pix_fmt]
+    return args
+
+
+def _stream_args(device: Device) -> list[str]:
+    video = device.video
+    args: list[str] = []
+    if video.x264_params:
+        args += ["-x264-params", video.x264_params]
+    if video.tag:
+        args += ["-tag:v", video.tag]
+    if video.strip_sei:
+        args += ["-bsf:v", repurpose_constants().sei_strip]
+    args += ["-pix_fmt", video.pix_fmt]
     for flag, value in (
-        ("-colorspace", v.colorspace),
-        ("-color_primaries", v.color_primaries),
-        ("-color_trc", v.color_trc),
-        ("-color_range", v.color_range),
+        ("-colorspace", video.colorspace),
+        ("-color_primaries", video.color_primaries),
+        ("-color_trc", video.color_trc),
+        ("-color_range", video.color_range),
     ):
         if value:
             args += [flag, value]
-    if v.timescale:
-        args += ["-video_track_timescale", str(v.timescale)]
+    if video.timescale:
+        args += ["-video_track_timescale", str(video.timescale)]
     return args
 
 
@@ -187,7 +202,7 @@ def container_args(
         args += ["-fflags", "+bitexact", "-flags:v", "+bitexact"]
     if c.brand:
         args += ["-brand", c.brand]
-    when = encode.creation_time.strftime(_ISO)
+    when = encode.creation_time.strftime(repurpose_constants().iso)
     scopes = [("-metadata", tags.format), ("-metadata:s:v:0", tags.video)]
     if has_audio:
         scopes.append(("-metadata:s:a:0", tags.audio))

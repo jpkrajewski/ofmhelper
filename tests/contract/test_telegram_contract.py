@@ -6,7 +6,8 @@ from pydantic import SecretStr
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.senders.telegram import TelegramClient, TelegramError
-from ofmhelpers.integrations.senders.telegram.fake import TOKEN, fake_telegram
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
+from ofmhelpers.integrations.senders.telegram.fake import fake_telegram
 
 _FAKE_CHAT = "4242"
 _WRONG_TOKEN = "123456789:AAWrongTokenWrongTokenWrongTokenWro"
@@ -15,7 +16,7 @@ _WRONG_TOKEN = "123456789:AAWrongTokenWrongTokenWrongTokenWro"
 @pytest.fixture
 def token(backend) -> SecretStr:
     if backend == "fake":
-        return SecretStr(TOKEN)
+        return SecretStr(telegram_constants().fake_bot_credential)
     found = settings.telegram.bot_token
     if found is None:
         pytest.skip("no OFM_TELEGRAM_BOT_TOKEN in .env")
@@ -58,7 +59,7 @@ def test_a_dropped_connection_says_why_without_quoting_the_token(monkeypatch, ca
     with caplog.at_level("WARNING"), pytest.raises(TelegramError) as raised:
         client.me()
 
-    assert "SSLError: Max retries exceeded" in str(raised.value)
+    assert "Telegram getMe failed: Max retries exceeded" in str(raised.value)
     assert "SSLEOFError" in caplog.text
     assert _WRONG_TOKEN not in str(raised.value) + caplog.text
 

@@ -4,23 +4,19 @@ import logging
 import subprocess
 from pathlib import Path
 from zoneinfo import ZoneInfoNotFoundError
-lazy from collections.abc import Callable
+
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.schema import ResultFile
 from ofmhelpers.db.jobs.store import merge_params
 from ofmhelpers.features.assets.store import register_generated_asset
-from ofmhelpers.features.refusals import ResumableError
+from ofmhelpers.features.clone.errors import ExportFailedError
 from ofmhelpers.media.exports import ExportOptions, get_export
 
 logger = logging.getLogger(__name__)
 
 EXPORT_FAILURES = "export_failures"
-
-
-class ExportFailedError(ResumableError):
-    def __init__(self, export: str) -> None:
-        super().__init__(f"Export failed ({export}): run it again")
 
 
 def export_choice(export: str | None, *, capcut: bool = False) -> str:
@@ -64,29 +60,35 @@ def exported_file(
     return ResultFile(name=dst.name, path=str(dst), remote_url=None)
 
 
-def export_results(  # noqa: PLR0913
+class ResultExport(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    export: str
+    options: ExportOptions
+    assets_root: Path
+    failures: int
+
+
+def export_results(
     job_id: str,
     results: list[ResultFile],
-    export: str,
-    options: ExportOptions,
-    assets_root: Path,
-    *,
-    failures: int,
-    exported: Callable[[ResultFile, str, ExportOptions, Path], ResultFile] = (
-        exported_file
-    ),
+    plan: ResultExport,
 ) -> list[ResultFile]:
+    exported: list[ResultFile] = []
     try:
-        return [exported(r, export, options, assets_root) for r in results]
+        for result in results:
+            exported.append(
+                exported_file(result, plan.export, plan.options, plan.assets_root),
+            )
     except ExportFailedError as exc:
-        failures += 1
+        failures = plan.failures + 1
         merge_params(job_id, {EXPORT_FAILURES: failures})
         exc.keep_request = failures < settings.exports.reruns
         logger.exception(
             "job %s: %s export failed (run %d of %d)",
             job_id,
-            export,
+            plan.export,
             failures,
             settings.exports.reruns,
         )
         raise
+    return exported

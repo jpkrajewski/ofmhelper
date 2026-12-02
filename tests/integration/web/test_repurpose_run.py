@@ -11,8 +11,9 @@ from spoof_draws import drawn_step
 from ofmhelpers.cache import QueueName
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.devices.models import DeviceFields, LoginFields
+from ofmhelpers.db.documents.jobs import GenerationRecord, JobMeta
 from ofmhelpers.db.drive_uploads import store as upload_store
-from ofmhelpers.db.jobs.schema import GenerationRecord, JobCost, JobMeta
+from ofmhelpers.db.jobs.schema import JobCost
 from ofmhelpers.db.jobs.store import (
     create_job,
     get_job,

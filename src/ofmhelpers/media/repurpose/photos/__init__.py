@@ -14,6 +14,7 @@ from ofmhelpers.media.hdr import sdr_filters
 from ofmhelpers.media.recorder import load_profile
 from ofmhelpers.media.repurpose.devices import load_device
 from ofmhelpers.media.repurpose.photos.distinct import Still, changed, pdq, pick
+from ofmhelpers.media.repurpose.photos.errors import StillError
 from ofmhelpers.media.repurpose.photos.exif import exif_for, jpeg
 from ofmhelpers.media.repurpose.photos.models import (
     Photo,
@@ -27,11 +28,8 @@ from ofmhelpers.media.video_probe import colour_tags, frame_times
 lazy from ofmhelpers.config.types import PlaceSample
 
 
-class StillError(RuntimeError): ...
-
-
 def _rng(seed: str, purpose: str) -> random.Random:
-    return random.Random(f"{seed}/{purpose}")  # noqa: S311 - not cryptography
+    return random.Random(f"{seed}/{purpose}")
 
 
 def _shots(
@@ -93,16 +91,23 @@ class _Video(BaseModel):
             msg = f"{self.path.name} has no video frames"
             raise StillError(msg)
         picked: list[float] = []
-        for i in range(count):
-            lo = len(times) * (i + how.slice[0]) / count
-            hi = len(times) * (i + how.slice[1]) / count
-            frames = times[int(lo) : max(int(lo) + 1, int(hi))]
+        for index in range(count):
+            first_index = len(times) * (index + how.slice[0]) / count
+            last_index = len(times) * (index + how.slice[1]) / count
+            frames = times[
+                int(first_index) : max(int(first_index) + 1, int(last_index))
+            ]
             if frames:
                 picked.append(rng.choice(frames))
-        return [
-            Still(at=t, pdq=pdq(self.still(t, how.hash_side), how.hash_side))
-            for t in dict.fromkeys(picked)
-        ]
+        stills_2: list[Still] = []
+        for still_at in dict.fromkeys(picked):
+            stills_2.append(
+                Still(
+                    at=still_at,
+                    pdq=pdq(self.still(still_at, how.hash_side), how.hash_side),
+                ),
+            )
+        return stills_2
 
 
 def write_photos(
@@ -135,7 +140,9 @@ def write_photos(
         how,
         _rng(seed, "shots"),
     )
-    seen = [s.pdq for s in candidates]
+    seen = []
+    for candidate in candidates:
+        seen.append(candidate.pdq)
     written: list[Photo] = []
     for i, (path, still, shot) in enumerate(zip(dest, chosen, shots, strict=False)):
         made = changed(

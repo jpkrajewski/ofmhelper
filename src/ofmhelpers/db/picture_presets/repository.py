@@ -45,7 +45,10 @@ class PicturePresetRepository:
                 )
                 .order_by(PicturePresetRow.name, PicturePresetRow.id),
             ).scalars()
-            return [_preset(r) for r in rows]
+            _presets: list[PicturePreset] = []
+            for row_item in rows:
+                _presets.append(_preset(row_item))
+            return _presets
 
     def get(self, preset_id: int) -> PicturePreset | None:
         with session_scope() as s:

@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-import random
+import secrets
 import subprocess
 from functools import lru_cache
 from pathlib import Path
@@ -19,6 +19,7 @@ from ofmhelpers.config import settings
 from ofmhelpers.integrations import egress
 from ofmhelpers.integrations.cookie_jar import cookie_file
 from ofmhelpers.integrations.downloaders import fake
+from ofmhelpers.integrations.downloaders.constants import downloaders_constants
 from ofmhelpers.integrations.downloaders.models import (
     DownloadResult,
     ExtractorArgs,
@@ -26,6 +27,7 @@ from ofmhelpers.integrations.downloaders.models import (
     YtDlpInfo,
     YtDlpOptions,
 )
+from ofmhelpers.integrations.errors import NotPublicError
 from ofmhelpers.integrations.outbound import ProxyPool
 from ofmhelpers.media import ffmpeg
 from ofmhelpers.media.video_probe import duration_s
@@ -44,7 +46,8 @@ def _proxies_for(url: str) -> list[str]:
     for domain, group in _PROXIED_SITES.items():
         if host == domain or host.endswith(f".{domain}"):
             cfg = group()
-            pool = ProxyPool(cfg.proxy_urls, start=random.randrange(1 << 16))  # noqa: S311
+            start = secrets.SystemRandom().randrange(1 << 16)
+            pool = ProxyPool(cfg.proxy_urls, start=start)
             tries = min(len(pool), 1 + cfg.proxy_retries)
             return [p for _ in range(tries) if (p := pool.next())]
     return []
@@ -55,9 +58,6 @@ def _default_extractor_args() -> ExtractorArgs:
     if not pot_url:
         return ExtractorArgs()
     return ExtractorArgs(values={"youtubepot-bgutilhttp": {"base_url": [pot_url]}})
-
-
-SITE_EXTRACTORS_ONLY = ("default", "-generic")
 
 
 class DownloadConfig(BaseModel):
@@ -96,7 +96,7 @@ class DownloadConfig(BaseModel):
         return cls(
             download_playlist=False,
             playlist_items=f"1:{settings.downloaders.single_post_items}",
-            allowed_extractors=list(SITE_EXTRACTORS_ONLY),
+            allowed_extractors=list(downloaders_constants().site_extractors_only),
             output_dir=output_dir,
             socket_timeout=socket_timeout,
         )
@@ -147,27 +147,12 @@ class DownloadConfig(BaseModel):
         ]
 
 
-VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
-
-
 def is_video_file(path: Path) -> bool:
-    return path.suffix.lower() in VIDEO_EXTENSIONS
-
-
-NON_MEDIA_SUFFIXES = {
-    ".json",
-    ".description",
-    ".vtt",
-    ".srt",
-    ".jpg",
-    ".jpeg",
-    ".png",
-    ".webp",
-}
+    return path.suffix.lower() in downloaders_constants().video_extensions
 
 
 def is_media_file(path: Path) -> bool:
-    return path.suffix.lower() not in NON_MEDIA_SUFFIXES
+    return path.suffix.lower() not in downloaders_constants().non_media_suffixes
 
 
 def is_tiktok_url(url: str) -> bool:
@@ -176,7 +161,11 @@ def is_tiktok_url(url: str) -> bool:
 
 @lru_cache(maxsize=1)
 def _site_extractors() -> list[type[InfoExtractor]]:
-    return [ie for ie in gen_extractor_classes() if ie.ie_key() != "Generic"]
+    items: list[type[InfoExtractor]] = []
+    for extractor in gen_extractor_classes():
+        if extractor.ie_key() != "Generic":
+            items.append(extractor)
+    return items
 
 
 def site_of(url: str) -> str | None:
@@ -205,6 +194,20 @@ def reencode_to_h264(path: Path, config: DownloadConfig) -> Path:
         path.unlink(missing_ok=True)
 
     return tmp_dst
+
+
+def _delivered_paths(url: str, paths: list[Path], config: DownloadConfig) -> list[Path]:
+    media = []
+    for path in paths:
+        if is_media_file(path):
+            media.append(path)
+    kept = media or paths
+    if not (config.reencode_tiktok_to_h264 and is_tiktok_url(url)):
+        return kept
+    reencoded = []
+    for path in kept:
+        reencoded.append(reencode_to_h264(path, config))
+    return reencoded
 
 
 def download(
@@ -251,11 +254,7 @@ def download(
                 error="Download finished but yt-dlp reported no output file",
             )
 
-        paths = [p for p in paths if is_media_file(p)] or paths
-
-        if config.reencode_tiktok_to_h264 and is_tiktok_url(url):
-            paths = [reencode_to_h264(p, config) for p in paths]
-
+        paths = _delivered_paths(url, paths, config)
         return DownloadResult(url=url, success=True, output_paths=paths)
     except Exception as exc:
         logger.warning("download %s: its files could not be read", url, exc_info=True)
@@ -272,7 +271,7 @@ def video_info(  # noqa: C901, PLR0911
         return fake.info(url)
     try:
         egress.check_public(url)
-    except egress.NotPublicError:
+    except NotPublicError:
         logger.warning("video_info %s refused: not public", url, exc_info=True)
         return VideoInfo(url=url, error="This link is not on the public internet")
     config = DownloadConfig.single_post(socket_timeout=socket_timeout)
@@ -284,7 +283,7 @@ def video_info(  # noqa: C901, PLR0911
         if info is not None or _hidden_logged_out(errors[-1]):
             break
     if info is None:
-        info = reading.try_peek(None, errors)
+        info = reading.try_peek(proxy=None, errors=errors)
     if info is None:
         return VideoInfo(
             url=url,
@@ -300,7 +299,7 @@ def video_info(  # noqa: C901, PLR0911
         try:
             egress.check_public(stream)
             seconds = duration_s(stream, settings.downloaders.probe_timeout_s)
-        except egress.NotPublicError:
+        except NotPublicError:
             logger.warning(
                 "video info %s: stream refused: not public",
                 url,
@@ -318,12 +317,9 @@ def video_info(  # noqa: C901, PLR0911
     return VideoInfo(url=url, seconds=seconds, thumbnail=entry.thumbnail)
 
 
-_LOGGED_OUT_HIDDEN = ("empty media response", "restricted video", "not available")
-
-
 def _hidden_logged_out(error: str) -> bool:
     lowered = error.lower()
-    return any(sign in lowered for sign in _LOGGED_OUT_HIDDEN)
+    return any(sign in lowered for sign in downloaders_constants().logged_out_hidden)
 
 
 class _Reading(BaseModel):
@@ -385,4 +381,7 @@ def download_all(
 ) -> list[DownloadResult]:
     config = config or DownloadConfig()
     with cookie_file(cookies) as cookiefile:
-        return [download(url, config, cookiefile) for url in urls]
+        downloads: list[DownloadResult] = []
+        for url in urls:
+            downloads.append(download(url, config, cookiefile))
+        return downloads

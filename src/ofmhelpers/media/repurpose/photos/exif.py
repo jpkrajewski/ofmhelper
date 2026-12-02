@@ -7,6 +7,7 @@ from fractions import Fraction
 from PIL import ExifTags, Image
 from PIL.TiffImagePlugin import IFDRational
 
+lazy from ofmhelpers.config.types import PlaceSample
 lazy from ofmhelpers.media.recorder.models import Device
 lazy from ofmhelpers.media.repurpose.photos.models import Lens, Shot
 
@@ -31,21 +32,22 @@ def _without_jfif(jpeg: bytes) -> bytes:
     return jpeg[:2] + jpeg[4 + int.from_bytes(jpeg[4:6], "big") :]
 
 
-def exif_for(  # noqa: PLR0915
+def exif_for(
     device: Device,
     lens: Lens,
     shot: Shot,
     size: tuple[int, int],
 ) -> Image.Exif:
     when = shot.taken.strftime("%Y:%m:%d %H:%M:%S")
-    offset = shot.taken.strftime("%z")
-    offset = f"{offset[:3]}:{offset[3:]}"
-    sub_s = f"{shot.taken.microsecond // 1000:03d}"
-    shutter = math.log2(1 / shot.exposure)
-    aperture = 2 * math.log2(lens.f_number)
-    brightness = aperture + shutter - math.log2(shot.iso / 3.125)
-
     exif = Image.Exif()
+    _put_camera(exif, device, when)
+    _put_exposure(exif.get_ifd(ExifTags.IFD.Exif), lens, shot, size, when)
+    if shot.place is not None:
+        _put_place(exif.get_ifd(ExifTags.IFD.GPSInfo), shot.place)
+    return exif
+
+
+def _put_camera(exif: Image.Exif, device: Device, when: str) -> None:
     exif[_B.Make] = device.make
     exif[_B.Model] = device.model
     exif[_B.Orientation] = 1
@@ -57,7 +59,20 @@ def exif_for(  # noqa: PLR0915
     exif[_B.HostComputer] = device.model
     exif[_B.YCbCrPositioning] = 1
 
-    tags = exif.get_ifd(ExifTags.IFD.Exif)
+
+def _put_exposure(
+    tags: dict[int, object],
+    lens: Lens,
+    shot: Shot,
+    size: tuple[int, int],
+    when: str,
+) -> None:
+    offset = shot.taken.strftime("%z")
+    offset = f"{offset[:3]}:{offset[3:]}"
+    sub_s = f"{shot.taken.microsecond // 1000:03d}"
+    shutter = math.log2(1 / shot.exposure)
+    aperture = 2 * math.log2(lens.f_number)
+    brightness = aperture + shutter - math.log2(shot.iso / 3.125)
     tags[_B.ExposureTime] = IFDRational(
         shot.exposure.numerator,
         shot.exposure.denominator,
@@ -100,18 +115,17 @@ def exif_for(  # noqa: PLR0915
     tags[_B.LensModel] = lens.model
     tags[_B.CompositeImage] = 2
 
-    if shot.place is not None:
-        point = shot.place.point
-        gps = exif.get_ifd(ExifTags.IFD.GPSInfo)
-        gps[ExifTags.GPS.GPSVersionID] = b"\x02\x02\x00\x00"
-        gps[ExifTags.GPS.GPSLatitudeRef] = "N" if point.latitude >= 0 else "S"
-        _put_dms(gps, ExifTags.GPS.GPSLatitude, point.latitude)
-        gps[ExifTags.GPS.GPSLongitudeRef] = "E" if point.longitude >= 0 else "W"
-        _put_dms(gps, ExifTags.GPS.GPSLongitude, point.longitude)
-        gps[ExifTags.GPS.GPSAltitudeRef] = b"\x00"
-        gps[ExifTags.GPS.GPSAltitude] = _q(round(max(point.altitude_m, 0.0), 3))
-        gps[ExifTags.GPS.GPSHPositioningError] = _q(shot.place.accuracy_m)
-    return exif
+
+def _put_place(gps: dict[int, object], place: PlaceSample) -> None:
+    point = place.point
+    gps[ExifTags.GPS.GPSVersionID] = b"\x02\x02\x00\x00"
+    gps[ExifTags.GPS.GPSLatitudeRef] = "N" if point.latitude >= 0 else "S"
+    _put_dms(gps, ExifTags.GPS.GPSLatitude, point.latitude)
+    gps[ExifTags.GPS.GPSLongitudeRef] = "E" if point.longitude >= 0 else "W"
+    _put_dms(gps, ExifTags.GPS.GPSLongitude, point.longitude)
+    gps[ExifTags.GPS.GPSAltitudeRef] = b"\x00"
+    gps[ExifTags.GPS.GPSAltitude] = _q(round(max(point.altitude_m, 0.0), 3))
+    gps[ExifTags.GPS.GPSHPositioningError] = _q(place.accuracy_m)
 
 
 def jpeg(picture: Image.Image, exif: Image.Exif, quality: int) -> bytes:

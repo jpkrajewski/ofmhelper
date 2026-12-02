@@ -102,7 +102,7 @@ class InstagramPlatform(InstagramNames, Platform):
         except (InstagramUnavailableError, ProfileNotFoundError) as exc:
             raise RetryableError(str(exc)) from exc
         except requests.RequestException as exc:
-            msg = f"connection failed ({type(exc).__name__})"
+            msg = "connection failed"
             raise RetryableError(
                 msg,
                 reached=False,
@@ -132,6 +132,19 @@ class InstagramPlatform(InstagramNames, Platform):
             )
         )
         reels = found.summaries
+        posts = []
+        for reel in reels[:cap]:
+            posts.append(
+                PostStat(
+                    id=reel.code,
+                    url=f"https://www.instagram.com/reel/{reel.code}/",
+                    views=reel.play_count or 0,
+                    posted_at=reel.posted_at,
+                    thumbnail_url=_MEDIA_URL.validate_python(
+                        reel.image_versions2.first,
+                    ),
+                ),
+            )
         return AccountStats(
             profile=AccountProfile(
                 handle=profile.username,
@@ -143,16 +156,7 @@ class InstagramPlatform(InstagramNames, Platform):
                 is_verified=profile.is_verified,
                 avatar_url=profile.avatar_url,
             ),
-            posts=[
-                PostStat(
-                    id=r.code,
-                    url=f"https://www.instagram.com/reel/{r.code}/",
-                    views=r.play_count or 0,
-                    posted_at=r.posted_at,
-                    thumbnail_url=_MEDIA_URL.validate_python(r.image_versions2.first),
-                )
-                for r in reels[:cap]
-            ],
+            posts=posts,
             complete=not profile.is_private and len(reels) <= cap,
             limited=found.limited,
             scanned_at=time.time(),

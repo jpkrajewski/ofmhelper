@@ -2,13 +2,20 @@
 
 import json
 import logging
-import re
 from http import HTTPStatus
+lazy import re
 
 from pydantic import ValidationError
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations import outbound
+from ofmhelpers.integrations.x.constants import x_constants
+from ofmhelpers.integrations.x.errors import (
+    XError,
+    XNotFoundError,
+    XRateLimitedError,
+    XUnavailableError,
+)
 from ofmhelpers.integrations.x.schema import (
     Answer,
     PostResult,
@@ -18,27 +25,8 @@ from ofmhelpers.integrations.x.schema import (
 )
 
 logger = logging.getLogger(__name__)
-
-ROOT = "https://x.com"
-LOGGED_OUT_POSTS = 5
-_ANSWER = re.compile(r'kind:"Result\.Ok",value:"((?:[^"\\]|\\.)*)"', re.DOTALL)
-_JS_ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|(.))", re.DOTALL)
 _JSON_ESCAPES = frozenset('"\\/bfnrtu')
 _JS_ONLY_ESCAPES = frozendict({"v": "\\u000b", "0": "\\u0000", "\n": ""})
-_SMALL_AVATAR = "_normal."
-_BIG_AVATAR = "_400x400."
-
-
-class XError(Exception): ...
-
-
-class XNotFoundError(XError): ...
-
-
-class XRateLimitedError(XError): ...
-
-
-class XUnavailableError(XError): ...
 
 
 def _json_escape(found: re.Match[str]) -> str:
@@ -51,13 +39,16 @@ def _json_escape(found: re.Match[str]) -> str:
 
 
 def _decoded(js_string: str) -> str:
-    text: str = json.loads(f'"{_JS_ESCAPE.sub(_json_escape, js_string)}"', strict=False)
+    text: str = json.loads(
+        f'"{x_constants().js_escape.sub(_json_escape, js_string)}"',
+        strict=False,
+    )
     return text
 
 
 def embedded_answers(html: str) -> list[Answer]:
     found: list[Answer] = []
-    for match in _ANSWER.finditer(html):
+    for match in x_constants().answer.finditer(html):
         try:
             found.append(Answer.model_validate_json(_decoded(match.group(1))))
         except ValueError, ValidationError:
@@ -90,7 +81,7 @@ def _originals(answers: list[Answer]) -> list[PostResult]:
 def _post(username: str, post: PostResult) -> XPost:
     return XPost(
         id=post.rest_id,
-        url=f"{ROOT}/{username}/status/{post.rest_id}",
+        url=f"{x_constants().root}/{username}/status/{post.rest_id}",
         views=post.views.count,
         posted_at=post.posted_ms / 1000,
         thumbnail_url=next((m.media_url_https for m in post.media), ""),
@@ -102,17 +93,20 @@ class XClient:
         self._session = outbound.page_session(settings.x, proxy)
 
     def profile(self, username: str) -> XProfile:
-        r = self._session.get(f"{ROOT}/{username}", timeout=settings.x.timeout_s)
-        if r.status_code == HTTPStatus.NOT_FOUND:
+        _session = self._session.get(
+            f"{x_constants().root}/{username}",
+            timeout=settings.x.timeout_s,
+        )
+        if _session.status_code == HTTPStatus.NOT_FOUND:
             msg = f"@{username} is not on X"
             raise XNotFoundError(msg)
-        if r.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+        if _session.status_code == HTTPStatus.TOO_MANY_REQUESTS:
             msg = "X asked to slow down"
             raise XRateLimitedError(msg)
-        if r.status_code >= HTTPStatus.BAD_REQUEST:
-            msg = f"X answered {r.status_code}"
+        if _session.status_code >= HTTPStatus.BAD_REQUEST:
+            msg = f"X answered {_session.status_code}"
             raise XUnavailableError(msg)
-        answers = embedded_answers(r.text)
+        answers = embedded_answers(_session.text)
         user = _user(answers)
         if user is None or user.core is None or user.counts is None:
             msg = (
@@ -120,7 +114,9 @@ class XClient:
             )
             raise XError(msg)
         name = user.core.screen_name.lower()
-        posts = [_post(name, p) for p in _originals(answers)]
+        posts = []
+        for original in _originals(answers):
+            posts.append(_post(name, original))
         return XProfile(
             username=name,
             user_id=user.rest_id,
@@ -129,7 +125,10 @@ class XClient:
             following=user.counts.following,
             is_protected=user.privacy.protected,
             is_verified=user.verification.is_blue_verified,
-            avatar_url=user.avatar.image_url.replace(_SMALL_AVATAR, _BIG_AVATAR),
+            avatar_url=user.avatar.image_url.replace(
+                x_constants().small_avatar,
+                x_constants().big_avatar,
+            ),
             posts=posts,
             complete=False,
         )

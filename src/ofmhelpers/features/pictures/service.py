@@ -15,12 +15,13 @@ from ofmhelpers.features.assets.manifests import build_ordered_paths
 from ofmhelpers.features.assets.store import save_asset
 from ofmhelpers.features.generate.choices import provider_choices
 from ofmhelpers.features.generate.providers import start_provider
-from ofmhelpers.features.generate.service import run_ai
+from ofmhelpers.features.generate.service import AiCall, generate_ai
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.jobs.schema import JobsQueued
 from ofmhelpers.features.pictures.targets import (
     PICTURE_TARGETS,
     PRESET_ASPECTS,
+    PictureChoice,
     PictureTarget,
     resolution,
     run_aspect,
@@ -65,7 +66,12 @@ class FormView(BaseModel):
 
 def form_view(owner_id: int, actor: str, preset: int | None) -> FormView:
     presets = picture_presets.visible(owner_id)
-    ids = [p.id for p in presets]
+    ids = []
+    for preset_item in presets:
+        ids.append(preset_item.id)
+    max_images_2 = {}
+    for name, t in PICTURE_TARGETS.items():
+        max_images_2[name] = t.max_images
     return FormView(
         presets=presets,
         selected=preset if preset in ids else (ids[0] if ids else None),
@@ -75,7 +81,7 @@ def form_view(owner_id: int, actor: str, preset: int | None) -> FormView:
             frozenset({TASK}),
             list(PICTURE_TARGETS),
         ),
-        max_images={name: t.max_images for name, t in PICTURE_TARGETS.items()},
+        max_images=max_images_2,
         preset_max_images=settings.pictures.preset_max_images,
         aspects=PRESET_ASPECTS,
         default_aspect=settings.pictures.aspect_ratio,
@@ -119,7 +125,10 @@ def _preset_aspect(value: str) -> str | None:
 
 
 def _saved_images(uploads: list[ImageUpload], root: Path) -> list[str]:
-    return [save_asset(upload, root) for upload in uploads]
+    save_assets: list[str] = []
+    for upload in uploads:
+        save_assets.append(save_asset(upload, root))
+    return save_assets
 
 
 def _checked(images: list[str]) -> list[str]:
@@ -152,7 +161,10 @@ def update_preset(
     if not preset.mine:
         msg = "Only its owner edits a preset"
         raise ForbiddenError(msg)
-    kept = [preset.images[i] for i in keep if 0 <= i < len(preset.images)]
+    kept = []
+    for keep_item in keep:
+        if 0 <= keep_item < len(preset.images):
+            kept.append(preset.images[keep_item])
     paths = _checked(kept + _saved_images(form.images, assets_root))
     with duplicate_refused():
         saved = picture_presets.update(
@@ -236,26 +248,28 @@ def _runs(
         )
         raise RefusedError(msg)
     spec = target.spec
-    runs = [
-        PictureRun(
-            prompt=chosen.prompt,
-            preset=chosen.id,
-            preset_name=chosen.name,
-            pictures=[path],
-            reference_images=[*chosen.images, path],
-            aspect_ratio=run_aspect(
-                chosen.aspect_ratio or settings.pictures.aspect_ratio or None,
-                path,
-                spec,
-                target.aspect,
+    runs = []
+    for path in paths:
+        runs.append(
+            PictureRun(
+                prompt=chosen.prompt,
+                preset=chosen.id,
+                preset_name=chosen.name,
+                pictures=[path],
+                reference_images=[*chosen.images, path],
+                aspect_ratio=run_aspect(
+                    chosen.aspect_ratio or settings.pictures.aspect_ratio or None,
+                    path,
+                    spec,
+                    target.aspect,
+                ),
+                resolution=resolution(spec, target.resolution),
             ),
-            resolution=resolution(spec, target.resolution),
         )
-        for path in paths
-    ]
     with input_refused():
         for run in runs:
-            spec.check(values(target, run.model_dump()).model_dump())
+            choice = PictureChoice.model_validate(run, from_attributes=True)
+            spec.check(values(target, choice).model_dump())
     return runs
 
 
@@ -272,11 +286,9 @@ def start(
     runs = _runs(chosen, target, _pictures(form.submitted, owner_id, assets_root))
     job_ids = []
     for picture_run in runs:
-        job_params = {
-            "provider": form.paid_form.provider,
-            "model": target.model,
-            **picture_run.model_dump(),
-        }
+        job_params = picture_run.model_dump()
+        job_params["provider"] = form.paid_form.provider
+        job_params["model"] = target.model
         kwargs = {
             "api_key": api_key,
             "assets_root": str(assets_root),
@@ -305,18 +317,16 @@ def run_picture(  # noqa: PLR0913, PLR0917
     preset_name: str | None = None,  # noqa: ARG001
     pictures: list[str] | None = None,  # noqa: ARG001
 ) -> list[ResultFile]:
-    chosen = {
-        "prompt": prompt,
-        "reference_images": reference_images,
-        "aspect_ratio": aspect_ratio,
-        "resolution": resolution,
-    }
+    chosen = PictureChoice(
+        prompt=prompt,
+        reference_images=reference_images,
+        aspect_ratio=aspect_ratio,
+        resolution=resolution,
+    )
     fields = values(PICTURE_TARGETS[provider], chosen).model_dump()
-    return run_ai(
+    return generate_ai(
         job_id,
         api_key,
         assets_root,
-        provider=provider,
-        model=model,
-        **fields,
+        AiCall(provider=provider, model=model, values=fields),
     )

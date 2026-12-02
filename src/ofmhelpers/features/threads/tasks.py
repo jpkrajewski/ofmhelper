@@ -57,7 +57,10 @@ class PicturesRun(BaseModel):
     def names(self) -> list[str]:
         count = load_photo_preset(self.preset).pictures
         first = 1000 + int.from_bytes(self.drawn_by.encode()) % (9000 - count)
-        return [f"IMG_{first + i:04d}.JPG" for i in range(count)]
+        items: list[str] = []
+        for index in range(count):
+            items.append(f"IMG_{first + index:04d}.JPG")
+        return items
 
 
 def make_pictures(  # noqa: PLR0913
@@ -95,13 +98,18 @@ def make_pictures(  # noqa: PLR0913
         if made is None:
             made = _make(place, here, run)
         target = _folder(review, place, run, job_id)
-        there = {f.name for f in place.drive.children(target)}
+        there = set()
+        for child in place.drive.children(target):
+            there.add(child.name)
         for taken in made.taken:
             if taken.name not in there:
                 place.drive.upload(target, here / taken.name, taken.name, "image/jpeg")
+        names_2 = []
+        for taken_item in made.taken:
+            names_2.append(taken_item.name)
         return Pictures(
             folder_url=folder_url(target),
-            names=[t.name for t in made.taken],
+            names=names_2,
             taken=made.taken,
         )
 
@@ -127,7 +135,9 @@ def _folder(
         run.account_folder_id,
         AccountFolder.THREADS,
     )
-    used = {f.name for f in drive.children(threads, folders_only=True)}
+    used = set()
+    for folder in drive.children(threads, folders_only=True):
+        used.add(folder.name)
     stem = Path(run.reel_name).stem
     name = next(
         n
@@ -159,20 +169,30 @@ def _make(place: ReviewPlace, here: Path, run: PicturesRun) -> _Made:
     source.write_bytes(got.content)
     del got
     try:
+        items = []
+        for name in run.names:
+            items.append(here / name)
         written = write_photos(
             source,
-            [here / name for name in run.names],
+            items,
             preset=run.preset,
             seed=run.drawn_by,
             timeout_s=settings.threads.ffmpeg_timeout_s,
         )
     finally:
         source.unlink(missing_ok=True)
+    taken_2 = []
+    for written_item in written:
+        taken_2.append(
+            Taken(
+                name=written_item.path.name,
+                at=round(written_item.at, 3),
+                crop=written_item.crop,
+                bits=written_item.bits,
+            ),
+        )
     made = _Made(
-        taken=[
-            Taken(name=p.path.name, at=round(p.at, 3), crop=p.crop, bits=p.bits)
-            for p in written
-        ],
+        taken=taken_2,
     )
     (here / "made.json").write_text(made.model_dump_json(), encoding="utf-8")
     return made

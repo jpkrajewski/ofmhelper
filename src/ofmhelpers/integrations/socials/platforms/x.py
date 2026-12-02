@@ -31,6 +31,9 @@ _ERRORS = ClientErrors(
 
 
 def _stats(found: XProfile) -> AccountStats:
+    posts = []
+    for post in found.posts:
+        posts.append(PostStat.model_validate(post, from_attributes=True))
     return AccountStats(
         profile=AccountProfile(
             handle=found.username,
@@ -42,7 +45,7 @@ def _stats(found: XProfile) -> AccountStats:
             is_verified=found.is_verified,
             avatar_url=found.avatar_url,
         ),
-        posts=[PostStat.model_validate(p, from_attributes=True) for p in found.posts],
+        posts=posts,
         complete=found.complete and not found.is_protected,
         scanned_at=time.time(),
     )

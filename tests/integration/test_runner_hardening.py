@@ -2,11 +2,12 @@
 
 from signin import make_user
 
+from ofmhelpers.constants import ofmhelpers_constants
 from ofmhelpers.db.jobs.store import create_job, get_job
 from ofmhelpers.db.users import store as users
 from ofmhelpers.features.account.keys import key_tail
-from ofmhelpers.features.jobs.runner import DEACTIVATED, run_job
-from ofmhelpers.redact import MASK
+from ofmhelpers.features.jobs.constants import jobs_constants
+from ofmhelpers.features.jobs.runner import run_job
 
 KEY = "sk-" + "a1B2c3D4" * 5
 
@@ -30,7 +31,7 @@ def test_failed_job_error_is_redacted():
     job = get_job(job_id)
     assert job.status == "failed"
     assert KEY not in job.error
-    assert MASK in job.error
+    assert ofmhelpers_constants().mask in job.error
 
 
 def test_job_of_a_deactivated_user_is_not_run():
@@ -42,7 +43,7 @@ def test_job_of_a_deactivated_user_is_not_run():
     job = get_job(job_id)
     assert _ran.calls == 0
     assert job.status == "failed"
-    assert job.error == DEACTIVATED
+    assert job.error == jobs_constants().deactivated
 
 
 def test_job_of_an_active_user_runs():

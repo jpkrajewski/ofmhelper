@@ -41,7 +41,11 @@ from ofmhelpers.web.routers.video_tools import edit, repurpose, trials, uniqify
 
 def _live(modules: list[ModuleType]) -> list[APIRouter]:
     gone = retired().routers
-    return [m.router for m in modules if m.__name__.rsplit(".", 1)[-1] not in gone]
+    routers: list[APIRouter] = []
+    for module in modules:
+        if module.__name__.rsplit(".", 1)[-1] not in gone:
+            routers.append(module.router)
+    return routers
 
 
 ROUTERS = [

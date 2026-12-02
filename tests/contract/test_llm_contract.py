@@ -12,16 +12,16 @@ from ofmhelpers.integrations.llm import (
     LLMUnavailableError,
     Prompt,
 )
-from ofmhelpers.integrations.llm.cerebras.fake import FAKE_KEY as CEREBRAS_KEY
-from ofmhelpers.integrations.llm.gemini.fake import FAKE_KEY as GEMINI_KEY
-from ofmhelpers.integrations.llm.groq.fake import FAKE_KEY as GROQ_KEY
+from ofmhelpers.integrations.llm.cerebras.constants import cerebras_constants
+from ofmhelpers.integrations.llm.gemini.constants import gemini_constants
+from ofmhelpers.integrations.llm.groq.constants import groq_constants
 from ofmhelpers.integrations.llm.registry import LLMFactory
 from ofmhelpers.media import fake_media
 
 PROVIDERS = {
-    "gemini": ("GEMINI_API_KEY", GEMINI_KEY, "Gemini"),
-    "groq": ("GROQ_API_KEY", GROQ_KEY, "Groq"),
-    "cerebras": ("CEREBRAS_API_KEY", CEREBRAS_KEY, "Cerebras"),
+    "gemini": ("GEMINI_API_KEY", gemini_constants().fake_key, "Gemini"),
+    "groq": ("GROQ_API_KEY", groq_constants().fake_key, "Groq"),
+    "cerebras": ("CEREBRAS_API_KEY", cerebras_constants().fake_key, "Cerebras"),
 }
 
 
@@ -102,7 +102,7 @@ def test_gemini_takes_a_video_too_big_to_inline_through_an_upload(
     monkeypatch,
 ):
     if backend == "fake":
-        monkeypatch.setenv("GEMINI_API_KEY", GEMINI_KEY)
+        monkeypatch.setenv("GEMINI_API_KEY", gemini_constants().fake_key)
     elif not LLMFactory().llm_class("gemini").default_key():
         pytest.skip("no GEMINI_API_KEY in .env")
     monkeypatch.setenv("OFM_LLM_INLINE_MAX_BYTES", "1")

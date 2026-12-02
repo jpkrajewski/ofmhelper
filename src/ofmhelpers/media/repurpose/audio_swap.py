@@ -56,11 +56,7 @@ class AudioSwap:
             )
         argv = self._command(transformer, makeup)
         run(argv, maker.timeout_s)
-        container.patch(
-            self.copy,
-            maker.device.patches.rename_keys,
-            blank_compressor=maker.device.patches.blank_compressor_name,
-        )
+        container.patch(self.copy, maker.device.patches)
         step = EncodeStep(
             command=argv,
             video=self.picture.video,

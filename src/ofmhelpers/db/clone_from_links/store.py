@@ -30,7 +30,9 @@ def claim(review_id: int) -> CloneFromLink | None:
 
 def for_jobs(job_ids: list[str], user_id: int | None = None) -> list[CloneFromLink]:
     rows = _repository().for_jobs(job_ids, user_id)
-    checks = {c.id: c for c in clone_ai_checks.for_jobs(job_ids)}
+    checks = {}
+    for check in clone_ai_checks.for_jobs(job_ids):
+        checks[check.id] = check
     for row in rows:
         if row.check_id:
             row.check = checks.get(row.check_id)

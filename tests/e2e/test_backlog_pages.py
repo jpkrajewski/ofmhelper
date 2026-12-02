@@ -6,11 +6,11 @@ import pytest
 from e2e_session import Session
 from playwright.sync_api import expect
 
-from ofmhelpers.integrations.ai_providers.kie.fake import RESULT_HOST
+from ofmhelpers.integrations.ai_providers.kie.constants import kie_constants
 lazy from ofmhelpers.db.clone_examples import store as clone_examples
 lazy from ofmhelpers.db.devices import store as devices
 lazy from ofmhelpers.db.devices.models import DeviceFields, LoginFields
-lazy from ofmhelpers.db.jobs.schema import JobPreview
+lazy from ofmhelpers.db.documents.jobs import JobPreview
 lazy from ofmhelpers.db.jobs.store import create_job, set_job_preview
 lazy from ofmhelpers.features.jobs.runner import run_job
 
@@ -51,7 +51,7 @@ def test_a_generated_clone_still_being_exported_shows_one_video_and_says_so(
 ):
 
     job_id = _clone(USER_ID)
-    hosted = f"https://{RESULT_HOST}/results/e2e-stage.mp4"
+    hosted = f"https://{kie_constants().result_host}/results/e2e-stage.mp4"
     set_job_preview(job_id, JobPreview(remote_url=hosted, kind="video"))
 
     va.goto("/clone")

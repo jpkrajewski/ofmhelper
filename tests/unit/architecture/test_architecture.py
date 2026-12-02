@@ -26,7 +26,7 @@ RANK = {
     "config": 1,
     "utils": 0,
 }
-TOP_LEVEL_MODULES = {"acting", "log", "logging", "redact"}
+TOP_LEVEL_MODULES = {"acting", "constants", "log", "logging", "redact"}
 ROUTE_METHODS = {"get", "post", "put", "patch", "delete"}
 MAX_ROUTE_LINES = 25
 QUEUE_MACHINERY = ("features/jobs/", "features/events/")
@@ -86,6 +86,7 @@ class Baseline(BaseModel):
 
 
 ROOT_MODULES = {"schema.py", "constants.py"}
+DOCUMENTS = "ofmhelpers.db.documents."
 ROOT_IMPORTS = "constants and schemas must import nothing from the project"
 
 
@@ -632,8 +633,14 @@ def is_project(name: str) -> bool:
     return name == "ofmhelpers" or name.startswith("ofmhelpers.")
 
 
+def is_root_module(module: str) -> bool:
+    return module.endswith(".constants") or module.startswith(DOCUMENTS)
+
+
 def imports_the_project(node: ast.AST) -> bool:
     if isinstance(node, ast.ImportFrom):
+        if is_root_module(node.module or ""):
+            return False
         return node.level > 0 or is_project(node.module or "")
     if isinstance(node, ast.Import):
         return any(is_project(alias.name) for alias in node.names)
@@ -644,7 +651,7 @@ def test_constants_and_schemas_import_nothing_from_the_project():
     found = {
         name
         for name, tree in trees().items()
-        if Path(name).name in ROOT_MODULES
+        if (Path(name).name in ROOT_MODULES or name.startswith("db/documents/"))
         and any(imports_the_project(node) for node in ast.walk(tree))
     }
     known = baseline().root_imports
@@ -663,6 +670,8 @@ def test_the_root_check_sees_a_project_import():
     clean = (
         "from pydantic import BaseModel",
         "import ofmhelpers_tools",
+        "from ofmhelpers.db.jobs.constants import jobs_constants",
+        "from ofmhelpers.db.documents.jobs import JobMeta",
     )
 
     def found(line: str) -> bool:

@@ -3,12 +3,14 @@
 lazy from pathlib import Path
 
 from ofmhelpers.media import ffmpeg
-
-_FPS = 30
+from ofmhelpers.media.constants import media_constants
 
 
 def _half(index: int, height: int, label: str) -> str:
-    return f"[{index}:v]fps={_FPS},scale=-2:{height},setsar=1,format=yuv420p[{label}]"
+    return (
+        f"[{index}:v]fps={media_constants().side_by_side_fps},scale=-2:{height},set"
+        f"sar=1,format=yuv420p[{label}]"
+    )
 
 
 def side_by_side(

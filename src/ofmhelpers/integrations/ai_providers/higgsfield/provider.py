@@ -12,14 +12,13 @@ lazy from collections.abc import Iterator
 lazy from pathlib import Path
 
 import httpx
-import requests  # noqa: F401
 from higgsfield_client import Completed, HiggsfieldClientError, SyncClient
 from higgsfield_client.http.retry import ExponentialBackoffRetry
 from higgsfield_client.http.transport import HttpTransport
 from higgsfield_client.types_ import NSFW, Cancelled, Failed
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import TaskStatus
+from ofmhelpers.db.documents.jobs import TaskStatus
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import (
@@ -30,6 +29,9 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderRateLimitError,
     ProviderUnavailableError,
 )
+from ofmhelpers.integrations.ai_providers.higgsfield.constants import (
+    higgsfield_constants,
+)
 from ofmhelpers.integrations.ai_providers.higgsfield.models import (
     HiggsfieldRefusal,
     HiggsfieldRefusalDetail,
@@ -38,45 +40,27 @@ from ofmhelpers.integrations.ai_providers.higgsfield.models import (
     HiggsfieldSubmitted,
 )
 from ofmhelpers.integrations.ai_providers.uploads import (
-    COPYABLE_SUFFIXES,
     memoized,
     reference_copy,
     remote_file_exists,
     upload_cache_key,
 )
-from ofmhelpers.media.video_mp4 import CONVERTIBLE_SUFFIXES
+from ofmhelpers.media.constants import media_constants
 lazy from ofmhelpers.integrations.ai_providers.higgsfield.fake import (
     install as install_fake,
 )
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 
 logger = logging.getLogger(__name__)
-
-UPLOAD_TYPES = frozenset(
-    {
-        "image/jpeg",
-        "image/png",
-        "image/webp",
-        "image/gif",
-        "audio/wav",
-        "audio/x-wav",
-        "video/mp4",
-    },
-)
-_KEY_REFUSED = 401
-_KEY_DISABLED = 403
-_NO_BALANCE = frozenset({402, 403})
-_RATE_LIMITED = 429
-_TIMED_OUT = 408
-_SERVER_ERROR = 500
-_SUBMIT_RESENT = frozenset({408, 500, 502, 503, 504})
 _ENDED = (Completed, Failed, NSFW, Cancelled)
 
 
 class _Client(SyncClient):  # type: ignore[misc]
     @cached_property
     def _submit_transport(self) -> HttpTransport:
-        retry = ExponentialBackoffRetry(retryable_status_codes=set(_SUBMIT_RESENT))
+        retry = ExponentialBackoffRetry(
+            retryable_status_codes=set(higgsfield_constants().submit_resent),
+        )
         return HttpTransport(self._client, retry)
 
     def submit_keyed(self, application: str, arguments: Payload, key: str) -> str:
@@ -130,14 +114,21 @@ def _refused(action: str, exc: HiggsfieldClientError) -> ProviderError:
         "Cache-Control",
         "",
     )
-    if api and (code == _KEY_REFUSED or (code == _KEY_DISABLED and disabled)):
+    if api and (
+        code == higgsfield_constants().key_refused
+        or (code == higgsfield_constants().key_disabled and disabled)
+    ):
         return ProviderAuthError(HiggsfieldProvider.label, message)
-    if api and code in _NO_BALANCE:
+    if api and code in higgsfield_constants().no_balance:
         msg = f"Higgsfield {action}: insufficient balance -- {exc} (HTTP {code})"
         return ProviderNoCreditsError(msg, provider=HiggsfieldProvider.label)
-    if response is not None and code == _RATE_LIMITED:
+    if response is not None and code == higgsfield_constants().rate_limited:
         return ProviderRateLimitError(message, retry_after_s=_retry_after(response))
-    if code == _TIMED_OUT or code >= _SERVER_ERROR or not code:
+    if (
+        code == higgsfield_constants().timed_out
+        or code >= higgsfield_constants().server_error
+        or not code
+    ):
         return ProviderUnavailableError(message)
     return ProviderInputError(message)
 
@@ -149,11 +140,11 @@ def _mapped_errors(action: str) -> Iterator[None]:
     except HiggsfieldClientError as exc:
         raise _refused(action, exc) from exc
     except httpx.TransportError as exc:
-        msg = f"Higgsfield {action}: unreachable ({exc.__class__.__name__})"
+        msg = f"Higgsfield {action}: unreachable"
         never_sent = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
         raise ProviderUnavailableError(msg, maybe_made=not never_sent) from exc
     except (ValueError, KeyError, httpx.HTTPError) as exc:
-        msg = f"Higgsfield {action}: unreadable answer ({exc.__class__.__name__})"
+        msg = f"Higgsfield {action}: unreadable answer"
         raise ProviderUnavailableError(msg) from exc
 
 
@@ -162,21 +153,21 @@ def _content_type(path: Path) -> str:
 
 
 def _takes(path: Path) -> bool:
-    return _content_type(path) in UPLOAD_TYPES
+    return _content_type(path) in higgsfield_constants().upload_types
 
 
 def _sendable(path: Path, max_bytes: int | None) -> Path:
-    s = settings.higgsfield
+    higgsfield = settings.higgsfield
     try:
         return reference_copy(
             path,
             "higgsfield",
-            s.ref_image_limits.with_max_bytes(max_bytes),
-            s.video_convert_timeout_s,
+            higgsfield.ref_image_limits.with_max_bytes(max_bytes),
+            higgsfield.video_convert_timeout_s,
             _takes,
         )
     except (RuntimeError, OSError, ValueError) as exc:
-        if path.suffix.lower() not in CONVERTIBLE_SUFFIXES:
+        if path.suffix.lower() not in media_constants().convertible_suffixes:
             raise
         logger.warning("higgsfield: %s not converted to MP4", path, exc_info=True)
         msg = f"Could not turn {path.name} into an MP4 video"
@@ -199,16 +190,20 @@ class HiggsfieldProvider(Provider):
 
     def __init__(self, api_key: str) -> None:
         super().__init__(api_key)
-        s = settings.higgsfield
+        higgsfield = settings.higgsfield
         if settings.infra.fake_externals:
             self.client = _Client(
-                base_url=s.base_url,
-                timeout=s.request_timeout_s,
+                base_url=higgsfield.base_url,
+                timeout=higgsfield.request_timeout_s,
                 api_key=api_key,
             )
             install_fake(self.client)
         else:
-            self.client = _sdk_client(api_key, s.base_url, s.request_timeout_s)
+            self.client = _sdk_client(
+                api_key,
+                higgsfield.base_url,
+                higgsfield.request_timeout_s,
+            )
 
     @classmethod
     @override
@@ -220,7 +215,8 @@ class HiggsfieldProvider(Provider):
 
     @override
     def upload(self, path: Path, max_bytes: int | None = None) -> str:
-        if not _takes(path) and path.suffix.lower() not in COPYABLE_SUFFIXES:
+        copyable = media_constants().copyable_suffixes
+        if not _takes(path) and path.suffix.lower() not in copyable:
             msg = (
                 f"Higgsfield takes JPEG/PNG/WebP/GIF images, WAV audio and MP4 "
                 f"video -- not {path.name}"

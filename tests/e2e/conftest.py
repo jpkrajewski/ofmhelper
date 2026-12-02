@@ -30,8 +30,8 @@ lazy from rq import Queue
 lazy from rq.registry import StartedJobRegistry
 
 from alembic import command
-from ofmhelpers.integrations.llm.gemini.fake import FAKE_KEY as GEMINI_FAKE_KEY
-from ofmhelpers.integrations.short_links.fake import BOUNCY_FAKE_KEY, OOPSIE_FAKE_KEY
+from ofmhelpers.integrations.llm.gemini.constants import gemini_constants
+from ofmhelpers.integrations.short_links.constants import short_links_constants
 from ofmhelpers.integrations.storage.gdrive.fake import FakeDrive
 lazy from ofmhelpers.cache import QueueName, get_redis
 lazy from ofmhelpers.db.models import Base
@@ -82,9 +82,9 @@ def _app_env(workdir: Path, fakes: Path, backend: E2EBackend) -> dict[str, str]:
         "OFM_GDRIVE_CHECK_INTERVAL_S": "86400",
         "OFM_GDRIVE_POSTING_BEFORE_H": "0",
         "OFM_GDRIVE_POSTING_AFTER_H": "0",
-        "OOPSIE_API_KEY_ADMIN": OOPSIE_FAKE_KEY,
-        "BOUNCY_API_KEY_ADMIN": BOUNCY_FAKE_KEY,
-        "GEMINI_API_KEY": GEMINI_FAKE_KEY,
+        "OOPSIE_API_KEY_ADMIN": short_links_constants().oopsie_fake_key,
+        "BOUNCY_API_KEY_ADMIN": short_links_constants().bouncy_fake_key,
+        "GEMINI_API_KEY": gemini_constants().fake_key,
         "APIFY_API_KEYS": "fake-apify-key",
         "OFM_GOOGLE_CLIENT_ID": "e2e-google-client",
         "OFM_GOOGLE_CLIENT_SECRET": "e2e-google-secret",

@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-from functools import lru_cache
 from io import BytesIO
 
 lazy from openpyxl import Workbook
@@ -9,26 +8,17 @@ lazy from openpyxl.styles import Alignment, Font
 lazy from openpyxl.utils import get_column_letter
 lazy from openpyxl.worksheet._write_only import WriteOnlyWorksheet
 
-from ofmhelpers.db.devices.catalog import ServiceKind, services
+from ofmhelpers.db.devices.catalog import LoginService, ServiceKind, services
+from ofmhelpers.features.phones.constants import phones_constants
 lazy from ofmhelpers.db.devices.models import Device, DeviceLogin
 
 MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-_PHONE_HEADERS = [
-    "Phone",
-    "Phone number",
-    "Model",
-    "Color",
-    "Owner",
-]
 
-
-@lru_cache(maxsize=1)
 def _header_font() -> Font:
     return Font(bold=True)
 
 
-@lru_cache(maxsize=1)
 def _wrap() -> Alignment:
     return Alignment(wrap_text=True, vertical="top")
 
@@ -72,16 +62,32 @@ def _widths(sheet: WriteOnlyWorksheet, count: int, width: int = 22) -> None:
         sheet.column_dimensions[get_column_letter(index)].width = width
 
 
-def _phones_sheet(book: Workbook, devices: list[Device]) -> None:
-    used = {x.service for d in devices for x in d.logins}
-    listed = [s for s in services().values() if s.key in used]
-    headers = [*_PHONE_HEADERS]
+def _used_services(devices: list[Device]) -> list[LoginService]:
+    used = set()
+    for device in devices:
+        for login in device.logins:
+            used.add(login.service)
+    listed = []
+    for service in services().values():
+        if service.key in used:
+            listed.append(service)
+    return listed
+
+
+def _phone_headers(listed: list[LoginService]) -> list[str]:
+    headers = [*phones_constants().phone_headers]
     for service in listed:
         headers += [service.label, f"{service.label} password"]
         if service.kind is ServiceKind.SOCIAL:
             headers.append(f"{service.label} backup codes")
         headers.append(f"{service.label} notes")
     headers.append("Notes")
+    return headers
+
+
+def _phones_sheet(book: Workbook, devices: list[Device]) -> None:
+    listed = _used_services(devices)
+    headers = _phone_headers(listed)
     sheet = book.create_sheet("Phones")
     _widths(sheet, len(headers))
     sheet.freeze_panes = "B2"
@@ -89,7 +95,10 @@ def _phones_sheet(book: Workbook, devices: list[Device]) -> None:
     for device in devices:
         values = _phone_cells(device)
         for service in listed:
-            logins = [x for x in device.logins if x.service == service.key]
+            logins = []
+            for each_x in device.logins:
+                if each_x.service == service.key:
+                    logins.append(each_x)
             values.append("\n".join(_name(login) for login in logins))
             values.append(
                 "\n".join(login.password.get_secret_value() for login in logins),
@@ -107,7 +116,7 @@ def _phones_sheet(book: Workbook, devices: list[Device]) -> None:
 
 def _logins_sheet(book: Workbook, devices: list[Device]) -> None:
     headers = [
-        *_PHONE_HEADERS,
+        *phones_constants().phone_headers,
         "Service",
         "Username",
         "Password",

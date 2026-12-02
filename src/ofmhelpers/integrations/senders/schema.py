@@ -4,13 +4,11 @@ import time
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-MAX_TITLE = 256
-MAX_TEXT = 3000
-_CUT = "…"
+from ofmhelpers.integrations.senders.constants import senders_constants
 
 
 def _cut(value: str, size: int) -> str:
-    return value if len(value) <= size else value[: size - 1] + _CUT
+    return value if len(value) <= size else value[: size - 1] + senders_constants().cut
 
 
 class Event(BaseModel):
@@ -28,12 +26,12 @@ class Event(BaseModel):
     @field_validator("title")
     @classmethod
     def _short_title(cls, value: str) -> str:
-        return _cut(value, MAX_TITLE)
+        return _cut(value, senders_constants().max_title)
 
     @field_validator("text")
     @classmethod
     def _short_text(cls, value: str) -> str:
-        return _cut(value, MAX_TEXT)
+        return _cut(value, senders_constants().max_text)
 
     @field_validator("url")
     @classmethod

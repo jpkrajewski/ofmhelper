@@ -17,7 +17,8 @@ from ofmhelpers.features.events import Event
 from ofmhelpers.features.events.dispatch import dispatch
 from ofmhelpers.features.reports import asks
 from ofmhelpers.integrations.senders.telegram import client as telegram_client_module
-from ofmhelpers.integrations.senders.telegram.fake import TOKEN, fake_telegram
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
+from ofmhelpers.integrations.senders.telegram.fake import fake_telegram
 from ofmhelpers.web.main import app
 
 AGENCY_CHAT = "111"
@@ -26,7 +27,10 @@ OWNER = "owner@example.com"
 
 @pytest.fixture(autouse=True)
 def _telegram(fake_externals, monkeypatch):
-    monkeypatch.setenv("OFM_TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv(
+        "OFM_TELEGRAM_BOT_TOKEN",
+        telegram_constants().fake_bot_credential,
+    )
     monkeypatch.setenv("OFM_TELEGRAM_CHAT_IDS", AGENCY_CHAT)
     monkeypatch.setenv("OFM_EVENTS_SENDERS_OFF", "")
 
@@ -103,11 +107,18 @@ def test_the_bot_keeps_one_connection_for_its_calls(monkeypatch):
         return session
 
     monkeypatch.setattr(telegram_client_module.requests, "Session", counted)
-    client = telegram_client_module.telegram_client(TOKEN)
+    client = telegram_client_module.telegram_client(
+        telegram_constants().fake_bot_credential,
+    )
 
     client.me()
     client.send_message(AGENCY_CHAT, "one")
-    telegram_client_module.telegram_client(TOKEN).send_message(AGENCY_CHAT, "two")
+    telegram_client_module.telegram_client(
+        telegram_constants().fake_bot_credential,
+    ).send_message(
+        AGENCY_CHAT,
+        "two",
+    )
 
     assert len(made) == 1
     assert [m.text for m in fake_telegram().sent] == ["one", "two"]

@@ -16,12 +16,11 @@ from ofmhelpers.integrations.stacked import (
     reachable,
 )
 from ofmhelpers.integrations.stacked import client as stacked_client
+from ofmhelpers.integrations.stacked.constants import stacked_constants
 from ofmhelpers.integrations.stacked.fake import (
-    AGENCY,
     AGENCY_KEY,
     CREATOR,
     CREATOR_KEY,
-    OTHER_CREATOR,
     fake_stacked,
 )
 
@@ -52,23 +51,28 @@ def test_an_agency_key_acts_on_every_linked_creator():
     me = client.me()
 
     assert me.account.type == AccountType.AGENCY
-    assert me.account.id == AGENCY
-    assert [c.user_id for c in client.creators()] == [CREATOR, OTHER_CREATOR]
+    assert me.account.id == stacked_constants().agency
+    assert [c.user_id for c in client.creators()] == [
+        CREATOR,
+        stacked_constants().other_creator,
+    ]
 
 
 def test_an_agency_key_reads_each_creators_own_chats():
     fake = fake_stacked()
     fake.add_chat(CREATOR, "fan_a", "channel_a")
-    fake.add_chat(OTHER_CREATOR, "fan_b", "channel_b")
+    fake.add_chat(stacked_constants().other_creator, "fan_b", "channel_b")
     client = StackedClient(AGENCY_KEY)
 
     assert [c.channel_url for c in client.chats(CREATOR)] == ["channel_a"]
-    assert [c.channel_url for c in client.chats(OTHER_CREATOR)] == ["channel_b"]
+    assert [c.channel_url for c in client.chats(stacked_constants().other_creator)] == [
+        "channel_b",
+    ]
 
 
 def test_a_creator_key_cannot_read_another_creator():
     with pytest.raises(StackedForbiddenError, match="does not have access"):
-        list(StackedClient(CREATOR_KEY).chats(OTHER_CREATOR))
+        list(StackedClient(CREATOR_KEY).chats(stacked_constants().other_creator))
 
 
 def test_a_wrong_key_is_refused_and_never_shown():
@@ -82,7 +86,10 @@ def test_a_wrong_key_is_refused_and_never_shown():
 def test_the_agency_key_serves_every_creator_it_reaches(keys):
     pairs = reachable(keys)
 
-    assert sorted(r.creator.user_id for r in pairs) == [CREATOR, OTHER_CREATOR]
+    assert sorted(r.creator.user_id for r in pairs) == [
+        CREATOR,
+        stacked_constants().other_creator,
+    ]
     agency = StackedClient(AGENCY_KEY)
     assert all(r.client.same_key(agency) for r in pairs)
 

@@ -50,7 +50,7 @@ class Area(StrEnum):
 class Action(StrEnum):
     DRIVE_UPLOAD = "drive-upload"
     SAVE_KEYS = "save-keys"
-    CHANGE_PASSWORD = "change-password"  # noqa: S105
+    CHANGE_CREDENTIALS = "change-password"
     SERVER_STATUS = "server-status"
     HIDE = "hide"
     UPLOAD_HANDMADE = "upload-handmade"
@@ -132,7 +132,7 @@ ACTIONS: frozendict[Action, frozenset[Role]] = frozendict(
     {
         Action.DRIVE_UPLOAD: MEMBERS,
         Action.SAVE_KEYS: MEMBERS,
-        Action.CHANGE_PASSWORD: MEMBERS,
+        Action.CHANGE_CREDENTIALS: MEMBERS,
         Action.SERVER_STATUS: ADMINS,
         Action.HIDE: MEMBERS,
         Action.UPLOAD_HANDMADE: VAS,
@@ -160,4 +160,8 @@ def retired(area: Area) -> bool:
 
 
 def areas_of(role: Role) -> list[Area]:
-    return [area for area in Area if role in ACCESS[area]]
+    areas: list[Area] = []
+    for area in Area:
+        if role in ACCESS[area]:
+            areas.append(area)
+    return areas

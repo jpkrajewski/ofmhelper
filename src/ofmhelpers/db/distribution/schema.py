@@ -5,22 +5,24 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
+from ofmhelpers.db.distribution.constants import distribution_constants
+
 
 class PostKind(StrEnum):
-    image = "image"
-    video = "video"
+    IMAGE = "image"
+    VIDEO = "video"
 
 
 class PostSource(StrEnum):
-    posted = "posted"
-    threads = "threads"
+    POSTED = "posted"
+    THREADS = "threads"
 
 
 class PostStatus(StrEnum):
-    queued = "queued"
-    publishing = "publishing"
-    published = "published"
-    failed = "failed"
+    QUEUED = "queued"
+    PUBLISHING = "publishing"
+    PUBLISHED = "published"
+    FAILED = "failed"
 
 
 class ModelPreset(BaseModel):
@@ -38,7 +40,10 @@ class ModelPreset(BaseModel):
     descriptions: list[str] = Field(min_length=1)
 
     def checked(self) -> ModelPreset:
-        too_long = [d for d in self.descriptions if len(d) > 500]  # noqa: PLR2004
+        too_long = []
+        for description in self.descriptions:
+            if len(description) > distribution_constants().description_max:
+                too_long.append(description)
         if too_long:
             msg = f"{self.key}: {len(too_long)} description(s) over 500 characters"
             raise ValueError(msg)

@@ -11,16 +11,15 @@ from redis.exceptions import RedisError
 from ofmhelpers.cache import get_redis
 from ofmhelpers.config import settings
 from ofmhelpers.db.users.store import get_user
+from ofmhelpers.features.assets.constants import assets_constants
 
 logger = logging.getLogger(__name__)
-
-_KEY_PREFIX = "refs:used:"
 
 
 def _key(user_id: int) -> str:
     user = get_user(user_id)
     owner = user.owner_id if user is not None and user.owner_id else user_id
-    return f"{_KEY_PREFIX}{owner}"
+    return f"{assets_constants().key_prefix}{owner}"
 
 
 def record_use(user_id: int, path: Path) -> None:
@@ -45,10 +44,12 @@ def recent(user_id: int, limit: int) -> list[UsedRef]:
     except RedisError:
         logger.warning("could not read recently-used refs", exc_info=True)
         return []
-    return [
-        UsedRef(
-            path=raw.decode() if isinstance(raw, bytes) else str(raw),
-            used_at=float(score),
+    used_refs: list[UsedRef] = []
+    for raw, score in rows:
+        used_refs.append(
+            UsedRef(
+                path=raw.decode() if isinstance(raw, bytes) else str(raw),
+                used_at=float(score),
+            ),
         )
-        for raw, score in rows
-    ]
+    return used_refs

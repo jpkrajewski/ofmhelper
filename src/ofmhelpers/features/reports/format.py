@@ -2,12 +2,8 @@
 
 from datetime import datetime, timedelta
 
-NONE = "—"
-_THOUSAND = 1000
-_MILLION = 1_000_000
-_PRECISE_BELOW = 10
-_DOLLAR = 100
-_WHOLE_FROM_CENTS = 100 * _DOLLAR
+from ofmhelpers.features.reports.constants import reports_constants
+
 _DAY_SLACK = timedelta(hours=1)
 
 
@@ -17,26 +13,26 @@ def _trim(text: str) -> str:
 
 def compact(n: int | None) -> str:
     if n is None:
-        return NONE
-    if n < _THOUSAND:
+        return reports_constants().none
+    if n < reports_constants().thousand:
         return str(n)
-    if n < _MILLION:
-        return _trim(f"{n / _THOUSAND:.1f}") + "k"
-    return _trim(f"{n / _MILLION:.1f}") + "M"
+    if n < reports_constants().million:
+        return _trim(f"{n / reports_constants().thousand:.1f}") + "k"
+    return _trim(f"{n / reports_constants().million:.1f}") + "M"
 
 
 def money(cents: int | None) -> str:
     if cents is None:
-        return NONE
-    if cents >= _WHOLE_FROM_CENTS:
-        return f"${cents / _DOLLAR:,.0f}"
-    return "$" + f"{cents / _DOLLAR:,.2f}".removesuffix(".00")
+        return reports_constants().none
+    if cents >= reports_constants().whole_from_cents:
+        return f"${cents / reports_constants().dollar:,.0f}"
+    return "$" + f"{cents / reports_constants().dollar:,.2f}".removesuffix(".00")
 
 
 def percent(value: float | None) -> str:
     if value is None:
-        return NONE
-    if value >= _PRECISE_BELOW:
+        return reports_constants().none
+    if value >= reports_constants().precise_below:
         return f"{value:.0f}%"
     return _trim(f"{value:.1f}") + "%"
 

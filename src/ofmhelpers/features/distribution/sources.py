@@ -6,6 +6,7 @@ import logging
 from ofmhelpers.config.types import AccountFolder
 from ofmhelpers.db.distribution.schema import NewPost, PostKind, PostSource
 from ofmhelpers.db.tracked_accounts.store import list_accounts
+from ofmhelpers.features.distribution.constants import distribution_constants
 lazy from ofmhelpers.db.distribution.schema import ModelPreset
 lazy from ofmhelpers.db.drive_folders.models import DriveCard
 lazy from ofmhelpers.db.drive_folders.schema import DriveFile
@@ -17,9 +18,7 @@ lazy from ofmhelpers.features.storage.service import (
 
 logger = logging.getLogger(__name__)
 
-_KINDS = frozendict({"image": PostKind.image, "video": PostKind.video})
 _EPOCH = dt.datetime.fromtimestamp(0, dt.UTC)
-_INSTAGRAM = "instagram"
 
 
 def _made(f: DriveFile) -> dt.datetime:
@@ -27,17 +26,19 @@ def _made(f: DriveFile) -> dt.datetime:
 
 
 def _posts(files: list[DriveFile], source: PostSource, preset: str) -> list[NewPost]:
-    return [
-        NewPost(
-            file_id=f.id,
-            name=f.name,
-            kind=_KINDS[f.kind],
-            source=source,
-            preset=preset,
-        )
-        for f in sorted(files, key=_made)
-        if f.kind in _KINDS
-    ]
+    new_posts: list[NewPost] = []
+    for file in sorted(files, key=_made):
+        if file.kind in PostKind:
+            new_posts.append(
+                NewPost(
+                    file_id=file.id,
+                    name=file.name,
+                    kind=PostKind(file.kind),
+                    source=source,
+                    preset=preset,
+                ),
+            )
+    return new_posts
 
 
 class Sources:
@@ -57,11 +58,13 @@ class Sources:
         return board.cards
 
     def of_model(self, model: ModelPreset, cards: list[DriveCard]) -> list[NewPost]:
-        handles = {
-            a.handle.casefold()
-            for a in list_accounts(self.user_id)
-            if a.platform == _INSTAGRAM and a.creator == model.creator
-        }
+        handles = set()
+        for account in list_accounts(self.user_id):
+            if (
+                account.platform == distribution_constants().instagram
+                and account.creator == model.creator
+            ):
+                handles.add(account.handle.casefold())
         found: dict[str, NewPost] = {}
         for card in cards:
             if card.target.handle.casefold() not in handles:
@@ -80,7 +83,7 @@ class Sources:
         return list(found.values())
 
     def found(self, card: DriveCard, preset: str) -> list[NewPost]:
-        posted = _posts(card.scan.posted, PostSource.posted, preset)
+        posted = _posts(card.scan.posted, PostSource.POSTED, preset)
         if not card.account_folder_id:
             return posted
         return posted + self._threads(card.account_folder_id, preset)
@@ -97,12 +100,16 @@ class Sources:
         threads = _threads_folder(self.review, place, account_folder_id)
         if threads is None:
             return []
-        sets = [f.id for f in place.drive.children(threads, folders_only=True)]
+        sets = []
+        for each_f in place.drive.children(threads, folders_only=True):
+            sets.append(each_f.id)
         if not sets:
             return []
         listing = place.drive.children_of(sets)
-        pictures = [f for folder in sets for f in listing.of(folder)]
-        return _posts(pictures, PostSource.threads, preset)
+        pictures = []
+        for folder in sets:
+            pictures.extend(listing.of(folder))
+        return _posts(pictures, PostSource.THREADS, preset)
 
 
 def _threads_folder(

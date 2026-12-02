@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import re
 from typing import Annotated, NoReturn
 
 from pydantic import (
@@ -13,6 +12,7 @@ from pydantic import (
     model_validator,
 )
 
+from ofmhelpers.integrations.ai_providers.apiyi.constants import apiyi_constants
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderAuthError,
     ProviderError,
@@ -25,29 +25,11 @@ from ofmhelpers.integrations.ai_providers.errors import (
 from ofmhelpers.integrations.ai_providers.http import Lenient
 lazy from ofmhelpers.integrations.ai_providers.apiyi.keys import group_of
 
-PROVIDER = "APIYI"
-
 PENDING = frozenset(
     {"submitted", "in_progress", "queued", "pending", "running", "processing"},
 )
-COMPLETED = frozenset({"completed", "succeeded", "success"})
 FAILED = frozenset({"failed", "canceled", "cancelled", "unknown"})
-
-_HTTP_AUTH = 401
-_HTTP_FORBIDDEN = 403
-_HTTP_PAYMENT_REQUIRED = 402
-_HTTP_TOO_MANY = 429
 _HTTP_SERVER_ERRORS = range(500, 600)
-_NO_MONEY = re.compile(r"quota|额度|余额|balance|saldo|guthaben|solde", re.IGNORECASE)
-_NO_CHANNEL = re.compile(r"no available channel|无可用渠道", re.IGNORECASE)
-_GROUP = re.compile(r"group\s+(\S+)", re.IGNORECASE)
-_MODEL = re.compile(r"for model\s+(\S+)", re.IGNORECASE)
-_BILLING_MODE = re.compile(r"billing mode\s*\[([^\]]*)\]", re.IGNORECASE)
-_GROUP_NAMES = {"wan": "wan", "seedance": "seedance", "default": "default"}
-_PAY_AS_YOU_GO = "pay-as-you-go"
-_REFUSED_CODE = re.compile(r"inspection|infringement", re.IGNORECASE)
-_CODE_IN_MESSAGE = re.compile(r"^\[(\w+)\]\s*(.*)$", re.DOTALL)
-_UNFETCHED = re.compile(r"failed to download\s+\S*/files/ai/", re.IGNORECASE)
 
 
 def _text(value: str | float | None) -> str:
@@ -96,21 +78,26 @@ def _read_error(status: int, text: str) -> ReadError:
     detail = error.message or "error"
     code = error.code or error.type or "error"
     return ReadError(
-        message=f"{PROVIDER}: {detail} ({code}, HTTP {status})",
+        message=f"{apiyi_constants().provider}: {detail} ({code}, HTTP {status})",
         said=f"{detail} {code}",
     )
 
 
 def _no_channel(message: str, said: str) -> NoReturn:
-    group = _GROUP.search(said)
-    model = _MODEL.search(said)
-    expected = _GROUP_NAMES[group_of(model.group(1) if model else "wan")]
-    modes = _BILLING_MODE.search(said)
+    group = apiyi_constants().group.search(said)
+    model = apiyi_constants().model.search(said)
+    expected = apiyi_constants().group_names[
+        group_of(model.group(1) if model else "wan")
+    ]
+    modes = apiyi_constants().billing_mode.search(said)
     wrong_group = group is not None and not group.group(1).lower().startswith(expected)
-    per_call = modes is not None and _PAY_AS_YOU_GO not in modes.group(1).lower()
+    per_call = (
+        modes is not None
+        and apiyi_constants().pay_as_you_go not in modes.group(1).lower()
+    )
     if wrong_group or per_call:
         raise ProviderAuthError(
-            PROVIDER,
+            apiyi_constants().provider,
             f"{message}: needs a pay-as-you-go key of the Wan&HappyHorse group",
         )
     raise ProviderRateLimitError(message)
@@ -124,24 +111,25 @@ def raise_for(
 ) -> NoReturn:
     read = _read_error(status, text)
     message, said = read.message, read.said
-    if status == _HTTP_AUTH:
-        raise ProviderAuthError(PROVIDER, message)
-    if status == _HTTP_PAYMENT_REQUIRED or (
-        status == _HTTP_FORBIDDEN and _NO_MONEY.search(said)
+    if status == apiyi_constants().http_auth:
+        raise ProviderAuthError(apiyi_constants().provider, message)
+    if status == apiyi_constants().http_payment_required or (
+        status == apiyi_constants().http_forbidden
+        and apiyi_constants().no_money.search(said)
     ):
-        no_money = f"{PROVIDER}: insufficient balance. {message}"
-        raise ProviderNoCreditsError(no_money, provider=PROVIDER)
-    if _NO_CHANNEL.search(said):
+        no_money = f"{apiyi_constants().provider}: insufficient balance. {message}"
+        raise ProviderNoCreditsError(no_money, provider=apiyi_constants().provider)
+    if apiyi_constants().no_channel.search(said):
         _no_channel(message, said)
-    if status == _HTTP_FORBIDDEN and forbidden_is_refusal:
-        flagged = f"{PROVIDER}: flagged by moderation: {message}"
+    if status == apiyi_constants().http_forbidden and forbidden_is_refusal:
+        flagged = f"{apiyi_constants().provider}: flagged by moderation: {message}"
         raise ProviderGenerationError(flagged)
-    if status == _HTTP_FORBIDDEN:
+    if status == apiyi_constants().http_forbidden:
         raise ProviderAuthError(
-            PROVIDER,
+            apiyi_constants().provider,
             f"{message}: needs a pay-as-you-go key of the Wan&HappyHorse group",
         )
-    if status == _HTTP_TOO_MANY:
+    if status == apiyi_constants().http_too_many:
         raise ProviderRateLimitError(message)
     failure: type[ProviderError] = ProviderInputError
     if status in _HTTP_SERVER_ERRORS:
@@ -151,8 +139,8 @@ def raise_for(
 
 def raise_for_read(status: int, text: str) -> NoReturn:
     message = _read_error(status, text).message
-    if status == _HTTP_AUTH:
-        raise ProviderAuthError(PROVIDER, message)
+    if status == apiyi_constants().http_auth:
+        raise ProviderAuthError(apiyi_constants().provider, message)
     raise ProviderUnavailableError(message)
 
 
@@ -222,12 +210,14 @@ class ApiyiTask(Unwrapped):
 
     @property
     def unfetched(self) -> bool:
-        return _UNFETCHED.search(self._said) is not None
+        return apiyi_constants().unfetched.search(self._said) is not None
 
     @property
     def failure(self) -> str:
         if self.unfetched:
-            return f"{PROVIDER}: Chinese server is slow, try again later"
+            return (
+                f"{apiyi_constants().provider}: Chinese server is slow, try again later"
+            )
         if isinstance(self.error, ApiyiError):
             reason, code = self.error.message, self.error.code
         else:
@@ -235,12 +225,17 @@ class ApiyiTask(Unwrapped):
         native = self.output or ApiyiNativeOutput()
         reason = reason or self.fail_reason or native.message
         code = code or native.code
-        cited = _CODE_IN_MESSAGE.match(reason.strip())
+        cited = apiyi_constants().code_in_message.match(reason.strip())
         if cited and not code:
             code, reason = cited.group(1), cited.group(2) or cited.group(1)
         if not reason and not code:
-            return f"{PROVIDER}: task {self.state or 'failed'}"
+            return f"{apiyi_constants().provider}: task {self.state or 'failed'}"
         reason = reason or f"task {self.state or 'failed'}"
-        if _REFUSED_CODE.search(code):
-            return f"{PROVIDER}: flagged by moderation: {reason} ({code})"
-        return f"{PROVIDER}: {reason}" + (f" ({code})" if code else "")
+        if apiyi_constants().refused_code.search(code):
+            return (
+                f"{apiyi_constants().provider}: flagged by moderation: {reason} "
+                f"({code})"
+            )
+        return f"{apiyi_constants().provider}: {reason}" + (
+            f" ({code})" if code else ""
+        )

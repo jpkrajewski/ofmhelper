@@ -9,6 +9,12 @@ import requests
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from ofmhelpers.integrations import outbound
+from ofmhelpers.integrations.apify.constants import apify_constants
+from ofmhelpers.integrations.apify.errors import (
+    ApifyAuthError,
+    ApifyCreditError,
+    ApifyError,
+)
 from ofmhelpers.integrations.apify.models import (
     ActorRun,
     DatasetItem,
@@ -20,24 +26,6 @@ from ofmhelpers.integrations.apify.models import (
 logger = logging.getLogger(__name__)
 
 API = "https://api.apify.com/v2"
-_WAIT_S = 60
-_READ_TIMEOUT_S = 30
-_HTTP_UNAUTHORIZED = 401
-_HTTP_PAYMENT_REQUIRED = 402
-_HTTP_FORBIDDEN = 403
-_HTTP_SERVER_ERROR = 500
-_READ_TRIES = 5
-_READ_RETRY_WAIT_S = 3.0
-
-
-class ApifyError(Exception): ...
-
-
-class ApifyAuthError(ApifyError): ...
-
-
-class ApifyCreditError(ApifyError):
-    provider = "Apify"
 
 
 _ITEMS: TypeAdapter[list[DatasetItem]] = TypeAdapter(list[DatasetItem])
@@ -54,8 +42,13 @@ class ApifyClient:
         return f"...{self._token[-6:]}"
 
     def remaining_usd(self) -> float:
-        r = self._session.get(f"{API}/users/me/limits", timeout=_READ_TIMEOUT_S)
-        return LimitsEnvelope.model_validate(self._ok(r).json()).data.remaining_usd
+        _session = self._session.get(
+            f"{API}/users/me/limits",
+            timeout=apify_constants().read_timeout_s,
+        )
+        return LimitsEnvelope.model_validate(
+            self._ok(_session).json(),
+        ).data.remaining_usd
 
     def run(
         self,
@@ -65,35 +58,35 @@ class ApifyClient:
     ) -> ActorRun:
         if isinstance(run_input, BaseModel):
             run_input = run_input.model_dump(by_alias=True, exclude_none=True)
-        r = self._session.post(
+        post = self._session.post(
             f"{API}/acts/{actor}/runs",
             params={"timeout": timeout_s},
             json=run_input,
-            timeout=_READ_TIMEOUT_S,
+            timeout=apify_constants().read_timeout_s,
         )
-        run = RunEnvelope.model_validate(self._ok(r).json()).data
+        run = RunEnvelope.model_validate(self._ok(post).json()).data
         logger.info("apify %s run %s started (%s)", actor, run.id, self.key_hint)
-        deadline = time.monotonic() + timeout_s + _WAIT_S
+        deadline = time.monotonic() + timeout_s + apify_constants().wait_s
         while not run.status.finished:
             if time.monotonic() > deadline:
                 msg = f"Apify run {run.id} did not finish in {timeout_s} s"
                 raise ApifyError(msg)
-            r = self._read(
+            post = self._read(
                 f"{API}/actor-runs/{run.id}",
-                params={"waitForFinish": _WAIT_S},
-                timeout=_WAIT_S + _READ_TIMEOUT_S,
+                params={"waitForFinish": apify_constants().wait_s},
+                timeout=apify_constants().wait_s + apify_constants().read_timeout_s,
             )
-            run = RunEnvelope.model_validate(self._ok(r).json()).data
+            run = RunEnvelope.model_validate(self._ok(post).json()).data
         logger.info("apify run %s %s, $%.4f", run.id, run.status, run.cost_usd)
         return run
 
     def items(self, run: ActorRun) -> list[DatasetItem]:
-        r = self._read(
+        read = self._read(
             f"{API}/datasets/{run.default_dataset_id}/items",
             params={"clean": "true", "format": "json"},
-            timeout=_READ_TIMEOUT_S,
+            timeout=apify_constants().read_timeout_s,
         )
-        found = self._ok(r).json()
+        found = self._ok(read).json()
         if not isinstance(found, list):
             msg = "Apify answered a dataset that is not a list"
             raise ApifyError(msg)
@@ -109,16 +102,20 @@ class ApifyClient:
         params: Mapping[str, str | int],
         timeout: float,
     ) -> requests.Response:
-        for attempt in range(1, _READ_TRIES):
+        for attempt in range(1, apify_constants().read_tries):
             try:
-                r = self._session.get(url, params=params, timeout=timeout)
+                _session = self._session.get(url, params=params, timeout=timeout)
             except requests.RequestException:
                 logger.warning("apify read %d failed", attempt, exc_info=True)
             else:
-                if r.status_code < _HTTP_SERVER_ERROR:
-                    return r
-                logger.warning("apify read %d answered %s", attempt, r.status_code)
-            time.sleep(_READ_RETRY_WAIT_S)
+                if _session.status_code < apify_constants().http_server_error:
+                    return _session
+                logger.warning(
+                    "apify read %d answered %s",
+                    attempt,
+                    _session.status_code,
+                )
+            time.sleep(apify_constants().read_retry_wait_s)
         return self._session.get(url, params=params, timeout=timeout)
 
     @staticmethod
@@ -137,12 +134,13 @@ class ApifyClient:
             r.status_code,
             error.type if error else detail,
         )
-        if r.status_code == _HTTP_UNAUTHORIZED:
+        if r.status_code == apify_constants().http_unauthorized:
             msg = f"Wrong Apify API key: {detail}"
             raise ApifyAuthError(msg)
-        if r.status_code in (_HTTP_PAYMENT_REQUIRED, _HTTP_FORBIDDEN) or (
-            error and "usage" in error.type
-        ):
+        if r.status_code in (
+            apify_constants().http_payment_required,
+            apify_constants().http_forbidden,
+        ) or (error and "usage" in error.type):
             msg = f"No Apify credit left: {detail}"
             raise ApifyCreditError(msg)
         msg = f"Apify error {r.status_code}: {detail}"

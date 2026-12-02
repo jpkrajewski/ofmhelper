@@ -11,17 +11,12 @@ from ofmhelpers.db.cookies import store as cookies
 from ofmhelpers.db.cookies.schema import SavedCookies
 from ofmhelpers.db.jobs.store import create_job
 from ofmhelpers.features.cookies import jar
+from ofmhelpers.features.cookies.constants import cookies_constants
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.reels.watch import unlock_gated
 from ofmhelpers.features.refusals import RefusedError
 
 UNLOCK_TASK = "reels_unlock"
-
-_NOTES = {
-    "uploaded": "Cookies saved. Your accounts "
-    "synced without a login are syncing again.",
-    "removed": "Cookies removed. Your downloads and scans now run logged out.",
-}
 
 
 class PageView(BaseModel):
@@ -37,7 +32,7 @@ def page_view(
 ) -> PageView:
     return PageView(
         saved=jar.saved(owner_id),
-        message=_NOTES.get(note or ""),
+        message=cookies_constants().notes.get(note or ""),
         error=error,
     )
 

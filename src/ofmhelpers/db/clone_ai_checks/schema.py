@@ -4,6 +4,9 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from ofmhelpers.db.clone_ai_checks.constants import clone_ai_checks_constants
+from ofmhelpers.db.documents.clone_ai_checks import Glitch
+
 
 class ErrorKind(StrEnum):
     QUOTA = "quota"
@@ -11,25 +14,9 @@ class ErrorKind(StrEnum):
     FAILED = "failed"
 
 
-class GlitchSeverity(StrEnum):
-    MINOR = "minor"
-    BLOCKING = "blocking"
-
-
 class Verdict(StrEnum):
     GOOD = "GOOD"
     GLITCHY = "GLITCHY"
-
-
-class Glitch(BaseModel):
-    at_s: float = Field(
-        description="When it shows: the time label of the still, in seconds.",
-    )
-    what: str = Field(description="What is wrong, a few words, e.g. 'no belly button'.")
-    severity: GlitchSeverity = Field(
-        description="blocking: stops the reel from being posted; minor: noticeable"
-        " but postable.",
-    )
 
 
 class CloneAiCheck(BaseModel):
@@ -78,9 +65,6 @@ class ReviewReason(StrEnum):
         )
 
 
-CHECK_FAILED = "AI check failed"
-
-
 class StoredCloneAiCheck(CloneAiCheck):
     id: int
     user_id: int | None = None
@@ -100,7 +84,9 @@ class StoredCloneAiCheck(CloneAiCheck):
     def shown_error(self) -> str | None:
         if not self.error:
             return None
-        return self.error if self.error_kind else CHECK_FAILED
+        return (
+            self.error if self.error_kind else clone_ai_checks_constants().check_failed
+        )
 
 
 class ReviewStatus(StrEnum):

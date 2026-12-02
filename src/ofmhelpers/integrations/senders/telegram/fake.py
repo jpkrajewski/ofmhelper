@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import json
 import threading
 import time
 from functools import lru_cache
@@ -13,10 +12,13 @@ from pydantic import BaseModel, JsonValue
 lazy import requests
 
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
-from ofmhelpers.integrations.senders.telegram.models import MAX_TEXT
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
+from ofmhelpers.integrations.senders.telegram.models import (
+    DeleteMessage,
+    GetUpdates,
+    SendMessage,
+)
 
-HOST = "api.telegram.org"
-TOKEN = "123456789:AAFakeTelegramBotTokenForTheTestsX0"  # noqa: S105
 BOT = {"id": 123456789, "is_bot": True, "username": "ofm_fake_bot", "first_name": "OFM"}
 
 
@@ -64,49 +66,53 @@ class FakeTelegram:
                 {"update_id": self._last_id, "message": {"text": "money"}},
             )
 
-    def _updates_from(self, body: dict[str, Any]) -> FakeReply:
-        offset = body.get("offset")
+    def _updates_from(self, asked: GetUpdates) -> FakeReply:
         with self._lock:
-            if offset is not None:
-                self._updates = [u for u in self._updates if u["update_id"] >= offset]
+            if asked.offset is not None:
+                kept: list[dict[str, Any]] = []
+                for update in self._updates:
+                    if update["update_id"] >= asked.offset:
+                        kept.append(update)
+                self._updates = kept
             found = list(self._updates)
         return _ok(found)
 
-    def _delete(self, body: dict[str, Any]) -> FakeReply:
+    def _delete(self, asked: DeleteMessage) -> FakeReply:
         with self._lock:
-            found = self._by_id.pop(
-                (str(body["chat_id"]), int(body["message_id"])),
-                None,
-            )
+            found = self._by_id.pop((asked.chat_id, asked.message_id), None)
             if found is not None:
                 self.deleted.append(found)
         return _delete_reply(found)
 
-    def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
+    def handle(self, request: requests.PreparedRequest) -> FakeReply:
         if self.fail_next:
             return self.fail_next.pop(0)
         bot, _, method = urlsplit(request.url or "").path.strip("/").partition("/")
-        if bot != f"bot{TOKEN}":
+        if bot != f"bot{telegram_constants().fake_bot_credential}":
             return error(HTTPStatus.UNAUTHORIZED, "Unauthorized")
         raw = request.body if isinstance(request.body, bytes | str) else ""
-        body = json.loads(raw or "{}")
-        if method == "getMe":
-            return _ok(BOT)
-        if method == "getUpdates":
-            return self._updates_from(body)
-        if method == "sendMessage":
-            return self._send(body)
-        if method == "deleteMessage":
-            return self._delete(body)
-        return error(HTTPStatus.NOT_FOUND, "Not Found")
+        return self._answer(method, raw or "{}")
 
-    def _send(self, body: dict[str, Any]) -> FakeReply:
-        text = str(body.get("text", ""))
+    def _answer(self, method: str, body: bytes | str) -> FakeReply:
+        match method:
+            case "getMe":
+                return _ok(BOT)
+            case "getUpdates":
+                return self._updates_from(GetUpdates.model_validate_json(body))
+            case "sendMessage":
+                return self._send(SendMessage.model_validate_json(body))
+            case "deleteMessage":
+                return self._delete(DeleteMessage.model_validate_json(body))
+            case _:
+                return error(HTTPStatus.NOT_FOUND, "Not Found")
+
+    def _send(self, asked: SendMessage) -> FakeReply:
+        text = asked.text
         if not text:
             return error(HTTPStatus.BAD_REQUEST, "Bad Request: message text is empty")
-        if len(text.encode("utf-16-le")) // 2 > MAX_TEXT:
+        if len(text.encode("utf-16-le")) // 2 > telegram_constants().max_text:
             return error(HTTPStatus.BAD_REQUEST, "Bad Request: message is too long")
-        chat_id = str(body["chat_id"])
+        chat_id = asked.chat_id
         with self._lock:
             self._last_id += 1
             sent = SentMessage(chat_id=chat_id, text=text)
@@ -186,4 +192,4 @@ class TelegramHandler(FakeHandler):
 
 
 def routes() -> list[FakeRoute]:
-    return [FakeRoute(host=HOST, handler=TelegramHandler())]
+    return [FakeRoute(host=telegram_constants().host, handler=TelegramHandler())]

@@ -10,10 +10,8 @@ from google_auth_httplib2 import AuthorizedHttp
 from googleapiclient.http import HttpMockSequence
 lazy import httplib2
 
-from ofmhelpers.db.drive_folders.schema import (
-    FOLDER_MIME,
-    DriveFile,
-)
+from ofmhelpers.db.drive_folders.constants import drive_folders_constants
+from ofmhelpers.db.drive_folders.schema import DriveFile
 from ofmhelpers.integrations.storage import (
     RECONNECT,
     DriveAuthError,
@@ -105,7 +103,15 @@ def test_folder_missing_or_not_shared_is_gone():
 
 def test_folder_reports_its_parents():
     drive, http = _drive(
-        (_OK, {"id": "f", "name": "POSTED", "mimeType": FOLDER_MIME, "parents": ["a"]}),
+        (
+            _OK,
+            {
+                "id": "f",
+                "name": "POSTED",
+                "mimeType": drive_folders_constants().folder_mime,
+                "parents": ["a"],
+            },
+        ),
     )
     assert drive.folder("f").parents == ["a"]
     assert "parents" in _query(http)["fields"][0]
@@ -113,7 +119,15 @@ def test_folder_reports_its_parents():
 
 def test_trashed_folder_is_gone():
     drive, _ = _drive(
-        (_OK, {"id": "f", "name": "x", "mimeType": FOLDER_MIME, "trashed": True}),
+        (
+            _OK,
+            {
+                "id": "f",
+                "name": "x",
+                "mimeType": drive_folders_constants().folder_mime,
+                "trashed": True,
+            },
+        ),
     )
     with pytest.raises(FolderGoneError):
         drive.folder("f")
@@ -216,7 +230,11 @@ def test_create_folder_puts_it_in_the_parent():
     made = drive.create_folder("root", "ig - Ann")
     assert made.id == "made"
     body = json.loads(http.request_sequence[-1][2])
-    assert body == {"name": "ig - Ann", "mimeType": FOLDER_MIME, "parents": ["root"]}
+    assert body == {
+        "name": "ig - Ann",
+        "mimeType": drive_folders_constants().folder_mime,
+        "parents": ["root"],
+    }
 
 
 def _item(**fields) -> DriveFile:
@@ -333,7 +351,9 @@ def test_file_kinds_and_links():
     doc = DriveFile.model_validate(
         {"id": "d", "name": "a.pdf", "mimeType": "application/pdf"},
     )
-    folder = DriveFile.model_validate({"id": "f", "name": "x", "mimeType": FOLDER_MIME})
+    folder = DriveFile.model_validate(
+        {"id": "f", "name": "x", "mimeType": drive_folders_constants().folder_mime},
+    )
     assert (video.kind, doc.kind, folder.kind) == ("video", "file", "folder")
     assert video.url == "https://drive.google.com/file/d/v/view"
     assert folder.url == "/drive/folders/f"

@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 import logfire
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import TaskStatus
+from ofmhelpers.db.documents.jobs import TaskStatus
 from ofmhelpers.integrations.ai_providers import self_heal, tasks
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderError,
@@ -55,11 +55,13 @@ def _task_id(
 
 
 def wait(provider: Provider, task_id: str, kind: OutputKind) -> TaskState:
-    s = settings.aigen
-    timeout_s = s.video_poll_timeout_s if kind == OutputKind.VIDEO else s.poll_timeout_s
+    aigen = settings.aigen
+    timeout_s = (
+        aigen.video_poll_timeout_s if kind == OutputKind.VIDEO else aigen.poll_timeout_s
+    )
     deadline = time.monotonic() + timeout_s
     floor = provider.min_poll_interval_s()
-    interval = max(s.poll_interval_s, floor)
+    interval = max(aigen.poll_interval_s, floor)
     while time.monotonic() < deadline:
         try:
             state = provider.status(task_id)
@@ -73,7 +75,7 @@ def wait(provider: Provider, task_id: str, kind: OutputKind) -> TaskState:
             if state.state == TaskStatus.DONE:
                 logger.warning("task %s finished without a result yet", task_id)
         time.sleep(interval)
-        interval = max(min(interval * 1.5, s.poll_max_interval_s), floor)
+        interval = max(min(interval * 1.5, aigen.poll_max_interval_s), floor)
     msg = (
         f"{provider.label} is still generating (task {task_id}, waited "
         f"{timeout_s}s). No action needed -- recovery finishes this job once "
@@ -155,11 +157,13 @@ def generate(  # noqa: PLR0913, PLR0917
         if on_result_urls is not None:
             on_result_urls(state.urls)
         count = len(state.urls)
-        return [
-            self_heal.download(
-                provider,
-                url,
-                _result_path(task_id, provider.name, url, i, count, spec.kind),
+        download_results: list[Path] = []
+        for i, url in enumerate(state.urls):
+            download_results.append(
+                self_heal.download(
+                    provider,
+                    url,
+                    _result_path(task_id, provider.name, url, i, count, spec.kind),
+                ),
             )
-            for i, url in enumerate(state.urls)
-        ]
+        return download_results

@@ -3,7 +3,7 @@
 import json
 import logging
 import mimetypes
-import random
+import secrets
 import tempfile
 import time
 import uuid
@@ -20,6 +20,13 @@ from pydantic import ValidationError
 from ofmhelpers.config import settings
 from ofmhelpers.integrations import outbound
 from ofmhelpers.integrations.cookie_jar import load_jar
+from ofmhelpers.integrations.pinterest.constants import pinterest_constants
+from ofmhelpers.integrations.pinterest.errors import (
+    PinterestError,
+    PinterestLoggedOutError,
+    PinterestMediaError,
+    PinterestRateLimitedError,
+)
 from ofmhelpers.integrations.pinterest.models import (
     CreatedPin,
     Envelope,
@@ -29,46 +36,20 @@ from ofmhelpers.integrations.pinterest.models import (
     PinterestBoard,
     ResourceError,
     ResourceResponse,
+    ResourceStatus,
     UploadSlot,
     UploadState,
 )
 
 logger = logging.getLogger(__name__)
-
-SOURCE_URL = "/pin-creation-tool/"
-_PWS_HANDLER = "www/pin-creation-tool.js"
 LOGIN_COOKIE = "_pinterest_sess"
-DOMAIN = "pinterest.com"
-
-
-class PinterestError(Exception):
-    def __init__(self, message: str, *, permanent: bool = False) -> None:
-        super().__init__(message)
-        self.permanent = permanent
-
-
-class PinterestRateLimitedError(PinterestError):
-    def __init__(self, retry_after: float | None) -> None:
-        super().__init__("Pinterest rate limited this account: waiting")
-        self.retry_after = retry_after
-
-
-class PinterestMediaError(PinterestError):
-    def __init__(self, message: str) -> None:
-        super().__init__(message, permanent=True)
-
-
-class PinterestLoggedOutError(PinterestError):
-    def __init__(self) -> None:
-        super().__init__(
-            "Pinterest logged this account out: upload its cookies again",
-            permanent=True,
-        )
 
 
 def _is_pinterest(domain: str) -> bool:
     host = domain.lower().lstrip(".")
-    return host == DOMAIN or host.endswith(f".{DOMAIN}")
+    return host == pinterest_constants().domain or host.endswith(
+        f".{pinterest_constants().domain}",
+    )
 
 
 def only_pinterest(cookies: str) -> str:
@@ -76,9 +57,10 @@ def only_pinterest(cookies: str) -> str:
 
 
 def session_expires_at(cookies: str) -> float | None:
-    found = [
-        c.expires for c in load_jar(cookies) if c.name == LOGIN_COOKIE and c.expires
-    ]
+    found = []
+    for cookie in load_jar(cookies):
+        if cookie.name == LOGIN_COOKIE and cookie.expires:
+            found.append(cookie.expires)
     return float(max(found)) if found else None
 
 
@@ -100,20 +82,22 @@ def _sent_to(cookie: Cookie, host: str) -> bool:
 
 
 def _host(jar: list[Cookie], default: str) -> str:
-    hosts = [
-        c.domain.lower()
-        for c in jar
-        if c.name == "csrftoken" and not c.domain.startswith(".")
-    ]
-    local = [h for h in hosts if h.endswith(f".{DOMAIN}") and h != default]
+    hosts = []
+    for jar_item in jar:
+        if jar_item.name == "csrftoken" and not jar_item.domain.startswith("."):
+            hosts.append(jar_item.domain.lower())
+    local = []
+    for host in hosts:
+        if host.endswith(f".{pinterest_constants().domain}") and host != default:
+            local.append(host)
     return local[0] if local else default
 
 
 class PinterestClient:
     def __init__(self, cookies: str) -> None:
-        s = settings.pinterest
+        pinterest = settings.pinterest
         jar = list(load_jar(cookies))
-        host = _host(jar, urlsplit(s.base_url).hostname or "www.pinterest.com")
+        host = _host(jar, urlsplit(pinterest.base_url).hostname or "www.pinterest.com")
         self._base = f"https://{host}"
         self._session = outbound.mount(requests.Session())
         mine = sorted(
@@ -125,13 +109,13 @@ class PinterestClient:
         self._host = host
         self._session.headers.update(
             {
-                "User-Agent": s.user_agent,
+                "User-Agent": pinterest.user_agent,
                 "Accept": "application/json, text/javascript, */*, q=0.01",
                 "X-Requested-With": "XMLHttpRequest",
-                "X-Pinterest-PWS-Handler": _PWS_HANDLER,
-                "X-Pinterest-Source-Url": SOURCE_URL,
+                "X-Pinterest-PWS-Handler": pinterest_constants().pws_handler,
+                "X-Pinterest-Source-Url": pinterest_constants().source_url,
                 "X-Pinterest-AppState": "active",
-                "Referer": f"{self._base}{SOURCE_URL}",
+                "Referer": f"{self._base}{pinterest_constants().source_url}",
             },
         )
 
@@ -162,7 +146,10 @@ class PinterestClient:
             "/v3/users/me/boards/",
             {"fields": "board.id,board.name,board.privacy", "page_size": 100},
         )
-        return [PinterestBoard.model_validate(b) for b in reply.data or []]
+        model_validate_results: list[PinterestBoard] = []
+        for board in reply.data or []:
+            model_validate_results.append(PinterestBoard.model_validate(board))
+        return model_validate_results
 
     def board(self, name: str) -> PinterestBoard:
         found = next(
@@ -205,7 +192,7 @@ class PinterestClient:
                         timeout=settings.pinterest.upload_timeout_s,
                     )
             except requests.RequestException as exc:
-                msg = f"Pinterest upload failed: {type(exc).__name__}"
+                msg = "Pinterest upload failed"
                 if attempt == tries:
                     raise PinterestError(msg) from exc
                 logger.warning("%s, try %s of %s", msg, attempt, tries, exc_info=True)
@@ -219,8 +206,8 @@ class PinterestClient:
         raise PinterestError(msg)
 
     def processed(self, upload_id: str) -> str:
-        s = settings.pinterest
-        deadline = time.monotonic() + s.upload_wait_s
+        pinterest = settings.pinterest
+        deadline = time.monotonic() + pinterest.upload_wait_s
         while True:
             state = self._state(upload_id)
             if state.done:
@@ -230,13 +217,14 @@ class PinterestClient:
                 raise PinterestMediaError(msg)
             if time.monotonic() > deadline:
                 msg = (
-                    f"Pinterest still processing the file after {s.upload_wait_s:.0f} s"
+                    "Pinterest still processing the file "
+                    f"after {pinterest.upload_wait_s:.0f} s"
                 )
                 raise PinterestError(msg)
-            time.sleep(s.upload_poll_s)
+            time.sleep(pinterest.upload_poll_s)
 
     def create_pin(self, draft: PinDraft) -> CreatedPin:
-        tracking_id = str(random.randrange(10**18, 10**19))  # noqa: S311
+        tracking_id = str(secrets.SystemRandom().randrange(10**18, 10**19))
         body = PinCreate.of(draft, tracking_id).model_dump()
         data = self._create("/v3/storypins/", body).data
         found = data.get("id") if isinstance(data, dict) else None
@@ -296,7 +284,7 @@ class PinterestClient:
     ) -> ResourceResponse:
         url = f"{self._base}/resource/{resource}/"
         body = {
-            "source_url": SOURCE_URL,
+            "source_url": pinterest_constants().source_url,
             "data": json.dumps({"options": options, "context": {}}),
         }
         timeout = settings.pinterest.timeout_s
@@ -316,7 +304,7 @@ class PinterestClient:
                     timeout=timeout,
                 )
         except requests.RequestException as exc:
-            msg = f"Pinterest {what} failed: {type(exc).__name__}"
+            msg = f"Pinterest {what} failed"
             raise PinterestError(msg) from exc
         return _answer(answer, what)
 
@@ -330,7 +318,9 @@ def _answer(answer: requests.Response, what: str) -> ResourceResponse:
     if status == HTTPStatus.TOO_MANY_REQUESTS:
         wait = answer.headers.get("Retry-After", "")
         logger.warning("pinterest %s rate limited (Retry-After %r)", what, wait)
-        raise PinterestRateLimitedError(float(wait) if wait.isdigit() else None)
+        raise PinterestRateLimitedError(
+            retry_after=float(wait) if wait.isdigit() else None,
+        )
     if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
         text = _snippet(answer)
         if "Invalid Resource Request" in text:
@@ -361,7 +351,7 @@ def _answer(answer: requests.Response, what: str) -> ResourceResponse:
         msg = f"Pinterest {what} answered {status}, not JSON"
         raise PinterestError(msg) from None
     reply = envelope.resource_response
-    if reply.status == "success":
+    if reply.status is ResourceStatus.SUCCESS:
         return reply
     error = reply.error or ResourceError()
     logger.warning(
@@ -372,6 +362,6 @@ def _answer(answer: requests.Response, what: str) -> ResourceResponse:
         error.http_status or status,
     )
     if (error.http_status or status) == HTTPStatus.TOO_MANY_REQUESTS:
-        raise PinterestRateLimitedError(None)
+        raise PinterestRateLimitedError(retry_after=None)
     msg = f"Pinterest refused {what}: {error.message or reply.message or status}"
     raise PinterestError(msg, permanent=status < HTTPStatus.INTERNAL_SERVER_ERROR)

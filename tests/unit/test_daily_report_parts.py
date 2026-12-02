@@ -6,7 +6,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from ofmhelpers.db.chats.schema import ChatPlatform
-from ofmhelpers.db.report_runs.schema import ReportMarks, ReportRun
+from ofmhelpers.db.documents.report_runs import ReportMarks
+from ofmhelpers.db.report_runs.models import ReportRun
 from ofmhelpers.db.short_links.models import ShortLink
 from ofmhelpers.features.reports import clicks, daily
 from ofmhelpers.features.reports.fan_sites import FanSite, FanStats
@@ -183,12 +184,10 @@ def _rows(monkeypatch, links, sites) -> dict[str, tuple[int | None, int | None]]
         sent=True,
         marks=ReportMarks(),
     )
-    rows = daily._model_rows(
-        links,
-        lambda link: clicks.gained(link, previous.marks, previous.ran_at),
-        previous.ran_at,
-        _RAN,
-    )
+    gained = {
+        link.id: clicks.gained(link, previous.marks, previous.ran_at) for link in links
+    }
+    rows = daily._model_rows(links, gained, previous.ran_at, _RAN)
     return {r.name: (r.subs, r.cents) for r in rows}
 
 

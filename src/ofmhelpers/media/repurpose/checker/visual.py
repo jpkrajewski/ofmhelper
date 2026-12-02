@@ -6,7 +6,8 @@ lazy from collections.abc import Callable
 import imagehash
 import numpy as np
 import pdqhash
-lazy from PIL import Image
+from PIL import Image
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.media.repurpose.checker.normalize import dihedral, views
 from ofmhelpers.media.repurpose.checker.schema import HashKind, HashScore
@@ -36,28 +37,41 @@ def _pdq(image: Image.Image) -> np.ndarray:
 
 def _stored(kind: HashKind, frame: Image.Image) -> np.ndarray:
     if kind is HashKind.PDQ:
-        return np.stack([_packed(pdqhash.compute(_pdq(v))[0]) for v in views(frame)])
+        _packeds = []
+        for each_v in views(frame):
+            _packeds.append(_packed(pdqhash.compute(_pdq(each_v))[0]))
+        return np.stack(_packeds)
     hasher = _IMAGEHASH[kind]
-    return np.stack([_packed(hasher(v).hash) for v in views(frame)])
+    _packeds_2 = []
+    for each_v_2 in views(frame):
+        _packeds_2.append(_packed(hasher(each_v_2).hash))
+    return np.stack(_packeds_2)
 
 
 def _queried(kind: HashKind, frame: Image.Image) -> np.ndarray:
     if kind is HashKind.PDQ:
+        _packeds = []
+        for each_v in views(frame):
+            for dihedral_hash in pdqhash.compute_dihedral(_pdq(each_v))[0]:
+                _packeds.append(_packed(dihedral_hash))
         return np.stack(
-            [
-                _packed(h)
-                for v in views(frame)
-                for h in pdqhash.compute_dihedral(_pdq(v))[0]
-            ],
+            _packeds,
         )
     hasher = _IMAGEHASH[kind]
+    _packeds_2 = []
+    for each_v_2 in views(frame):
+        for rotated in dihedral(each_v_2):
+            _packeds_2.append(_packed(hasher(rotated).hash))
     return np.stack(
-        [_packed(hasher(d).hash) for v in views(frame) for d in dihedral(v)],
+        _packeds_2,
     )
 
 
 def stored(kind: HashKind, source: list[Image.Image]) -> np.ndarray:
-    return np.stack([_stored(kind, f) for f in source])
+    _storeds = []
+    for source_item in source:
+        _storeds.append(_stored(kind, source_item))
+    return np.stack(_storeds)
 
 
 def distances(kind: HashKind, kept: np.ndarray, copy: list[Image.Image]) -> np.ndarray:
@@ -69,17 +83,25 @@ def distances(kind: HashKind, kept: np.ndarray, copy: list[Image.Image]) -> np.n
     return np.stack(rows)
 
 
-def score(  # noqa: PLR0913, PLR0917
+class TimedFrames(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    images: list[Image.Image]
+    times: np.ndarray
+
+
+def score(
     kind: HashKind,
     kept: np.ndarray,
     source_t: np.ndarray,
-    copy: list[Image.Image],
-    copy_t: np.ndarray,
+    copy: TimedFrames,
     sample_s: float,
 ) -> HashScore:
-    dist = distances(kind, kept, copy)
+    dist = distances(kind, kept, copy.images)
     threshold = SAME_PICTURE[kind]
-    nearest = [int(d) for d in dist.min(axis=1)]
+    nearest = []
+    for each_d in dist.min(axis=1):
+        nearest.append(int(each_d))
     return HashScore(
         kind=kind,
         bits=256 if kind is HashKind.PDQ else 64,
@@ -88,5 +110,5 @@ def score(  # noqa: PLR0913, PLR0917
         median=statistics.median(nearest),
         minimum=min(nearest),
         matched_share=round(sum(d <= threshold for d in nearest) / len(nearest), 3),
-        sequence=best_line(dist <= threshold, copy_t, source_t, sample_s),
+        sequence=best_line(dist <= threshold, copy.times, source_t, sample_s),
     )

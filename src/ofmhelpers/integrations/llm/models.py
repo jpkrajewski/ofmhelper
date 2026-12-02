@@ -64,14 +64,20 @@ class Prompt(BaseModel):
         system: str = "",
         temperature: float | None = None,
     ) -> Self:
-        parts: list[TextPart | MediaPart] = [
-            TextPart(text=i) if isinstance(i, str) else MediaPart.of(i) for i in items
-        ]
+        parts: list[TextPart | MediaPart] = []
+        for item in items:
+            parts.append(
+                TextPart(text=item) if isinstance(item, str) else MediaPart.of(item),
+            )
         return cls(parts=parts, system=system, temperature=temperature)
 
     @property
     def media(self) -> list[MediaPart]:
-        return [p for p in self.parts if isinstance(p, MediaPart)]
+        items_2: list[MediaPart] = []
+        for part in self.parts:
+            if isinstance(part, MediaPart):
+                items_2.append(part)
+        return items_2
 
 
 class Usage(BaseModel):
@@ -92,7 +98,10 @@ class Usage(BaseModel):
 
 
 def _total(counts: Iterable[int | None]) -> int | None:
-    known = [n for n in counts if n is not None]
+    known = []
+    for count in counts:
+        if count is not None:
+            known.append(count)
     return sum(known) if known else None
 
 

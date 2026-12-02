@@ -9,13 +9,13 @@ import requests
 from dropbox.files import FileMetadata, FolderMetadata
 
 from ofmhelpers.db.drive_folders.schema import DriveFile
-from ofmhelpers.integrations.storage.base import (
+from ofmhelpers.integrations.storage.dropbox import client as dropbox_client
+from ofmhelpers.integrations.storage.dropbox import oauth
+from ofmhelpers.integrations.storage.errors import (
     DriveAuthError,
     DriveError,
     FolderGoneError,
 )
-from ofmhelpers.integrations.storage.dropbox import client as dropbox_client
-from ofmhelpers.integrations.storage.dropbox import oauth
 from ofmhelpers.integrations.storage.gdrive import client as gdrive_client
 
 

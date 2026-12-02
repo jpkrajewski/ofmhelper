@@ -30,18 +30,10 @@ from ofmhelpers.features.assets import store as asset_store
 from ofmhelpers.features.downloads import links as download_links
 from ofmhelpers.features.downloads.links import LinkDownloads
 from ofmhelpers.features.idempotency import service as idempotency
-from ofmhelpers.features.phones.service import SecretsUnreadableError
+from ofmhelpers.features.phones.errors import SecretsUnreadableError
 from ofmhelpers.features.refusals import UnavailableError
-from ofmhelpers.web.idempotency import (
-    CRASHED,
-    MISMATCH,
-    RAW_MAX,
-    TOO_LARGE,
-    IdempotentRoute,
-    _keep,
-    _replayed,
-    marked,
-)
+from ofmhelpers.web.constants import web_constants
+from ofmhelpers.web.idempotency import IdempotentRoute, _keep, _replayed, marked
 from ofmhelpers.web.main import app
 from ofmhelpers.web.routers import ROUTERS
 
@@ -194,7 +186,7 @@ def test_a_left_key_sent_with_a_different_request_is_refused_as_different(
     different = _run(client, B, key)
 
     assert different.status_code == 400
-    assert different.json() == {"detail": MISMATCH}
+    assert different.json() == {"detail": web_constants().mismatch}
     assert downloads.fetched == []
 
 
@@ -299,8 +291,10 @@ def test_a_server_error_that_is_not_json_is_kept_as_a_crash(client):
     again = idempotency.claim(asked)
     assert again.outcome is Outcome.REPLAY
     assert again.response_status == 500
-    assert again.response_body == {"detail": CRASHED}
-    assert json.loads(_replayed(500, again.response_body).body) == {"detail": CRASHED}
+    assert again.response_body == {"detail": web_constants().crashed}
+    assert json.loads(_replayed(500, again.response_body).body) == {
+        "detail": web_constants().crashed,
+    }
 
 
 def test_a_returned_503_frees_the_key(client):
@@ -331,11 +325,14 @@ def _kept(client, response):
 
 
 def test_a_huge_answer_that_is_not_json_is_replayed_as_a_short_marker(client):
-    again = _kept(client, PlainTextResponse("x" * (RAW_MAX + 1), status_code=202))
+    again = _kept(
+        client,
+        PlainTextResponse("x" * (web_constants().raw_max + 1), status_code=202),
+    )
 
     replay = _replayed(again.response_status, again.response_body)
     assert replay.status_code == 202
-    assert bytes(replay.body) == TOO_LARGE.encode()
+    assert bytes(replay.body) == web_constants().too_large.encode()
     assert replay.headers["content-type"].startswith("text/plain")
 
 

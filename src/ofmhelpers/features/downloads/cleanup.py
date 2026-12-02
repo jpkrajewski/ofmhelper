@@ -14,13 +14,12 @@ from ofmhelpers.db.downloads.schema import Download
 from ofmhelpers.db.jobs.schema import Named
 from ofmhelpers.db.jobs.store import naming_each
 from ofmhelpers.features.assets.store import assets_root_for_user
+from ofmhelpers.features.downloads.constants import downloads_constants
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.previews import render as previews
 from ofmhelpers.integrations.downloaders.generic import DownloadConfig
 
 logger = logging.getLogger(__name__)
-
-_BATCH = 50
 
 
 class Rule(StrEnum):
@@ -124,9 +123,13 @@ def _rule(seen: _Judged, now: datetime) -> Rule | None:
 
 
 def _judge(looked: list[_Judged], now: datetime, *, write: bool) -> list[_Judged]:
-    named = {
-        n.fragment: n for n in naming_each([s.fragment for s in looked if s.fragment])
-    }
+    named = {}
+    fragments = []
+    for looked_item in looked:
+        if looked_item.fragment:
+            fragments.append(looked_item.fragment)
+    for naming in naming_each(fragments):
+        named[naming.fragment] = naming
     judged = []
     for seen in looked:
         use = named.get(seen.fragment) if seen.fragment else None
@@ -146,14 +149,14 @@ def _judge(looked: list[_Judged], now: datetime, *, write: bool) -> list[_Judged
 
 def _size(path: Path) -> int:
     try:
-        st = path.stat()
+        stat = path.stat()
     except FileNotFoundError:
         logger.debug("download %s gone meanwhile", path, exc_info=True)
         return 0
     except OSError:
         logger.warning("download %s not read", path, exc_info=True)
         return 0
-    return st.st_size if st.st_nlink == 1 else 0
+    return stat.st_size if stat.st_nlink == 1 else 0
 
 
 def _delete(path: Path) -> int:
@@ -286,7 +289,7 @@ def sweep(now: datetime | None = None) -> Swept:
     done = Swept()
     after_id = 0
     while True:
-        batch = store.idle(_idle_before(now), after_id, _BATCH)
+        batch = store.idle(_idle_before(now), after_id, downloads_constants().batch)
         if not batch:
             break
         after_id = batch[-1].id
@@ -333,13 +336,15 @@ def _bytes(seen: _Judged, now: datetime) -> int:
 
 def dry_count(now: datetime | None = None) -> DryCount:
     now = now or datetime.now(UTC)
-    rules = {name: RuleCount(rule=name) for name in Rule}
+    rules = {}
+    for name in Rule:
+        rules[name] = RuleCount(rule=name)
     count = DryCount()
     unread = Swept()
     after_id = 0
     total = 0
     while True:
-        batch = store.idle(_idle_before(now), after_id, _BATCH)
+        batch = store.idle(_idle_before(now), after_id, downloads_constants().batch)
         if not batch:
             break
         after_id = batch[-1].id

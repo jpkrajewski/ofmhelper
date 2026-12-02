@@ -13,13 +13,13 @@ from ofmhelpers.features.assets.store import make_job_dir, uploads_root
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.jobs.schema import JobQueued
 from ofmhelpers.features.refusals import NotFoundError, RefusedError
+from ofmhelpers.features.viral.constants import viral_constants
 from ofmhelpers.features.viral.models import ViralFile, ViralSearch
 from ofmhelpers.features.viral.service import find_viral
 from ofmhelpers.integrations.instagram import ProfileHandle
 lazy from ofmhelpers.db.jobs.schema import Job
 
 TASK = "viral_reels"
-_HISTORY = 20
 
 
 class PageView(BaseModel):
@@ -43,13 +43,16 @@ def _shown(actor: str, job_id: str | None, newest: list[Job]) -> Job | None:
 
 
 def page_view(actor: str, job_id: str | None, files_prefix: str) -> PageView:
-    searches = list_jobs_page({TASK}, 0, _HISTORY, actor).jobs
+    searches = list_jobs_page({TASK}, 0, viral_constants().history, actor).jobs
     current = _shown(actor, job_id, searches)
+    searches_2 = []
+    for searche in searches:
+        searches_2.append(ViralSearch.of(searche, []))
     return PageView(
         current=ViralSearch.of(current, job_assets(current, files_prefix).assets)
         if current
         else None,
-        searches=[ViralSearch.of(j, []) for j in searches],
+        searches=searches_2,
         top=settings.viral.top,
         scan=settings.viral.scan,
         max_usd=settings.viral.max_usd,
@@ -90,7 +93,10 @@ def archive(job_id: str, actor: str, zips_root: Path) -> Archive:
     if job is None or job.task != TASK:
         msg = "No such search"
         raise NotFoundError(msg)
-    files = [Path(p) for p in job.local_paths() if p and Path(p).is_file()]
+    files = []
+    for local_path in job.local_paths():
+        if local_path and Path(local_path).is_file():
+            files.append(Path(local_path))
     if not files:
         msg = "This search has no reels"
         raise NotFoundError(msg)

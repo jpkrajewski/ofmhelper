@@ -10,6 +10,7 @@ lazy from collections.abc import Mapping
 
 import requests
 
+from ofmhelpers.integrations.ai_providers.elyum.constants import elyum_constants
 from ofmhelpers.integrations.ai_providers.schema import OutputKind
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
@@ -17,10 +18,6 @@ from ofmhelpers.utils.sequence import IdSequence
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
 
 FAKE_KEY = "ek_live_fake-elyum-key"
-HOST = "api.elyum.ai"
-FILES_HOST = "fake-files.elyum.ai"
-_FILES = "/v1/files"
-_GENERATIONS = "/v1/generations"
 _FILENAME = re.compile(rb'filename="([^"]+)"')
 
 
@@ -63,14 +60,16 @@ class FakeElyum:
                 "Send an API key: Authorization: Bearer ek_live_…",
             )
         path = urlsplit(request.url or "").path
-        if request.method == "POST" and path == _FILES:
+        if request.method == "POST" and path == elyum_constants().files:
             return self._upload(request)
-        if request.method == "POST" and path == _GENERATIONS:
+        if request.method == "POST" and path == elyum_constants().generations:
             raw = request.body
             body = json.loads(raw if isinstance(raw, (str, bytes)) and raw else b"{}")
             return self._create(body, str(request.headers.get("Idempotency-Key", "")))
-        if request.method == "GET" and path.startswith(f"{_GENERATIONS}/"):
-            return self._get(path.removeprefix(f"{_GENERATIONS}/"))
+        if request.method == "GET" and path.startswith(
+            f"{elyum_constants().generations}/",
+        ):
+            return self._get(path.removeprefix(f"{elyum_constants().generations}/"))
         return error(404, "not_found", f"No route {request.method} {path}")
 
     def _upload(self, request: requests.PreparedRequest) -> FakeReply:
@@ -139,7 +138,7 @@ class FakeElyum:
         suffix = "mp4" if _is_video(found["model"]) else "png"
         output = {
             "index": 0,
-            "url": f"https://{FILES_HOST}/output/{generation_id}.{suffix}",
+            "url": f"https://{elyum_constants().files_host}/output/{generation_id}.{suffix}",
             "type": "video" if suffix == "mp4" else "image",
         }
         return self._generation(
@@ -212,6 +211,6 @@ class ElyumApiHandler(FakeHandler):
 
 def routes() -> list[FakeRoute]:
     return [
-        FakeRoute(host=HOST, handler=ElyumApiHandler()),
-        FakeRoute(host=FILES_HOST, handler=ElyumFilesHandler()),
+        FakeRoute(host=elyum_constants().host, handler=ElyumApiHandler()),
+        FakeRoute(host=elyum_constants().files_host, handler=ElyumFilesHandler()),
     ]

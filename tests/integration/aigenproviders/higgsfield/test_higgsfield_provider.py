@@ -436,7 +436,7 @@ def test_a_reused_reference_is_uploaded_once(wire, provider, image):
     head = mock.Mock(status_code=200)
 
     with mock.patch(
-        "ofmhelpers.integrations.ai_providers.higgsfield.provider.requests.head",
+        "requests.head",
         return_value=head,
     ):
         first = provider.upload(image)
@@ -471,7 +471,7 @@ def test_another_account_never_reuses_the_upload(wire, provider, image):
     fake = wire(_upload_routes())
 
     with mock.patch(
-        "ofmhelpers.integrations.ai_providers.higgsfield.provider.requests.head",
+        "requests.head",
         return_value=mock.Mock(status_code=200),
     ):
         provider.upload(image)

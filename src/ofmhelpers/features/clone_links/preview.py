@@ -199,15 +199,16 @@ def preview_all(
     deadline_s = settings.clone_links.preview_deadline_s
     until = time.monotonic() + deadline_s
     pool = ThreadPoolExecutor(max_workers=settings.clone_links.preview_parallel)
-    futures = {
-        pool.submit(
-            in_this_trace(
-                lambda link: preview(link, user_id, price, thumbs, until=until),
-            ),
-            url,
-        ): url
-        for url in urls
-    }
+    futures = {}
+    for each_url in urls:
+        futures[
+            pool.submit(
+                in_this_trace(
+                    lambda link: preview(link, user_id, price, thumbs, until=until),
+                ),
+                each_url,
+            )
+        ] = each_url
     answered: set[Future[LinkPreview]] = set()
     try:
         try:
@@ -215,7 +216,10 @@ def preview_all(
                 answered.add(done)
                 yield _answer(done, futures[done], price)
         except TimeoutError:
-            late = [f for f in futures if f not in answered]
+            late = []
+            for each_f in futures:
+                if each_f not in answered:
+                    late.append(each_f)
             logger.warning(
                 "clone-links preview: %d of %d links not read in %d s",
                 sum(not f.done() for f in late),

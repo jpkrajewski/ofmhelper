@@ -6,17 +6,8 @@ from starlette.datastructures import MutableHeaders
 lazy from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ofmhelpers.config import settings
-from ofmhelpers.web.templates_config import NONCE_KEY
-
-FRAME_HEADERS = {
-    "X-Frame-Options": "DENY",
-    "Content-Security-Policy": "frame-ancestors 'none'",
-}
-_DOC_PATHS = frozenset({"/docs", "/redoc", "/docs/oauth2-redirect"})
-_POLICY = (
-    "frame-ancestors 'none'; script-src 'self' 'nonce-{nonce}'; "
-    "object-src 'none'; base-uri 'self'"
-)
+from ofmhelpers.web.constants import web_constants
+from ofmhelpers.web.middleware.constants import middleware_constants
 
 
 class FrameGuardMiddleware:
@@ -28,18 +19,24 @@ class FrameGuardMiddleware:
             await self.app(scope, receive, send)
             return
         nonce = secrets.token_urlsafe(16)
-        scope.setdefault("state", {})[NONCE_KEY] = nonce
-        docs = scope["path"] in _DOC_PATHS and not settings.infra.production
+        scope.setdefault("state", {})[web_constants().nonce_key] = nonce
+        docs = (
+            scope["path"] in middleware_constants().doc_paths
+            and not settings.infra.production
+        )
 
         async def guarded(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers.setdefault("X-Frame-Options", FRAME_HEADERS["X-Frame-Options"])
+                headers.setdefault(
+                    "X-Frame-Options",
+                    middleware_constants().frame_headers["X-Frame-Options"],
+                )
                 headers.setdefault(
                     "Content-Security-Policy",
-                    FRAME_HEADERS["Content-Security-Policy"]
+                    middleware_constants().frame_headers["Content-Security-Policy"]
                     if docs
-                    else _POLICY.format(nonce=nonce),
+                    else middleware_constants().policy.format(nonce=nonce),
                 )
             await send(message)
 

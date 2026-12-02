@@ -5,8 +5,9 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
+from ofmhelpers.db.short_links.constants import short_links_constants
 from ofmhelpers.db.short_links.models import SelfLink
-from ofmhelpers.db.short_links.schema import MAX_STAT_DAYS, DateSpan, SelfRange
+from ofmhelpers.db.short_links.schema import DateSpan, SelfRange
 
 TODAY = date(2026, 11, 11)
 
@@ -20,7 +21,7 @@ def test_a_days_preset_ends_today():
 def test_an_explicit_window_is_ordered_and_kept_within_the_limits():
     window = SelfRange.model_validate({"from": "2026-12-01", "to": "2020-01-01"})
     span = window.resolved(TODAY)
-    assert (TODAY - span.start).days == MAX_STAT_DAYS - 1
+    assert (TODAY - span.start).days == short_links_constants().max_stat_days - 1
     assert span.end == TODAY
 
 

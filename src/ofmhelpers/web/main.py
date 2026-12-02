@@ -35,7 +35,7 @@ def create_app() -> FastAPI:
         version=settings.telemetry.release,
         debug=infra.debug,
         openapi_url=None if infra.production else "/openapi.json",
-        exception_handlers=exception_handlers().model_dump(),  # type: ignore[arg-type]
+        exception_handlers=exception_handlers().handlers,
         middleware=_middleware(),
     )
     _monitoring(app)

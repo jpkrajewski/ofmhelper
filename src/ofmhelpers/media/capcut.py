@@ -8,6 +8,7 @@ lazy from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ofmhelpers.media.constants import media_constants
 from ofmhelpers.media.ffmpeg import binary, run
 from ofmhelpers.media.size import Size
 
@@ -19,26 +20,6 @@ _JITTER_BRIGHTNESS: Range = (-0.0204, 0.0204)
 _JITTER_ZOOM: Range = (1.0, 1.0022)
 _JITTER_NOISE: Range = (0.0, 5.1)
 _JITTER_VOLUME: Range = (0.9694, 1.0306)
-
-_EXPOSURE_STOPS_PER_UNIT = 1 / 150
-_CONTRAST_GAMMA_PER_UNIT = 1 / 200
-_CONTRAST_SATURATION_PER_UNIT = 1 / 90
-_SHARPEN_PER_UNIT = 1 / 50
-_PARTICLES_GRAIN_PER_UNIT = 0.1
-
-_FPS = "60000/1001"
-_TIMESCALE = "60000"
-_VIDEO_BITRATE = "28M"
-
-_VIDEO_MAXRATE = "31M"
-_VIDEO_BUFSIZE = "28M"
-_X264_PRESET = "veryfast"
-_X264_PARAMS = "bframes=0:colorprim=bt709:transfer=bt709:colormatrix=bt709"
-_DROP_SEI = "filter_units=remove_types=6"
-_AUDIO_BITRATE = "192k"
-_AUDIO_RATE = "44100"
-_AUDIO_CHANNELS = "2"
-_SHORT_SIDE_4K = 2160
 
 
 def _even(v: float) -> int:
@@ -67,12 +48,12 @@ class SourceInfo(BaseModel):
     def size_4k(self) -> Size:
         if self.width > self.height:
             return Size(
-                width=_even(_SHORT_SIDE_4K * self.width / self.height),
-                height=_SHORT_SIDE_4K,
+                width=_even(media_constants().short_side_4k * self.width / self.height),
+                height=media_constants().short_side_4k,
             )
         return Size(
-            width=_SHORT_SIDE_4K,
-            height=_even(_SHORT_SIDE_4K * self.height / self.width),
+            width=media_constants().short_side_4k,
+            height=_even(media_constants().short_side_4k * self.height / self.width),
         )
 
 
@@ -131,16 +112,16 @@ class CapcutPreset(BaseModel):
     def crop(self, src: SourceInfo, zoom: float) -> str:
         z = self.scale / 100.0 * zoom
         w, h = _even(src.width / z), _even(src.height / z)
-        x = _even((src.width - w) / 2)
-        y = (src.height - h) / 2 - src.height * self.move_down / 100.0
-        y = _even(min(max(y, 0.0), src.height - h))
-        return f"crop={w}:{h}:{x}:{y}"
+        even = _even((src.width - w) / 2)
+        even_item = (src.height - h) / 2 - src.height * self.move_down / 100.0
+        even_item = _even(min(max(even_item, 0.0), src.height - h))
+        return f"crop={w}:{h}:{even}:{even_item}"
 
     def video_filter(self, src: SourceInfo, jitter: Jitter) -> str:
         out = src.size_4k()
-        gamma = 1.0 + self.contrast * _CONTRAST_GAMMA_PER_UNIT
+        gamma = 1.0 + self.contrast * media_constants().contrast_gamma_per_unit
         saturation = (
-            1.0 + self.contrast * _CONTRAST_SATURATION_PER_UNIT
+            1.0 + self.contrast * media_constants().contrast_saturation_per_unit
         ) * jitter.saturation
         eq = (
             f"eq=contrast={jitter.contrast}:brightness={jitter.brightness}"
@@ -151,13 +132,15 @@ class CapcutPreset(BaseModel):
         if jitter.noise:
             vf.append(f"noise=alls={jitter.noise:g}:allf=t")
         if self.exposure:
-            stops = self.exposure * _EXPOSURE_STOPS_PER_UNIT
+            stops = self.exposure * media_constants().exposure_stops_per_unit
             vf.append(f"exposure=exposure={stops:.4f}")
         vf.append(f"scale={out.width}:{out.height}:flags=lanczos")
         if self.sharpen:
-            vf.append(f"unsharp=5:5:{self.sharpen * _SHARPEN_PER_UNIT:.4f}")
+            vf.append(
+                f"unsharp=5:5:{self.sharpen * media_constants().sharpen_per_unit:.4f}",
+            )
         if self.particles:
-            grain = self.particles * _PARTICLES_GRAIN_PER_UNIT
+            grain = self.particles * media_constants().particles_grain_per_unit
             vf.append(f"format=yuv420p,noise=alls={grain:g}:allf=t")
         vf.append(f"setpts=PTS/{self.tempo:g}")
         vf.append("format=yuv420p")
@@ -178,20 +161,6 @@ DEFAULT_PRESET = CapcutPreset(
     trim_head=0.3,
     trim_tail=0.3,
 )
-
-
-_CAPCUT_FORMAT_TAGS = {
-    "Hw": "1",
-    "bitrate": "55000000",
-    "maxrate": "0",
-    "te_is_reencode": "1",
-}
-_CAPCUT_HANDLERS = {"v": "VideoHandler", "a": "SoundHandler"}
-_CAPCUT_ENCODER = "Lavf61.1.100"
-_ENCODER_KEY = b"encoder"
-_PLACEHOLDER_KEY = b"zzcodec"
-_COMPRESSOR_NAME_OFFSET = 42
-_COMPRESSOR_NAME_LEN = 32
 
 
 def probe(src: Path, timeout_s: int) -> SourceInfo:
@@ -218,12 +187,12 @@ def capcut_metadata_args(now: dt.datetime) -> list[str]:
     args += ["-brand", "isom"]
     tags = {
         "creation_time": iso,
-        **_CAPCUT_FORMAT_TAGS,
-        _PLACEHOLDER_KEY.decode(): _CAPCUT_ENCODER,
+        **media_constants().capcut_format_tags,
+        media_constants().placeholder_key.decode(): media_constants().capcut_encoder,
     }
     for key, value in tags.items():
         args += ["-metadata", f"{key}={value}"]
-    for stream, handler in _CAPCUT_HANDLERS.items():
+    for stream, handler in media_constants().capcut_handlers.items():
         args += [
             f"-metadata:s:{stream}:0",
             f"handler_name={handler}",
@@ -240,19 +209,19 @@ def _encode_args(src: SourceInfo, preset: CapcutPreset, jitter: Jitter) -> list[
     return [
         *args,
         "-r",
-        _FPS,
+        media_constants().fps,
         "-c:v",
         "libx264",
         "-preset",
-        _X264_PRESET,
+        media_constants().x264_preset,
         "-b:v",
-        _VIDEO_BITRATE,
+        media_constants().video_bitrate,
         "-maxrate:v",
-        _VIDEO_MAXRATE,
+        media_constants().video_maxrate,
         "-bufsize:v",
-        _VIDEO_BUFSIZE,
+        media_constants().video_bufsize,
         "-x264-params",
-        _X264_PARAMS,
+        media_constants().x264_params,
         "-profile:v",
         "main",
         "-level:v",
@@ -260,7 +229,7 @@ def _encode_args(src: SourceInfo, preset: CapcutPreset, jitter: Jitter) -> list[
         "-tag:v",
         "avc1",
         "-bsf:v",
-        _DROP_SEI,
+        media_constants().drop_sei,
         "-colorspace",
         "bt709",
         "-color_primaries",
@@ -270,15 +239,15 @@ def _encode_args(src: SourceInfo, preset: CapcutPreset, jitter: Jitter) -> list[
         "-color_range",
         "tv",
         "-video_track_timescale",
-        _TIMESCALE,
+        media_constants().timescale,
         "-c:a",
         "aac",
         "-b:a",
-        _AUDIO_BITRATE,
+        media_constants().audio_bitrate,
         "-ar",
-        _AUDIO_RATE,
+        media_constants().audio_rate,
         "-ac",
-        _AUDIO_CHANNELS,
+        media_constants().audio_channels,
     ]
 
 
@@ -294,7 +263,7 @@ def apply_preset(
     if keep <= 0:
         msg = f"{src.name} is {info.duration:.2f}s, shorter than the trims"
         raise ValueError(msg)
-    jitter = Jitter.sample(random.Random(seed))  # noqa: S311 - not cryptography
+    jitter = Jitter.sample(random.Random(seed))
     run(
         [
             binary("ffmpeg"),
@@ -320,19 +289,23 @@ def apply_preset(
 
 
 def _find(m: mmap.mmap, needle: bytes, start: int = 0) -> int:
-    at = m.find(needle, start)
-    if at < 0:
+    find = m.find(needle, start)
+    if find < 0:
         msg = f"{needle!r} not found in the encoded file"
         raise RuntimeError(msg)
-    return at
+    return find
 
 
 def _rename_encoder_key(m: mmap.mmap) -> None:
-    start = _find(m, b"mdta" + _PLACEHOLDER_KEY) + len(b"mdta")
-    m[start : start + len(_ENCODER_KEY)] = _ENCODER_KEY
+    start = _find(m, b"mdta" + media_constants().placeholder_key) + len(b"mdta")
+    m[start : start + len(media_constants().encoder_key)] = (
+        media_constants().encoder_key
+    )
 
 
 def _clear_compressor_name(m: mmap.mmap) -> None:
     entry = _find(m, b"avc1", _find(m, b"stsd"))
-    start = entry + len(b"avc1") + _COMPRESSOR_NAME_OFFSET
-    m[start : start + _COMPRESSOR_NAME_LEN] = bytes(_COMPRESSOR_NAME_LEN)
+    start = entry + len(b"avc1") + media_constants().compressor_name_offset
+    m[start : start + media_constants().compressor_name_len] = bytes(
+        media_constants().compressor_name_len,
+    )

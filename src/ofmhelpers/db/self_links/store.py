@@ -43,19 +43,19 @@ def _links() -> ShortLinkRepository:
 
 
 def live_links(user_id: int) -> list[RemoteLink]:
-    return [
-        row.as_remote()
-        for row in _links().provider_links(user_id, LinkProviderKey.SELF, _LIVE)
-    ]
+    as_remote_results: list[RemoteLink] = []
+    for row in _links().provider_links(user_id, LinkProviderKey.SELF, _LIVE):
+        as_remote_results.append(row.as_remote())
+    return as_remote_results
 
 
 def _remote_to_id(user_id: int) -> MappingProxyType[str, int]:
+    mapping = {}
+    for row in _links().provider_links(user_id, LinkProviderKey.SELF, _LIVE):
+        if row.remote_id:
+            mapping[row.remote_id] = row.id
     return MappingProxyType(
-        {
-            row.remote_id: row.id
-            for row in _links().provider_links(user_id, LinkProviderKey.SELF, _LIVE)
-            if row.remote_id
-        },
+        mapping,
     )
 
 
@@ -66,20 +66,30 @@ def daily(
     end: date,
 ) -> list[LinkDays]:
     ids = _remote_to_id(user_id)
-    wanted = {ids[r]: r for r in remote_ids if r in ids}
-    return [
-        LinkDays(remote_id=wanted[found.link_id], days=found.days)
-        for found in _self().daily(list(wanted), start, end)
-    ]
+    wanted = {}
+    for remote_id in remote_ids:
+        if remote_id in ids:
+            wanted[ids[remote_id]] = remote_id
+    link_days_list: list[LinkDays] = []
+    for found in _self().daily(list(wanted), start, end):
+        link_days_list.append(
+            LinkDays(remote_id=wanted[found.link_id], days=found.days),
+        )
+    return link_days_list
 
 
 def hourly(user_id: int, remote_ids: list[str], day: date) -> list[LinkHours]:
     ids = _remote_to_id(user_id)
-    wanted = {ids[r]: r for r in remote_ids if r in ids}
-    return [
-        LinkHours(remote_id=wanted[found.link_id], hours=found.hours)
-        for found in _self().hourly(list(wanted), day)
-    ]
+    wanted = {}
+    for remote_id in remote_ids:
+        if remote_id in ids:
+            wanted[ids[remote_id]] = remote_id
+    link_hours_list: list[LinkHours] = []
+    for found in _self().hourly(list(wanted), day):
+        link_hours_list.append(
+            LinkHours(remote_id=wanted[found.link_id], hours=found.hours),
+        )
+    return link_hours_list
 
 
 def live_count(user_id: int) -> int:
@@ -132,10 +142,18 @@ def stats(owner: int, window: SelfRange, page: str | None = None) -> SelfStats:
     by_hour = window.by_hour()
     rows = _links().provider_links(owner, LinkProviderKey.SELF, _LIVE)
     if page:
-        rows = [r for r in rows if r.slug == page]
-    ids = [r.id for r in rows]
+        items = []
+        for row in rows:
+            if row.slug == page:
+                items.append(row)
+        rows = items
+    ids = []
+    for each_r in rows:
+        ids.append(each_r.id)
     totals = _self().totals(ids, start, end)
-    per = {c.link_id: c for c in _self().per_link(ids, start, end)}
+    per = {}
+    for link_count in _self().per_link(ids, start, end):
+        per[link_count.link_id] = link_count
     series = _self().series(ids, start, end, by_hour=by_hour)
 
     def rows_of(column: InstrumentedAttribute[str | None]) -> list[SelfBreakdownRow]:

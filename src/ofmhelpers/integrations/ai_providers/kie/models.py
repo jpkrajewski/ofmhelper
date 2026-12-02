@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import json
+from http import HTTPStatus
 from typing import NoReturn
 
 from pydantic import Field
@@ -14,13 +15,7 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderUnavailableError,
 )
 from ofmhelpers.integrations.ai_providers.http import Lenient
-
-_OK = 200
-_AUTH_CODES = frozenset({401, 403})
-_NO_CREDITS = 402
-_RATE_LIMITED = 429
-PROVIDER = "kie.ai"
-_RETRYABLE_CODES = frozenset({408, 455, 500, 502, 503, 504})
+from ofmhelpers.integrations.ai_providers.kie.constants import kie_constants
 
 SUCCESS = "success"
 FAIL = "fail"
@@ -31,20 +26,23 @@ class KieEnvelope(Lenient):
     msg: str | None = None
 
     def raise_for_code(self) -> None:
-        if self.code != _OK:
+        if self.code != kie_constants().ok_code:
             raise_for(self.code, self.msg or "")
 
 
 def raise_for(code: int, message: str, retry_after_s: float | None = None) -> NoReturn:
-    text = f"{PROVIDER}: {message or 'error'} (code {code})"
-    if code in _AUTH_CODES:
-        raise ProviderAuthError(PROVIDER, text)
-    if code == _NO_CREDITS:
-        raise ProviderNoCreditsError(text, provider=PROVIDER)
-    if code == _RATE_LIMITED:
+    text = f"{kie_constants().provider}: {message or 'error'} (code {code})"
+    if code in kie_constants().auth_codes:
+        raise ProviderAuthError(kie_constants().provider, text)
+    if code == kie_constants().no_credits:
+        raise ProviderNoCreditsError(text, provider=kie_constants().provider)
+    if code == kie_constants().rate_limited:
         raise ProviderRateLimitError(text, retry_after_s)
     error: type[ProviderError] = ProviderInputError
-    if code in _RETRYABLE_CODES or code >= 500:  # noqa: PLR2004
+    if (
+        code in kie_constants().retryable_codes
+        or code >= HTTPStatus.INTERNAL_SERVER_ERROR
+    ):
         error = ProviderUnavailableError
     raise error(text)
 
@@ -70,7 +68,10 @@ class KieRecord(Lenient):
         if not self.result_json:
             return []
         urls = json.loads(self.result_json).get("resultUrls") or []
-        return [str(u) for u in urls]
+        strs: list[str] = []
+        for url in urls:
+            strs.append(str(url))
+        return strs
 
 
 class KieRecordResponse(KieEnvelope):

@@ -8,6 +8,8 @@ import requests
 from pydantic import ValidationError
 
 from ofmhelpers.config import settings
+from ofmhelpers.features.viral.constants import viral_constants
+from ofmhelpers.features.viral.errors import ViralError
 from ofmhelpers.features.viral.media import add_audio, has_audio
 from ofmhelpers.features.viral.models import (
     ApifyItemError,
@@ -28,12 +30,6 @@ from ofmhelpers.monitoring.telemetry import in_this_trace
 logger = logging.getLogger(__name__)
 
 _NOT_FOUND = "not_found"
-_RESTRICTED = "restricted profile"
-_START_EVENT = "actor-start"
-_REEL_EVENT = "reel"
-
-
-class ViralError(Exception): ...
 
 
 def reel_input(username: str, scan: int) -> ReelScraperInput:
@@ -47,7 +43,7 @@ def most_played(reels: list[ApifyReel], top: int) -> list[ApifyReel]:
         if reel.video_url and reel.code not in seen:
             seen.add(reel.code)
             unique.append(reel)
-    return sorted(unique, key=lambda r: r.plays, reverse=True)[:top]
+    return sorted(unique, key=lambda unique_item: unique_item.plays, reverse=True)[:top]
 
 
 def parse(username: str, items: list[DatasetItem]) -> list[ApifyReel]:
@@ -73,7 +69,7 @@ def parse(username: str, items: list[DatasetItem]) -> list[ApifyReel]:
     if any(e.error == _NOT_FOUND for e in errors):
         msg = f"Profile not found: @{username}"
         raise ViralError(msg)
-    if any(e.error.strip().casefold() == _RESTRICTED for e in errors):
+    if any(e.error.strip().casefold() == viral_constants().restricted for e in errors):
         msg = (
             f"Age-restricted profile @{username}: Instagram shows it only to a "
             "signed-in account, and the search reads signed out"
@@ -113,7 +109,10 @@ def _save(reels: list[ApifyReel], folder: Path) -> list[SavedReel]:
             return None
 
     with ThreadPoolExecutor(settings.viral.download_workers) as pool:
-        saved = [s for s in pool.map(in_this_trace(one), reels) if s is not None]
+        saved = []
+        for saved_reel in pool.map(in_this_trace(one), reels):
+            if saved_reel is not None:
+                saved.append(saved_reel)
     if reels and not saved:
         msg = "Could not download the reels from Instagram: try again"
         raise ViralError(msg)
@@ -132,7 +131,15 @@ def find_viral(username: str, folder: Path) -> ViralFind:
         msg = f"Apify run {run.status}: {run.status_message or 'no reason given'}"
         raise ApifyError(msg)
     reels = parse(username, client.items(run))
-    cost = max(run.cost_usd, run.priced({_START_EVENT: 1, _REEL_EVENT: len(reels)}))
+    cost = max(
+        run.cost_usd,
+        run.priced(
+            {
+                viral_constants().start_event: 1,
+                viral_constants().reel_event: len(reels),
+            },
+        ),
+    )
     top = most_played(reels, config.top)
     logger.info(
         "viral @%s: %d reels read, top %d from %d to %d plays, $%.4f",

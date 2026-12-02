@@ -8,14 +8,9 @@ lazy from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from ofmhelpers.media.constants import media_constants
 from ofmhelpers.media.ffmpeg import binary, run
 
-_CRF = 23
-_FPS = 30
-_MAX_WIDTH = 720
-_AUDIO_BITRATE = "192k"
-_AUDIO_RATE = 44100
-_AUDIO_CHANNELS = 2
 _DEVICE_TIME_SPREAD = dt.timedelta(days=7)
 
 Range = tuple[float, float]
@@ -33,19 +28,6 @@ class MetadataMode(StrEnum):
     DEVICE = "device"
 
 
-_STRENGTH_BOOST = 1.02
-
-_NEUTRAL = {
-    "speed": 1.0,
-    "saturation": 1.0,
-    "contrast": 1.0,
-    "brightness": 0.0,
-    "zoom": 1.0,
-    "noise": 0.0,
-    "volume": 1.0,
-}
-
-
 class StrengthPreset(BaseModel):
     model_config = ConfigDict(frozen=True)
     speed: Range
@@ -57,13 +39,15 @@ class StrengthPreset(BaseModel):
     volume: Range
 
     def boosted(self, factor: float) -> StrengthPreset:
+        mapping = {}
+        for name, value in self:
+            mapping[name] = tuple(
+                media_constants().neutral[name]
+                + (v - media_constants().neutral[name]) * factor
+                for v in value
+            )
         return StrengthPreset.model_validate(
-            {
-                name: tuple(
-                    _NEUTRAL[name] + (v - _NEUTRAL[name]) * factor for v in value
-                )
-                for name, value in self
-            },
+            mapping,
         )
 
 
@@ -106,7 +90,9 @@ _BASE_PRESETS: dict[Strength, StrengthPreset] = {
     ),
 }
 
-PRESETS = {s: p.boosted(_STRENGTH_BOOST) for s, p in _BASE_PRESETS.items()}
+
+def strength_preset(strength: Strength) -> StrengthPreset:
+    return _BASE_PRESETS[strength].boosted(media_constants().strength_boost)
 
 
 class VariantParams(BaseModel):
@@ -154,7 +140,7 @@ class VariantParams(BaseModel):
         if self.noise > 0:
             vf.append(f"noise=alls={self.noise}:allf=t")
         vf.append(f"setpts=PTS/{self.speed}")
-        vf.append(f"scale='min({_MAX_WIDTH},trunc(iw/2)*2)':-2")
+        vf.append(f"scale='min({media_constants().max_width},trunc(iw/2)*2)':-2")
         return ",".join(vf)
 
     def audio_filter(self) -> str:
@@ -206,32 +192,43 @@ def _device_metadata_args(now: dt.datetime, rng: random.Random) -> list[str]:
     ]
 
 
-def encode_variant(  # noqa: PLR0913
+class VariantEncoding(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    audio: bool
+    metadata: MetadataMode
+    timeout_s: int
+
+
+def encode_variant(
     src: Path,
     dst: Path,
     params: VariantParams,
-    *,
-    audio: bool,
-    metadata: MetadataMode,
+    encoding: VariantEncoding,
     rng: random.Random,
-    timeout_s: int,
 ) -> None:
     args = [binary("ffmpeg"), "-y", "-loglevel", "error"]
     if params.trim_head > 0:
         args += ["-ss", str(params.trim_head)]
-    args += ["-i", str(src), "-r", str(_FPS), "-vf", params.video_filter()]
-    if audio:
+    args += [
+        "-i",
+        str(src),
+        "-r",
+        str(media_constants().uniqify_fps),
+        "-vf",
+        params.video_filter(),
+    ]
+    if encoding.audio:
         args += [
             "-filter:a",
             params.audio_filter(),
             "-c:a",
             "aac",
             "-b:a",
-            _AUDIO_BITRATE,
+            media_constants().uniqify_audio_bitrate,
             "-ar",
-            str(_AUDIO_RATE),
+            str(media_constants().uniqify_audio_rate),
             "-ac",
-            str(_AUDIO_CHANNELS),
+            str(media_constants().uniqify_audio_channels),
         ]
     else:
         args += ["-an"]
@@ -243,20 +240,20 @@ def encode_variant(  # noqa: PLR0913
         "-profile:v",
         "high",
         "-crf",
-        str(_CRF),
+        str(media_constants().crf),
         "-pix_fmt",
         "yuv420p",
         "-map_metadata",
         "-1",
     ]
-    if metadata is MetadataMode.DEVICE:
+    if encoding.metadata is MetadataMode.DEVICE:
         now = dt.datetime.now(dt.UTC)
         args += _device_metadata_args(now, rng)
         args += ["-movflags", "+faststart+use_metadata_tags"]
     else:
         args += ["-movflags", "+faststart"]
     args.append(str(dst))
-    run(args, timeout_s)
+    run(args, encoding.timeout_s)
 
 
 def generate_variants(  # noqa: PLR0913, PLR0917
@@ -271,21 +268,14 @@ def generate_variants(  # noqa: PLR0913, PLR0917
     timeout_s: int,
     seed: int | None = None,
 ) -> list[Path]:
-    rng = random.Random(seed)  # noqa: S311 - jitter, not cryptography
-    preset = PRESETS[strength]
+    rng = random.Random(seed)
+    preset = strength_preset(strength)
     audio = has_audio(src, timeout_s)
+    encoding = VariantEncoding(audio=audio, metadata=metadata, timeout_s=timeout_s)
     outputs = []
-    for i in range(1, copies + 1):
+    for index in range(1, copies + 1):
         params = VariantParams.sample(preset, rng, mirror_pct, trim_secs)
-        dst = out_dir / f"{stem}_{i:03d}.mp4"
-        encode_variant(
-            src,
-            dst,
-            params,
-            audio=audio,
-            metadata=metadata,
-            rng=rng,
-            timeout_s=timeout_s,
-        )
+        dst = out_dir / f"{stem}_{index:03d}.mp4"
+        encode_variant(src, dst, params, encoding, rng)
         outputs.append(dst)
     return outputs

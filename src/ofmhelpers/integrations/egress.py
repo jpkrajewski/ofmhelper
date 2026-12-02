@@ -10,6 +10,7 @@ import requests
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations import outbound
+from ofmhelpers.integrations.errors import NotPublicError
 
 logger = logging.getLogger(__name__)
 
@@ -17,18 +18,20 @@ MAX_REDIRECTS = 3
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
-class NotPublicError(requests.RequestException): ...
-
-
 def _addresses(host: str) -> list[str]:
-    return [str(info[4][0]) for info in socket.getaddrinfo(host, None)]
+    strs: list[str] = []
+    for info in socket.getaddrinfo(host, port=None):
+        strs.append(str(info[4][0]))
+    return strs
 
 
 def _is_public(address: str) -> bool:
-    ip = ipaddress.ip_address(address.split("%", maxsplit=1)[0])
-    if isinstance(ip, ipaddress.IPv6Address) and (ip in _NAT64 or ip.sixtofour):
+    ip_address = ipaddress.ip_address(address.split("%", maxsplit=1)[0])
+    if isinstance(ip_address, ipaddress.IPv6Address) and (
+        ip_address in _NAT64 or ip_address.sixtofour
+    ):
         return False
-    return ip.is_global
+    return ip_address.is_global
 
 
 def check_public(url: str) -> None:

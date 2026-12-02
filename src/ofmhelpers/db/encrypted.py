@@ -20,7 +20,10 @@ class VaultError(RuntimeError): ...
 @lru_cache(maxsize=4)
 def _fernet(keys: tuple[str, ...]) -> MultiFernet:
     try:
-        return MultiFernet([Fernet(k) for k in keys])
+        fernets = []
+        for key in keys:
+            fernets.append(Fernet(key))
+        return MultiFernet(fernets)
     except ValueError as exc:
         msg = "OFM_VAULT_KEY is not a valid Fernet key (32 url-safe base64 bytes)"
         raise VaultError(msg) from exc

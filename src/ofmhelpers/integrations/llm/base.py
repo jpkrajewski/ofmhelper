@@ -12,6 +12,7 @@ lazy from collections.abc import Callable
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ofmhelpers.config import settings
+from ofmhelpers.integrations.llm.constants import llm_constants
 from ofmhelpers.integrations.llm.errors import (
     LLMError,
     LLMInputError,
@@ -30,8 +31,6 @@ from ofmhelpers.integrations.llm.models import (
 )
 
 logger = logging.getLogger(__name__)
-
-_MIN_REQUEST_S = 1.0
 
 
 class Attempt[A: BaseModel](BaseModel):
@@ -109,7 +108,10 @@ class LLMProvider(ABC):
         with tempfile.TemporaryDirectory(prefix="llm-") as work:
             readable = self._readable(prompt, Path(work))
             made = self._reasked(
-                lambda: self._with_retries(lambda t: attempt(readable, t), deadline),
+                lambda: self._with_retries(
+                    lambda deadline_item: attempt(readable, deadline_item),
+                    deadline,
+                ),
                 deadline,
             )
         used = Usage.summed(r.usage for r in replies)
@@ -130,7 +132,7 @@ class LLMProvider(ABC):
 
     def _left_s(self, ends: float) -> float:
         left = ends - time.monotonic()
-        if left < _MIN_REQUEST_S:
+        if left < llm_constants().min_request_s:
             raise self._too_long()
         return left
 
@@ -143,7 +145,10 @@ class LLMProvider(ABC):
     def _readable(self, prompt: Prompt, work: Path) -> Prompt:
         if MediaKind.VIDEO not in self.media and MediaKind.IMAGE in self.media:
             prompt = _videos_as_sheets(prompt, work)
-        unread = {p.kind for p in prompt.media} - self.media
+        unique_kinds = set()
+        for media_item in prompt.media:
+            unique_kinds.add(media_item.kind)
+        unread = unique_kinds - self.media
         if unread:
             kinds = ", ".join(sorted(unread))
             msg = f"{self.label} does not read {kinds}"
@@ -161,7 +166,7 @@ class LLMProvider(ABC):
                 return attempt()
             except LLMOutputError as exc:
                 no_time = deadline is not None and (
-                    deadline - time.monotonic() < _MIN_REQUEST_S
+                    deadline - time.monotonic() < llm_constants().min_request_s
                 )
                 if tried == tries or no_time:
                     raise
@@ -180,27 +185,27 @@ class LLMProvider(ABC):
         attempt: Callable[[float], T],
         deadline: float | None,
     ) -> T:
-        s = settings.llm
-        for tried in range(s.retries + 1):
+        llm = settings.llm
+        for tried in range(llm.retries + 1):
             timeout_s = (
-                s.timeout_s
+                llm.timeout_s
                 if deadline is None
-                else min(s.timeout_s, self._left_s(deadline))
+                else min(llm.timeout_s, self._left_s(deadline))
             )
             try:
                 return attempt(timeout_s)
             except LLMUnavailableError as exc:
                 hint = exc.retry_after_s
-                if tried == s.retries or (
-                    hint is not None and hint > s.retry_max_wait_s
+                if tried == llm.retries or (
+                    hint is not None and hint > llm.retry_max_wait_s
                 ):
                     raise
                 wait = min(
-                    hint if hint is not None else s.retry_wait_s * 2**tried,
-                    s.retry_max_wait_s,
+                    hint if hint is not None else llm.retry_wait_s * 2**tried,
+                    llm.retry_max_wait_s,
                 )
                 if deadline is not None and (
-                    time.monotonic() + wait + _MIN_REQUEST_S > deadline
+                    time.monotonic() + wait + llm_constants().min_request_s > deadline
                 ):
                     raise self._too_long(exc) from exc
                 logger.warning(
@@ -225,7 +230,7 @@ class LLMProvider(ABC):
 
 
 def _videos_as_sheets(prompt: Prompt, work: Path) -> Prompt:
-    s = settings.llm
+    llm = settings.llm
     parts: list[TextPart | MediaPart] = []
     for i, part in enumerate(prompt.parts):
         if not (isinstance(part, MediaPart) and part.kind is MediaKind.VIDEO):
@@ -235,16 +240,16 @@ def _videos_as_sheets(prompt: Prompt, work: Path) -> Prompt:
             sheet = contact_sheet(
                 part.path,
                 work / f"sheet-{i}.jpg",
-                s.video_sheet_frames,
-                s.video_sheet_frame_px,
-                s.video_sheet_timeout_s,
+                llm.video_sheet_frames,
+                llm.video_sheet_frame_px,
+                llm.video_sheet_timeout_s,
             )
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             msg = f"Could not read the video {part.path.name}"
             raise LLMInputError(msg, detail=str(exc)) from exc
         note = (
             f"The next image is the video {part.path.name} as"
-            f" {s.video_sheet_frames} evenly spaced stills in time order,"
+            f" {llm.video_sheet_frames} evenly spaced stills in time order,"
             " left to right, top to bottom."
         )
         parts += [TextPart(text=note), MediaPart.of(sheet)]
@@ -254,5 +259,5 @@ def _videos_as_sheets(prompt: Prompt, work: Path) -> Prompt:
 
 
 def default_for(use: LLMUse) -> str:
-    s = settings.llm
-    return s.default_video if use is LLMUse.VIDEO else s.default_chat
+    llm = settings.llm
+    return llm.default_video if use is LLMUse.VIDEO else llm.default_chat

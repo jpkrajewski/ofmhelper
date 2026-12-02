@@ -5,7 +5,7 @@ lazy from collections.abc import Mapping
 lazy from pathlib import Path
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import TaskStatus
+from ofmhelpers.db.documents.jobs import TaskStatus
 from ofmhelpers.integrations.ai_providers import self_heal
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.constants import ProviderType

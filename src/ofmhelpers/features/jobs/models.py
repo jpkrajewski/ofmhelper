@@ -6,8 +6,9 @@ from typing import Any, Self, override
 from pydantic import BaseModel, Field, computed_field
 
 from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink, ReviewReason
+from ofmhelpers.db.documents.jobs import JobPreview
 from ofmhelpers.db.drive_folders.schema import DriveUpload
-from ofmhelpers.db.jobs.schema import JobPreview
+from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.features.jobs.schema import (
     CloneSource,
     ErrorText,
@@ -84,7 +85,7 @@ class JobStatusPayload(BaseModel):
 class JobCard(BaseModel):
     job_id: str
     task: str
-    status: str
+    status: JobStatus
     error: str | None
     created_at: float
     params: dict[str, Any]
@@ -186,12 +187,12 @@ class CloneLinksCard(TaskCard):
 
     @property
     def missing_review(self) -> str | None:
-        if self.status != "done" or self.review is not None:
+        if self.status is not JobStatus.DONE or self.review is not None:
             return None
         return ReviewReason.NOT_STARTED if self.saved_here else ReviewReason.NOT_SAVED
 
     @property
     def review_settled(self) -> bool:
-        if self.status != "done":
-            return self.status == "failed"
+        if self.status is not JobStatus.DONE:
+            return self.status is JobStatus.FAILED
         return self.review is None or not self.review.running

@@ -9,11 +9,13 @@ router = APIRouter(prefix=hosting.PREFIX, tags=["ai-files"])
 
 
 @router.api_route("/{token}/{name}", methods=["GET", "HEAD"])
-def hosted(token: str, name: str) -> FileResponse:  # noqa: ARG001
+def hosted(token: str, name: str) -> FileResponse:
     found = hosting.hosted(token)
     return FileResponse(
         found.path,
         media_type=found.media_type,
+        filename=name,
+        content_disposition_type="inline",
         headers={
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",

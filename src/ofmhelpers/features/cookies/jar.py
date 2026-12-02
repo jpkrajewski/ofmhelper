@@ -6,8 +6,8 @@ from ofmhelpers.config import settings
 from ofmhelpers.db.cookies import store as cookies
 from ofmhelpers.db.cookies.schema import SavedCookies
 from ofmhelpers.db.devices.catalog import cookie_sites
-from ofmhelpers.integrations.cookie_jar import CookieFileError
 from ofmhelpers.integrations.downloaders.cookies import summarize
+from ofmhelpers.integrations.errors import CookieFileError
 
 logger = logging.getLogger(__name__)
 

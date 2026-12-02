@@ -20,7 +20,7 @@ from ofmhelpers.integrations.llm import (
 from ofmhelpers.integrations.llm.chat_completions import strict_schema
 from ofmhelpers.integrations.llm.fakes import example
 from ofmhelpers.integrations.llm.frames import contact_sheet
-from ofmhelpers.integrations.llm.gemini.fake import MODELS
+from ofmhelpers.integrations.llm.gemini.constants import gemini_constants
 from ofmhelpers.integrations.llm.models import Usage
 from ofmhelpers.integrations.llm.registry import LLMFactory
 from ofmhelpers.media import fake_media
@@ -66,7 +66,7 @@ def test_the_gemini_fake_serves_every_model_the_default_chain_asks():
         if name.strip().lower() == "gemini"
     }
     assert len(asked) > 1
-    assert asked - MODELS == set()
+    assert asked - gemini_constants().models == set()
 
 
 def test_usage_adds_up_what_was_reported():

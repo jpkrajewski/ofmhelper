@@ -7,13 +7,12 @@ from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.store import get_job
 from ofmhelpers.db.users import store as users
 from ofmhelpers.features.events import Event, emit
+from ofmhelpers.features.jobs.constants import jobs_constants
 from ofmhelpers.features.jobs.schema import error_line
 from ofmhelpers.integrations.ai_providers.errors import ProviderNoCreditsError
 from ofmhelpers.integrations.apify import ApifyCreditError
 
 logger = logging.getLogger(__name__)
-
-PAGE = "/account"
 
 
 def money_provider(exc: BaseException) -> str | None:
@@ -48,13 +47,14 @@ def out_of_money(job_id: str, provider: str, error: str) -> None:
     try:
         every = settings.web.no_credits_notice_every_s
         owner = _key_owner(job_id)
+        window = int(time.time() // every)
         emit(
             Event(
                 name="provider.no_credits",
                 title=f"{provider}: no credits",
                 text=f"{_who(job_id)}: {error_line(error)}",
-                url=PAGE,
-                key=f"provider.no_credits:{provider}:{owner}:{int(time.time() // every)}",  # noqa: E501
+                url=jobs_constants().page,
+                key=f"provider.no_credits:{provider}:{owner}:{window}",
                 owner_id=owner,
             ),
         )

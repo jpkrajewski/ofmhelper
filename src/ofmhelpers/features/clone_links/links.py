@@ -1,5 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
+from abc import ABC, abstractmethod
+from typing import override
 from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit
 lazy from collections.abc import Callable
 
@@ -88,10 +90,14 @@ class SourceLink(BaseModel):
             msg = f"Not a link: {value!r}"
             raise ValueError(msg)
         query = parse_qsl(parts.query, keep_blank_values=True)
+        pairs = []
+        for k, v in query:
+            if not _tracker(k):
+                pairs.append((k, v))
         parts = parts._replace(
             scheme=parts.scheme.lower(),
             netloc=parts.netloc.lower(),
-            query=urlencode([(k, v) for k, v in query if not _tracker(k)]),
+            query=urlencode(pairs),
             fragment="",
         )
         site = _site(host)
@@ -123,43 +129,51 @@ def _reason(links: int) -> str:
     return "a link and other text" if links else "not a link"
 
 
-def one_post(url: str) -> bool | str:
-    found = site_of(url)
-    if found is None:
-        return False
-    return (
-        found in settings.clone_links.video_extractors
-        or clone_links_constants().not_one_post
-    )
+class VideoSites(ABC):
+    @abstractmethod
+    def refusal(self, url: str) -> str | None: ...
+
+
+class AnySite(VideoSites):
+    @override
+    def refusal(self, url: str) -> str | None:
+        return None
+
+
+class OnePost(VideoSites):
+    @override
+    def refusal(self, url: str) -> str | None:
+        found = site_of(url)
+        if found is None:
+            return clone_links_constants().not_a_video_site
+        if found in settings.clone_links.video_extractors:
+            return None
+        return clone_links_constants().not_one_post
 
 
 def read_pasted(text: str) -> PastedLinks:
-    return read_links(text, video_site=one_post)
+    return read_links(text, OnePost())
 
 
-def read_links(
-    text: str,
-    video_site: Callable[[str], bool | str] | None = None,
-) -> PastedLinks:
+def read_links(text: str, sites: VideoSites) -> PastedLinks:
     constants = clone_links_constants()
     links: list[str] = []
     bad: list[BadLine] = []
     for number, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
             continue
-        tokens = [
-            t
-            for f in constants.token.findall(line)
-            for t in constants.glued.split(f)
-            if t
-        ]
+        tokens = []
+        for found_token in constants.token.findall(line):
+            for part in constants.glued.split(found_token):
+                if part:
+                    tokens.append(part)
         found = [link for t in tokens if (link := _link(t))]
         if len(tokens) != 1 or not found:
             reason = _reason(len(found))
         elif _share_link(found[0]):
             reason = constants.share_link
-        elif video_site is not None and (taken := video_site(found[0])) is not True:
-            reason = taken if isinstance(taken, str) else constants.not_a_video_site
+        elif (refused := sites.refusal(found[0])) is not None:
+            reason = refused
         else:
             links.append(found[0])
             continue

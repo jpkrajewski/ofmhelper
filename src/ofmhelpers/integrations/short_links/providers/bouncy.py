@@ -16,7 +16,6 @@ from ofmhelpers.db.short_links.catalog.schema import (
     LinkHours,
     RemoteLink,
     RemoteListing,
-    Usage,
 )
 from ofmhelpers.integrations.short_links.errors import (
     LinkError,
@@ -46,6 +45,7 @@ from ofmhelpers.integrations.short_links.providers.constants import (
     BouncyField,
     short_links_constants,
 )
+lazy from ofmhelpers.db.documents.short_links import Usage
 lazy from ofmhelpers.db.short_links.catalog.schema import NewLink
 
 logger = logging.getLogger(__name__)
@@ -223,15 +223,16 @@ class BouncyProvider(LinkProvider):
         for remote_id in dict.fromkeys(remote_ids):
             buckets = self._buckets(remote_id, day, day)
             if buckets is not None:
-                hours = [
-                    HourStat(
-                        hour=bucket.hour(),
-                        views=bucket.views,
-                        clicks=bucket.clicks,
-                    )
-                    for bucket in buckets
-                    if bucket.views or bucket.clicks
-                ]
+                hours = []
+                for bucket in buckets:
+                    if bucket.views or bucket.clicks:
+                        hours.append(
+                            HourStat(
+                                hour=bucket.hour(),
+                                views=bucket.views,
+                                clicks=bucket.clicks,
+                            ),
+                        )
                 found.append(LinkHours(remote_id=remote_id, hours=hours))
         return found
 
@@ -246,10 +247,10 @@ class BouncyProvider(LinkProvider):
                 totals = per_day.setdefault(day, [0, 0])
                 totals[0] += bucket.views
                 totals[1] += bucket.clicks
-        return [
-            DayStat(day=day, views=views, clicks=clicks)
-            for day, (views, clicks) in sorted(per_day.items())
-        ]
+        day_stats: list[DayStat] = []
+        for each_day, (views, clicks) in sorted(per_day.items()):
+            day_stats.append(DayStat(day=each_day, views=views, clicks=clicks))
+        return day_stats
 
     def _buckets(self, remote_id: str, first: date, last: date) -> list[Bucket] | None:
         response = self._call(

@@ -60,8 +60,11 @@ class ReadScope(BaseModel):
         *,
         thorough: bool,
     ) -> ReadScope:
+        seen_2 = {}
+        for read_item in read:
+            seen_2[read_item.channel_id] = read_item.last_message_id
         return cls(
-            seen={p.channel_id: p.last_message_id for p in read},
+            seen=seen_2,
             oldest=oldest,
             open_channels=open_channels,
             thorough=thorough,

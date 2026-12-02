@@ -8,14 +8,14 @@ from ofmhelpers.features.kinds import FileKind
 
 
 def download_name(name: str, job_id: str = "") -> str:
-    s = settings.web
+    web = settings.web
     prefix = {
-        FileKind.IMAGE: s.image_download_prefix,
-        FileKind.VIDEO: s.video_download_prefix,
+        FileKind.IMAGE: web.image_download_prefix,
+        FileKind.VIDEO: web.video_download_prefix,
     }.get(FileKind.from_ext(name))
     if prefix is None:
         return name
-    digits = s.download_name_digits
+    digits = web.download_name_digits
     source = f"{job_id}/{name}" if job_id else name
     number = int(hashlib.sha256(source.encode()).hexdigest(), 16) % 10**digits
     return f"{prefix}{number:0{digits}d}{Path(name).suffix}"

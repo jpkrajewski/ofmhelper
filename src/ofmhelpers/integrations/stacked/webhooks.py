@@ -9,17 +9,13 @@ lazy from collections.abc import Mapping
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.chats.schema import ChatDelivery, ChatRead, DeliveryKind
+from ofmhelpers.integrations.stacked.constants import stacked_constants
 from ofmhelpers.integrations.stacked.history import chat_event
 from ofmhelpers.integrations.stacked.models import (
     MassMessageEventData,
     MessageEventData,
     WebhookEnvelope,
 )
-
-MESSAGE_CREATED = "message.created"
-MESSAGE_DELETED = "message.deleted"
-MASS_MESSAGE_COMPLETED = "mass_message.completed"
-EVENTS = [MESSAGE_CREATED, MESSAGE_DELETED, MASS_MESSAGE_COMPLETED]
 
 
 def _fresh(timestamp: str) -> bool:
@@ -61,7 +57,7 @@ def _message_read(data: MessageEventData) -> ChatRead:
 
 def deliveries(raw: bytes) -> list[ChatDelivery]:
     envelope = WebhookEnvelope.model_validate_json(raw)
-    if envelope.type == MESSAGE_CREATED:
+    if envelope.type == stacked_constants().message_created:
         data = MessageEventData.model_validate(envelope.data)
         read = _message_read(data)
         return [
@@ -71,7 +67,7 @@ def deliveries(raw: bytes) -> list[ChatDelivery]:
                 read=read,
             ),
         ]
-    if envelope.type == MESSAGE_DELETED:
+    if envelope.type == stacked_constants().message_deleted:
         data = MessageEventData.model_validate(envelope.data)
         return [
             ChatDelivery(
@@ -80,7 +76,7 @@ def deliveries(raw: bytes) -> list[ChatDelivery]:
                 message_id=str(data.message.message_id),
             ),
         ]
-    if envelope.type == MASS_MESSAGE_COMPLETED:
+    if envelope.type == stacked_constants().mass_message_completed:
         mass = MassMessageEventData.model_validate(envelope.data)
         return [
             ChatDelivery(

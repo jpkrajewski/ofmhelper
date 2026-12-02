@@ -1,20 +1,25 @@
 # Copyright (C) 2026 jpkrajewski
 
 import re
-from functools import lru_cache
-from typing import Any
+from typing import Any, override
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, PrivateAttr, computed_field
 
-FALLBACK = "Failed"
-_WHO = re.compile(r"^([A-Za-z][\w.\- ]{1,23}): (.+)$", re.DOTALL)
-_SAID_MAX = 240
+from ofmhelpers.features.jobs.constants import jobs_constants
 
 
 class ErrorReason(BaseModel):
     label: str
     pattern: str
+    _compiled: re.Pattern[str] = PrivateAttr()
+
+    @override
+    def model_post_init(self, context: Any, /) -> None:
+        self._compiled = re.compile(self.pattern, re.IGNORECASE)
+
+    def matches(self, error: str) -> bool:
+        return self._compiled.search(error) is not None
 
 
 REASONS = (
@@ -76,30 +81,12 @@ REASONS = (
 )
 
 
-class _CompiledReason(BaseModel):
-    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
-    pattern: re.Pattern[str]
-    label: str
-
-
-def _compile(reasons: tuple[ErrorReason, ...]) -> list[_CompiledReason]:
-    return [
-        _CompiledReason(pattern=re.compile(r.pattern, re.IGNORECASE), label=r.label)
-        for r in reasons
-    ]
-
-
-@lru_cache(maxsize=1)
-def _compiled() -> list[_CompiledReason]:
-    return _compile(REASONS)
-
-
 def error_reason(error: str | None) -> str:
     if error:
-        for reason in _compiled():
-            if reason.pattern.search(error):
+        for reason in REASONS:
+            if reason.matches(error):
                 return reason.label
-    return FALLBACK
+    return jobs_constants().fallback
 
 
 class _Refusal(BaseModel):
@@ -111,7 +98,7 @@ class _Refusal(BaseModel):
 def _refusal(error: str) -> _Refusal:
     reason = error_reason(error)
     text = " ".join(error.split())
-    found = _WHO.match(text)
+    found = jobs_constants().who.match(text)
     who, said = (found.group(1), found.group(2)) if found else ("", text)
     if who.lower() == reason.lower():
         who, said = "", text
@@ -120,13 +107,10 @@ def _refusal(error: str) -> _Refusal:
 
 def error_line(error: str | None) -> str:
     if not error:
-        return FALLBACK
+        return jobs_constants().fallback
     refusal = _refusal(error)
     line = _reasoned(refusal.reason, refusal.said)
     return _capped(f"{refusal.who}: {line}" if refusal.who else line)
-
-
-_KEY_REASONS = frozenset({"No credits", "Wrong API key"})
 
 
 class ErrorText(BaseModel):
@@ -137,7 +121,7 @@ class ErrorText(BaseModel):
 
 def error_text(error: str | None) -> ErrorText:
     if not error:
-        return ErrorText(head=FALLBACK)
+        return ErrorText(head=jobs_constants().fallback)
     refusal = _refusal(error)
     said = refusal.said
     if said.lower().startswith(refusal.reason.lower()):
@@ -146,7 +130,7 @@ def error_text(error: str | None) -> ErrorText:
     return ErrorText(
         head=head,
         said=_capped(said),
-        about_keys=refusal.reason in _KEY_REASONS,
+        about_keys=refusal.reason in jobs_constants().key_reasons,
     )
 
 
@@ -159,7 +143,11 @@ def _reasoned(reason: str, said: str) -> str:
 
 
 def _capped(text: str) -> str:
-    return text if len(text) <= _SAID_MAX else f"{text[: _SAID_MAX - 1].rstrip()}…"
+    return (
+        text
+        if len(text) <= jobs_constants().said_max
+        else f"{text[: jobs_constants().said_max - 1].rstrip()}…"
+    )
 
 
 DOWNLOAD_REASONS = (
@@ -213,31 +201,24 @@ DOWNLOAD_REASONS = (
         r"|cipher list|timed? ?out",
     ),
 )
-_DOWNLOADER_PREFIX = re.compile(
-    r"^(?:\w+: )?(?:ERROR: )?(?:\[[\w:.-]+\](?:\[error\])? )?(?:[\w-]+: )?",
-    re.IGNORECASE,
-)
-_ADVICE = re.compile(r";\s*please report|\.\s*use --|\s*\(caused by", re.IGNORECASE)
-_DOWNLOAD_SAID_MAX = 120
-
-
-@lru_cache(maxsize=1)
-def _download_compiled() -> list[_CompiledReason]:
-    return _compile(DOWNLOAD_REASONS)
 
 
 def download_reason(error: str | None) -> str:
     if not error:
         return "Could not download"
-    for reason in _download_compiled():
-        if reason.pattern.search(error):
+    for reason in DOWNLOAD_REASONS:
+        if reason.matches(error):
             return reason.label
     first = " ".join(error.split(" | ")[0].split())
-    said = _ADVICE.split(_DOWNLOADER_PREFIX.sub("", first), maxsplit=1)[0].strip()
+    said = (
+        jobs_constants()
+        .advice.split(jobs_constants().downloader_prefix.sub("", first), maxsplit=1)[0]
+        .strip()
+    )
     if not said:
         return "Could not download"
-    capped = said[: _DOWNLOAD_SAID_MAX - 1].rstrip() + "…"
-    return said if len(said) <= _DOWNLOAD_SAID_MAX else capped
+    capped = said[: jobs_constants().download_said_max - 1].rstrip() + "…"
+    return said if len(said) <= jobs_constants().download_said_max else capped
 
 
 class FailedSource(BaseModel):

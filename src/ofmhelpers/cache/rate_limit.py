@@ -5,14 +5,13 @@ import logging
 from redis.exceptions import RedisError
 lazy from starlette.requests import Request
 
+from ofmhelpers.cache.constants import cache_constants
 from ofmhelpers.cache.redis import get_redis
 from ofmhelpers.config import settings
 
 logger = logging.getLogger(__name__)
 
 LOGIN_BUCKET = "login_failures"
-WRITE_BUCKET = "write"
-WEBHOOK_BUCKET = "webhook_refused"
 
 
 def client_id(request: Request) -> str:
@@ -54,10 +53,10 @@ def _clear(bucket: str, identifier: str) -> None:
 
 
 def login_blocked(request: Request) -> bool:
-    s = settings.web
-    if not s.rate_limit_enabled:
+    web = settings.web
+    if not web.rate_limit_enabled:
         return False
-    return _count(LOGIN_BUCKET, client_id(request)) >= s.login_max_failures
+    return _count(LOGIN_BUCKET, client_id(request)) >= web.login_max_failures
 
 
 def record_failed_login(request: Request) -> None:
@@ -73,10 +72,10 @@ def _user_key(user_id: int) -> str:
 
 
 def user_login_blocked(user_id: int) -> bool:
-    s = settings.web
-    if not s.rate_limit_enabled:
+    web = settings.web
+    if not web.rate_limit_enabled:
         return False
-    return _count(LOGIN_BUCKET, _user_key(user_id)) >= s.login_max_failures
+    return _count(LOGIN_BUCKET, _user_key(user_id)) >= web.login_max_failures
 
 
 def record_failed_user_login(user_id: int) -> None:
@@ -90,13 +89,13 @@ def clear_failed_user_logins(user_id: int) -> None:
 def webhook_blocked(request: Request) -> bool:
     if not settings.web.rate_limit_enabled:
         return False
-    count = _count(WEBHOOK_BUCKET, client_id(request))
+    count = _count(cache_constants().webhook_bucket, client_id(request))
     return count >= settings.chatting.webhook_max_refused
 
 
 def record_refused_webhook(request: Request) -> None:
     hit(
-        WEBHOOK_BUCKET,
+        cache_constants().webhook_bucket,
         client_id(request),
         settings.chatting.webhook_refused_window_s,
     )

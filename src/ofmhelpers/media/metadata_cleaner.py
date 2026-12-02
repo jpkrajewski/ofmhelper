@@ -8,9 +8,9 @@ lazy from collections.abc import Collection
 from PIL import Image
 from pydantic import BaseModel, Field
 
+from ofmhelpers.media.constants import media_constants
+
 logger = logging.getLogger(__name__)
-SUPPORTED_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff")
-MANIFEST_NAME = ".clean_manifest.json"
 
 
 class CleanManifest(BaseModel):
@@ -18,24 +18,30 @@ class CleanManifest(BaseModel):
 
 
 def _load_manifest(path: Path) -> CleanManifest:
-    manifest = path / MANIFEST_NAME
+    manifest = path / media_constants().manifest_name
     if not manifest.is_file():
         return CleanManifest()
     return CleanManifest(entries=json.loads(manifest.read_text(encoding="utf-8")))
 
 
 def _store_manifest(path: Path, manifest: CleanManifest) -> None:
-    temp = path / f"{MANIFEST_NAME}.tmp"
+    temp = path / f"{media_constants().manifest_name}.tmp"
     temp.write_text(json.dumps(manifest.entries), encoding="utf-8")
-    temp.replace(path / MANIFEST_NAME)
+    temp.replace(path / media_constants().manifest_name)
 
 
-def _next_counter(folder: Path, entries: dict[str, str]) -> int:
-    names = [f.stem for f in folder.iterdir()] + [
-        Path(d).stem for d in entries.values()
-    ]
-    numbers = [int(n[4:]) for n in names if n.startswith("IMG_") and n[4:].isdigit()]
-    return max(numbers, default=0) + 1
+def _next_counter(folder: Path, manifest: CleanManifest) -> int:
+    stems: list[str] = []
+    for found in folder.iterdir():
+        stems.append(found.stem)
+    for stored in manifest.entries.values():
+        stems.append(Path(stored).stem)
+    highest = 0
+    for stem in stems:
+        number = stem.removeprefix("IMG_")
+        if stem.startswith("IMG_") and number.isdigit():
+            highest = max(highest, int(number))
+    return highest + 1
 
 
 def _save_clean_png(src: Path, dst: Path) -> None:
@@ -55,10 +61,13 @@ def clean_metadata(path: Path, only: Collection[str] | None = None) -> list[Path
     manifest = _load_manifest(path)
     entries = manifest.entries
     outputs = set(entries.values())
-    counter = _next_counter(path, entries)
+    counter = _next_counter(path, manifest)
 
     for src in sorted(path.iterdir()):
-        if src.suffix.lower() not in SUPPORTED_EXTENSIONS or src.name in outputs:
+        if (
+            src.suffix.lower() not in media_constants().supported_extensions
+            or src.name in outputs
+        ):
             continue
         if only is not None and src.name not in only:
             continue
@@ -74,4 +83,8 @@ def clean_metadata(path: Path, only: Collection[str] | None = None) -> list[Path
         logger.info("%s -> %s", src.name, dst.name)
 
     logger.info("done")
-    return [path / d for d in entries.values() if (path / d).is_file()]
+    items: list[Path] = []
+    for entry in entries.values():
+        if (path / entry).is_file():
+            items.append(path / entry)
+    return items

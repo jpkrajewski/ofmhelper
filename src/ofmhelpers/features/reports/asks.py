@@ -13,12 +13,10 @@ from ofmhelpers.features.account import telegram as telegram_link
 from ofmhelpers.features.events.dispatch import deliver_to
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.reports import daily
+from ofmhelpers.features.reports.constants import reports_constants
 from ofmhelpers.integrations.senders.telegram import inbox
-from ofmhelpers.integrations.senders.telegram.client import (
-    TelegramError,
-    bot_name,
-    telegram_client,
-)
+from ofmhelpers.integrations.senders.telegram.client import bot_name, telegram_client
+from ofmhelpers.integrations.senders.telegram.errors import TelegramError
 lazy from ofmhelpers.integrations.senders.schema import Event
 
 logger = logging.getLogger(__name__)
@@ -26,10 +24,7 @@ logger = logging.getLogger(__name__)
 ASKS: dict[str, Callable[[], list[Event]]] = {
     "money": daily.money_now,
 }
-_SENDER = "telegram"
 TASK = "report_ask"
-_NEXT_READ_S = 1.0
-_AFTER_FAILURE_S = 20.0
 
 
 class _Reading:
@@ -43,7 +38,11 @@ def _reading() -> _Reading:
 
 
 def pause_s() -> float:
-    return _AFTER_FAILURE_S if _reading().failed else _NEXT_READ_S
+    return (
+        reports_constants().after_failure_s
+        if _reading().failed
+        else reports_constants().next_read_s
+    )
 
 
 def answer_asks() -> None:
@@ -77,4 +76,4 @@ def _start(chat_id: str, word: str) -> None:
 
 def answer(chat_id: str, word: str) -> None:
     for event in ASKS[word]():
-        deliver_to(_SENDER, chat_id, event)
+        deliver_to(reports_constants().sender, chat_id, event)

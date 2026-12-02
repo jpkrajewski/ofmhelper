@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
-from ofmhelpers.integrations.snapchat.client import (
-    SnapchatClient,
+from ofmhelpers.integrations.snapchat.client import SnapchatClient
+from ofmhelpers.integrations.snapchat.errors import (
     SnapchatError,
     SnapchatNotFoundError,
     SnapchatNotPublicError,

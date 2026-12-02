@@ -31,7 +31,10 @@ class Retired(BaseModel):
 
     @property
     def tests(self) -> list[str]:
-        return [t for m in self.modules for t in m.tests]
+        items: list[str] = []
+        for module in self.modules:
+            items.extend(module.tests)
+        return items
 
 
 @lru_cache(maxsize=1)

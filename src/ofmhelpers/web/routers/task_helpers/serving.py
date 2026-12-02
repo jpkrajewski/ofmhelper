@@ -15,10 +15,10 @@ from ofmhelpers.features.clone_long.constants import CloneLongTask
 from ofmhelpers.features.downloads import again as downloads
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.previews import render as previews
+from ofmhelpers.features.previews.errors import FailedBeforeError
+from ofmhelpers.web.routers.task_helpers.constants import task_helpers_constants
 
 logger = logging.getLogger(__name__)
-
-_IMMUTABLE = "private, max-age=31536000, immutable"
 
 
 def media_response(path: Path, filename: str | None = None) -> FileResponse:
@@ -35,11 +35,8 @@ def media_response(path: Path, filename: str | None = None) -> FileResponse:
     )
 
 
-REMOVED = "Removed to save space: download it again"
-
-
 def _servable(job: Job) -> bool:
-    return job.task == CloneLongTask.RUN or job.status == JobStatus.done
+    return job.task == CloneLongTask.RUN or job.status == JobStatus.DONE
 
 
 def _result_path(job: Job | None, index: int) -> Path:
@@ -61,7 +58,10 @@ def job_file_path(job: Job | None, index: int) -> Path:
     path = _result_path(job, index)
     if not path.is_file():
         if job is not None and downloads.removed(job.id, index):
-            raise HTTPException(status_code=HTTPStatus.GONE, detail=REMOVED)
+            raise HTTPException(
+                status_code=HTTPStatus.GONE,
+                detail=task_helpers_constants().removed,
+            )
         raise HTTPException(status_code=404, detail="File no longer exists on server")
     return path
 
@@ -86,7 +86,7 @@ def _kept_thumbnail(job: Job | None, index: int, kind: FileKind) -> FileResponse
     return FileResponse(
         kept,
         media_type="image/webp",
-        headers={"Cache-Control": _IMMUTABLE},
+        headers={"Cache-Control": task_helpers_constants().immutable},
     )
 
 
@@ -105,7 +105,7 @@ def serve_job_file(
         )
     else:
         response = media_response(path)
-    response.headers["Cache-Control"] = _IMMUTABLE
+    response.headers["Cache-Control"] = task_helpers_constants().immutable
     return response
 
 
@@ -143,7 +143,7 @@ def serve_job_preview(
         )
     try:
         dest = previews.ResultPreview(source=path, job_id=job.id, index=index).make()
-    except previews.FailedBeforeError:  # silent: failed before: the original
+    except FailedBeforeError:  # silent: failed before: the original
         return media_response(path)
     except previews.PREVIEW_ERRORS:
         logger.warning("could not preview %s", path, exc_info=True)
@@ -152,7 +152,7 @@ def serve_job_preview(
     return FileResponse(
         dest,
         media_type=media_type,
-        headers={"Cache-Control": _IMMUTABLE},
+        headers={"Cache-Control": task_helpers_constants().immutable},
     )
 
 
@@ -170,5 +170,5 @@ def serve_job_poster(job: Job | None, index: int) -> FileResponse:
     return FileResponse(
         dest,
         media_type="image/webp",
-        headers={"Cache-Control": _IMMUTABLE},
+        headers={"Cache-Control": task_helpers_constants().immutable},
     )

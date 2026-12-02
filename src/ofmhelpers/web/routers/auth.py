@@ -7,24 +7,18 @@ from fastapi.responses import Response
 
 from ofmhelpers.config import settings
 from ofmhelpers.features.signin import consent, flow, password_link, passwords
+from ofmhelpers.features.signin.constants import signin_constants
 from ofmhelpers.features.signin.outcome import Outcome, signed_out
-from ofmhelpers.features.signin.state import (
-    HOME,
-    STATE_COOKIE,
-    carry_state,
-    drop_state,
-    safe_next,
-)
+from ofmhelpers.features.signin.state import HOME, carry_state, drop_state, safe_next
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access
 from ofmhelpers.web.middleware import AuthMiddleware
-from ofmhelpers.web.middleware.auth import SESSION_PATH, STOP_VIEWING_PATH
+from ofmhelpers.web.middleware.constants import middleware_constants
 from ofmhelpers.web.responses import see_other
+from ofmhelpers.web.routers.constants import routers_constants
 from ofmhelpers.web.templates_config import render
 
 router = APIRouter(tags=["auth"])
-
-VA_LOGIN_PATH = "/login/va"
 
 
 def _login_page(
@@ -74,7 +68,7 @@ def login_submit(
     return _respond(request, passwords.login(request, email, password, next_url))
 
 
-@router.get(VA_LOGIN_PATH)
+@router.get(routers_constants().va_login_path)
 def va_login_form(
     request: Request,
     next_url: Annotated[str, Query(alias="next")] = HOME,
@@ -88,7 +82,7 @@ def va_login_form(
     )
 
 
-@router.post(VA_LOGIN_PATH)
+@router.post(routers_constants().va_login_path)
 def va_login_submit(
     request: Request,
     employer: Annotated[str, Form()],
@@ -108,14 +102,17 @@ def va_login_submit(
     return see_other(outcome.redirect)
 
 
-@router.post(STOP_VIEWING_PATH, dependencies=[Access(Area.SESSION)])
+@router.post(
+    middleware_constants().stop_viewing_path,
+    dependencies=[Access(Area.SESSION)],
+)
 def stop_viewing(request: Request) -> Response:
     AuthMiddleware.stop_viewing(request)
     return see_other("/users")
 
 
 @router.put(
-    SESSION_PATH,
+    middleware_constants().session_path,
     status_code=204,
     summary="Keep the session: the person is still here",
     dependencies=[Access(Area.SESSION)],
@@ -158,7 +155,7 @@ def _finish(request: Request, name: str, code: str, state: str, error: str) -> R
         code=code,
         state=state,
         error=error,
-        cookie=request.cookies.get(STATE_COOKIE, ""),
+        cookie=request.cookies.get(signin_constants().state_cookie, ""),
         site=str(request.base_url),
         signed_in=AuthMiddleware.session_user(request) is not None,
     )
@@ -227,7 +224,7 @@ def fake_consent_submit(
 ) -> Response:
     if not settings.infra.fake_externals:
         raise HTTPException(status_code=404)
-    cookie = request.cookies.get(STATE_COOKIE, "")
+    cookie = request.cookies.get(signin_constants().state_cookie, "")
     return see_other(consent.fake_callback(cookie, provider, state, email))
 
 

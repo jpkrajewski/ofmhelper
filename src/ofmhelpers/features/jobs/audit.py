@@ -5,6 +5,7 @@ lazy from collections.abc import Callable
 
 from pydantic import BaseModel
 
+from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import history
 from ofmhelpers.db.users.store import list_users
 from ofmhelpers.features.jobs.schema import ActionLogEntry
@@ -23,11 +24,10 @@ class _Person(BaseModel):
 
 def _entry(
     job: Job,
-    who: dict[str, _Person],
+    person: _Person,
     me: str,
     status_url: Callable[[Job], str | None],
 ) -> ActionLogEntry:
-    person = who.get(job.actor or "", _Person(email=job.actor))
     mine = job.actor == me
     return ActionLogEntry(
         task=job.task,
@@ -43,9 +43,13 @@ def _entry(
 
 
 def view(viewer: str, status_url: Callable[[Job], str | None]) -> AuditView:
-    who = {str(u.id): _Person(email=u.email, role=str(u.role)) for u in list_users()}
-    jobs = [_entry(job, who, viewer, status_url) for job in history()]
-    return AuditView(
-        jobs=jobs,
-        any_running=any(j.status in ("running", "queued") for j in jobs),
-    )
+    who = {}
+    for user in list_users():
+        who[str(user.id)] = _Person(email=user.email, role=str(user.role))
+    entries: list[ActionLogEntry] = []
+    running = False
+    for job in history():
+        person = who.get(job.actor or "", _Person(email=job.actor))
+        entries.append(_entry(job, person, viewer, status_url))
+        running = running or job.status is JobStatus.RUNNING
+    return AuditView(jobs=entries, any_running=running)

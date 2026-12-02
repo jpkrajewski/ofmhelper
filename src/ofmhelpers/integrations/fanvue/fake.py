@@ -11,22 +11,15 @@ lazy from collections.abc import Mapping
 from pydantic import BaseModel, Field
 lazy import requests
 
+from ofmhelpers.integrations.fanvue.constants import fanvue_constants
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 
-API_HOST = "api.fanvue.com"
-AUTH_HOST = "auth.fanvue.com"
 AGENCY = "agency-fake-uuid"
 AGENCY_HANDLE = "fake_agency"
 CREATOR = "creator-fake-uuid"
 CREATOR_HANDLE = "fake_creator"
-OTHER_CREATOR = "creator-other-uuid"
 OTHER_HANDLE = "fake_other"
 GOOD_CODE = "fake-login-code"
-_PREFIX = "/v1/"
-_CHAT_PATH_LENGTH = 3
-_MESSAGES_PATH_LENGTH = 5
-_EXPIRES_IN_S = 3600
-_START_S = 1_790_000_000
 
 
 def _iso(epoch: float) -> str:
@@ -72,7 +65,11 @@ class FakeFanvue:
             {
                 "uuid": uuid,
                 "text": text,
-                "sentAt": _iso(at if at is not None else _START_S + self._last_id),
+                "sentAt": _iso(
+                    at
+                    if at is not None
+                    else fanvue_constants().start_s + self._last_id,
+                ),
                 "sender": {"uuid": fan if from_fan else creator},
                 "type": message_type,
                 "status": status,
@@ -89,7 +86,7 @@ class FakeFanvue:
         return FakeTokens(
             access_token=access,
             refresh_token=refresh,
-            expires_in=_EXPIRES_IN_S,
+            expires_in=fanvue_constants().expires_in_s,
         )
 
     def handle_auth(self, request: requests.PreparedRequest) -> FakeReply:
@@ -103,7 +100,9 @@ class FakeFanvue:
                 )
             raw = request.body or ""
             text = raw.decode() if isinstance(raw, bytes) else str(raw)
-            form = {k: v[0] for k, v in parse_qs(text).items()}
+            form = {}
+            for k, v in parse_qs(text).items():
+                form[k] = v[0]
             if form.get("grant_type") == "authorization_code":
                 if form.get("code") != GOOD_CODE or not form.get("code_verifier"):
                     return _invalid_grant("The authorization code is invalid")
@@ -117,7 +116,9 @@ class FakeFanvue:
 
     def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
         url = urlsplit(request.url or "")
-        query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        query = {}
+        for k, v in parse_qs(url.query).items():
+            query[k] = v[0]
         with self._lock:
             self.calls.append((request.method or "", url.path, query))
             failure = self.fail_next.pop(0) if self.fail_next else None
@@ -129,7 +130,7 @@ class FakeFanvue:
                 {"error": "Unauthorized"},
                 HTTPStatus.UNAUTHORIZED,
             )
-        parts = url.path.removeprefix(_PREFIX).split("/")
+        parts = url.path.removeprefix(fanvue_constants().prefix).split("/")
         if parts == ["users", "me"]:
             return FakeReply.json_body(
                 {"uuid": AGENCY, "handle": AGENCY_HANDLE, "roles": ["agency"]},
@@ -138,10 +139,16 @@ class FakeFanvue:
             return FakeReply.json_body({"data": _MANAGED, "nextCursor": None})
         if parts[:2] == ["webhooks", "subscriptions"]:
             return FakeReply.json_body({"error": "Bad Request"}, HTTPStatus.FORBIDDEN)
-        if parts[0] == "creators" and len(parts) >= _CHAT_PATH_LENGTH:
-            if len(parts) == _CHAT_PATH_LENGTH and parts[2] == "chats":
+        if parts[0] == "creators" and len(parts) >= fanvue_constants().chat_path_length:
+            if (
+                len(parts) == fanvue_constants().chat_path_length
+                and parts[2] == "chats"
+            ):
                 return self._chat_list(parts[1], query)
-            if len(parts) == _MESSAGES_PATH_LENGTH and parts[4] == "messages":
+            if (
+                len(parts) == fanvue_constants().messages_path_length
+                and parts[4] == "messages"
+            ):
                 return self._messages(parts[1], parts[3], query)
         return FakeReply.json_body({"error": "Not found"}, HTTPStatus.NOT_FOUND)
 
@@ -153,19 +160,21 @@ class FakeFanvue:
         )
         start = int(query.get("cursor") or 0)
         end = start + int(query.get("size", 50))
+        items = []
+        for fan, messages in chats[start:end]:
+            items.append(
+                {
+                    "user": {"uuid": fan, "handle": fan, "displayName": fan},
+                    "lastMessage": {
+                        "uuid": messages[0]["uuid"],
+                        "sentAt": messages[0]["sentAt"],
+                        "type": messages[0]["type"],
+                    },
+                },
+            )
         return FakeReply.json_body(
             {
-                "data": [
-                    {
-                        "user": {"uuid": fan, "handle": fan, "displayName": fan},
-                        "lastMessage": {
-                            "uuid": messages[0]["uuid"],
-                            "sentAt": messages[0]["sentAt"],
-                            "type": messages[0]["type"],
-                        },
-                    }
-                    for fan, messages in chats[start:end]
-                ],
+                "data": items,
                 "nextCursor": str(end) if end < len(chats) else None,
             },
         )
@@ -178,7 +187,10 @@ class FakeFanvue:
                 HTTPStatus.BAD_REQUEST,
             )
         before = query.get("sentBefore")
-        found = [m for m in messages if not before or m["sentAt"] < before]
+        found = []
+        for message in messages:
+            if not before or message["sentAt"] < before:
+                found.append(message)
         limit = int(query.get("limit", 50))
         page = found[:limit]
         more = len(found) > limit
@@ -192,7 +204,7 @@ class FakeFanvue:
 
 _MANAGED = [
     {"uuid": CREATOR, "handle": CREATOR_HANDLE},
-    {"uuid": OTHER_CREATOR, "handle": OTHER_HANDLE},
+    {"uuid": fanvue_constants().other_creator, "handle": OTHER_HANDLE},
 ]
 
 
@@ -230,6 +242,6 @@ class FanvueAuthHandler(FakeHandler):
 
 def routes() -> list[FakeRoute]:
     return [
-        FakeRoute(host=API_HOST, handler=FanvueApiHandler()),
-        FakeRoute(host=AUTH_HOST, handler=FanvueAuthHandler()),
+        FakeRoute(host=fanvue_constants().api_host, handler=FanvueApiHandler()),
+        FakeRoute(host=fanvue_constants().auth_host, handler=FanvueAuthHandler()),
     ]

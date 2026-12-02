@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 import logging
-import re
 import time
 from http import HTTPStatus
 from typing import Any, override
@@ -24,6 +23,7 @@ from ofmhelpers.integrations.llm.errors import (
     LLMRefusedError,
     LLMUnavailableError,
 )
+from ofmhelpers.integrations.llm.gemini.constants import gemini_constants
 from ofmhelpers.integrations.llm.models import (
     LLMType,
     MediaKind,
@@ -36,21 +36,7 @@ lazy from ofmhelpers.integrations.llm.gemini.fake import fake_gemini
 lazy from ofmhelpers.integrations.llm.models import Prompt
 
 logger = logging.getLogger(__name__)
-
-_REFUSED = {
-    "SAFETY",
-    "PROHIBITED_CONTENT",
-    "BLOCKLIST",
-    "SPII",
-    "RECITATION",
-    "IMAGE_SAFETY",
-    "IMAGE_PROHIBITED_CONTENT",
-}
-_FILE_POLL_S = 2.0
-_CANCELLED = 499
 _AUTH = (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
-_TRANSIENT = (HTTPStatus.REQUEST_TIMEOUT, _CANCELLED)
-_DURATION = re.compile(r"^(\d+(?:\.\d+)?)s$")
 
 
 class GeminiLLM(LLMProvider):
@@ -91,9 +77,9 @@ class GeminiLLM(LLMProvider):
         uploaded: list[str] = []
         with self._client(timeout_s) as client:
             try:
-                parts: list[types.PartUnionDict] = [
-                    self._part(client, p, uploaded, ends) for p in prompt.parts
-                ]
+                parts: list[types.PartUnionDict] = []
+                for part_item in prompt.parts:
+                    parts.append(self._part(client, part_item, uploaded, ends))
                 response = client.models.generate_content(
                     model=self.model,
                     contents=parts,
@@ -110,7 +96,7 @@ class GeminiLLM(LLMProvider):
             except genai_errors.APIError as exc:
                 raise self._mapped(exc) from exc
             except httpx.HTTPError as exc:
-                msg = f"{self.label}: {type(exc).__name__}"
+                msg = f"{self.label}: no answer"
                 raise LLMUnavailableError(msg, detail=str(exc)) from exc
             finally:
                 self._forget(client, uploaded)
@@ -162,7 +148,7 @@ class GeminiLLM(LLMProvider):
             if time.monotonic() > deadline:
                 msg = f"{self.label} is still processing {label}"
                 raise LLMUnavailableError(msg)
-            time.sleep(_FILE_POLL_S)
+            time.sleep(gemini_constants().file_poll_s)
             file = client.files.get(name=file.name or "")
         return file
 
@@ -184,7 +170,7 @@ class GeminiLLM(LLMProvider):
             if candidate and candidate.finish_reason
             else ""
         )
-        if reason in _REFUSED:
+        if reason in gemini_constants().refused:
             msg = f"{self.label} refused to answer ({reason})"
             raise LLMRefusedError(msg)
         text = response.text
@@ -206,7 +192,8 @@ class GeminiLLM(LLMProvider):
                 detail,
                 retry_after_s=_retry_delay(exc.details),
             )
-        if code in _TRANSIENT or code >= HTTPStatus.INTERNAL_SERVER_ERROR:
+        transient = (HTTPStatus.REQUEST_TIMEOUT, gemini_constants().cancelled)
+        if code in transient or code >= HTTPStatus.INTERNAL_SERVER_ERROR:
             return LLMUnavailableError(f"{self.label} is unavailable ({code})", detail)
         return LLMInputError(f"{self.label} rejected the request: {message}", detail)
 
@@ -229,7 +216,7 @@ def _usage(response: types.GenerateContentResponse) -> Usage:
 def _retry_delay(body: Mapping[str, Any]) -> float | None:
     error = body.get("error", {}) if isinstance(body, dict) else {}
     for item in error.get("details", []) or []:
-        found = _DURATION.match(str(item.get("retryDelay", "")))
+        found = gemini_constants().duration.match(str(item.get("retryDelay", "")))
         if found:
             return float(found.group(1))
     return None

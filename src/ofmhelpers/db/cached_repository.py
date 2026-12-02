@@ -57,11 +57,17 @@ class RepositoryCache(RepositoryCacheLike):
 
     def _version(self) -> str:
         names = (self._namespace, *self._depends_on)
-        found = self._redis.mget([f"cache:{name}:v" for name in names])
+        items = []
+        for name in names:
+            items.append(f"cache:{name}:v")
+        found = self._redis.mget(items)
         return "-".join(str(int(v)) if v is not None else "0" for v in found)
 
     def _key(self, method: str, args: Sequence[object]) -> str:
-        parts = json.dumps([str(a) for a in args], separators=(",", ":"))
+        strs = []
+        for arg in args:
+            strs.append(str(arg))
+        parts = json.dumps(strs, separators=(",", ":"))
         return f"cache:v2:{self._namespace}:{self._version()}:{method}:{parts}"
 
     @override

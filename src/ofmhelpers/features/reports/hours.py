@@ -5,20 +5,38 @@ from datetime import UTC, datetime, timedelta
 
 from pydantic import BaseModel, Field
 
-from ofmhelpers.db.report_runs.schema import DayCount
+from ofmhelpers.db.documents.report_runs import DayCount
 from ofmhelpers.features.links import keys as link_keys
+from ofmhelpers.features.reports.constants import reports_constants
 from ofmhelpers.integrations.short_links.errors import LinkError
 from ofmhelpers.integrations.short_links.providers import get_link_provider
+lazy from ofmhelpers.db.short_links.catalog.schema import LinkHours
 lazy from ofmhelpers.db.short_links.models import ShortLink
 
 logger = logging.getLogger(__name__)
-
-_HOURS = 24
 
 
 class LastDay(BaseModel):
     counts: dict[int, DayCount] = Field(default_factory=dict)
     unread: list[str] = Field(default_factory=list)
+
+
+def _day_count(
+    link: ShortLink,
+    read: list[list[LinkHours]],
+    start: datetime,
+) -> DayCount:
+    views = 0
+    clicks = 0
+    for per_link in read:
+        for one in per_link:
+            if one.remote_id != link.remote_id:
+                continue
+            for hour in one.hours:
+                if hour.hour >= start:
+                    views += hour.views
+                    clicks += hour.clicks
+    return DayCount(views=views, clicks=clicks)
 
 
 def window_start(now: float) -> datetime:
@@ -27,7 +45,7 @@ def window_start(now: float) -> datetime:
         second=0,
         microsecond=0,
     )
-    return current - timedelta(hours=_HOURS - 1)
+    return current - timedelta(hours=reports_constants().hours - 1)
 
 
 def last_day(links: list[ShortLink], owner: int, now: float) -> LastDay:
@@ -43,24 +61,18 @@ def last_day(links: list[ShortLink], owner: int, now: float) -> LastDay:
         if not api_key:
             continue
         provider = get_link_provider(key)(api_key)
-        ids = [link.remote_id for link in mine if link.remote_id]
+        ids = []
+        for mine_item in mine:
+            if mine_item.remote_id:
+                ids.append(mine_item.remote_id)
         try:
-            read = [provider.hourly(ids, day) for day in days]
+            read = []
+            for day in days:
+                read.append(provider.hourly(ids, day))
         except LinkError:
             logger.warning("%s: the last 24 hours not read", key, exc_info=True)
             found.unread.append(provider.label())
             continue
         for link in mine:
-            hours = [
-                hour
-                for per_link in read
-                for one in per_link
-                if one.remote_id == link.remote_id
-                for hour in one.hours
-                if hour.hour >= start
-            ]
-            found.counts[link.id] = DayCount(
-                views=sum(h.views for h in hours),
-                clicks=sum(h.clicks for h in hours),
-            )
+            found.counts[link.id] = _day_count(link, read, start)
     return found

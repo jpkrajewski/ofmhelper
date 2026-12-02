@@ -10,10 +10,6 @@ from ofmhelpers.db.jobs.store import get_job
 from ofmhelpers.db.video_jobs import store
 from ofmhelpers.db.video_jobs.schema import StoredVideoJob, StoredVideoPiece
 from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
-from ofmhelpers.features.clone_long.domain.exceptions import (
-    LeaseLostError,
-    TransitionError,
-)
 from ofmhelpers.features.clone_long.domain.models import (
     JobRecord,
     PieceRecord,
@@ -21,6 +17,10 @@ from ofmhelpers.features.clone_long.domain.models import (
     VideoRequest,
 )
 from ofmhelpers.features.clone_long.domain.transitions import transitions
+from ofmhelpers.features.clone_long.errors import (
+    LeaseLostError,
+    TransitionError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -192,17 +192,7 @@ class SqlWorkflowRepository(WorkflowRepository):
 def _pieces(stored: StoredVideoJob) -> list[PieceRecord]:
     pieces: list[PieceRecord] = []
     for piece in stored.pieces:
-        record = PieceRecord(
-            index=piece.index,
-            state=PieceState(piece.state),
-            attempts=piece.attempts,
-            provider_task_id=piece.provider_task_id,
-            input_path=piece.input_path,
-            output_path=piece.output_path,
-            last_error=piece.last_error,
-            next_retry_at=piece.next_retry_at,
-        )
-        pieces.append(record)
+        pieces.append(PieceRecord.model_validate(piece, from_attributes=True))
     return pieces
 
 

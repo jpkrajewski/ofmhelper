@@ -5,14 +5,17 @@ import logging
 import subprocess
 import tempfile
 import time
+from abc import ABC, abstractmethod
 from pathlib import Path
-lazy from collections.abc import Callable
+from typing import override
 
 from PIL import Image
 from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
 from ofmhelpers.features.kinds import FileKind
+from ofmhelpers.features.previews.constants import previews_constants
+from ofmhelpers.features.previews.errors import FailedBeforeError
 from ofmhelpers.media import ffmpeg
 
 logger = logging.getLogger(__name__)
@@ -23,14 +26,43 @@ def previews_dir() -> Path:
 
 
 PREVIEW_ERRORS = (OSError, ValueError, RuntimeError, subprocess.SubprocessError)
-_FAILS_TO_BLOCK = 2
-_RETRY_FAILED_S = 7 * 24 * 60 * 60
 
 
-class FailedBeforeError(RuntimeError): ...
+class FileWriter(ABC):
+    @abstractmethod
+    def write(self, dest: Path) -> None: ...
 
 
-def write_atomic(dest: Path, write: Callable[[Path], None]) -> Path:
+class ImageThumbWriter(FileWriter):
+    def __init__(self, source: Path, size: int) -> None:
+        self._source = source
+        self._size = size
+
+    @override
+    def write(self, dest: Path) -> None:
+        write_image_thumb(self._source, dest, self._size)
+
+
+class FfmpegWriter(FileWriter):
+    def __init__(self, arguments: list[str], timeout_s: int) -> None:
+        self._arguments = arguments
+        self._timeout_s = timeout_s
+
+    @override
+    def write(self, dest: Path) -> None:
+        ffmpeg.run_bytes([*self._arguments, str(dest)], self._timeout_s)
+
+
+class BytesWriter(FileWriter):
+    def __init__(self, content: bytes) -> None:
+        self._content = content
+
+    @override
+    def write(self, dest: Path) -> None:
+        dest.write_bytes(self._content)
+
+
+def write_atomic(dest: Path, writer: FileWriter) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
         dir=dest.parent,
@@ -39,7 +71,7 @@ def write_atomic(dest: Path, write: Callable[[Path], None]) -> Path:
     ) as tmp:
         tmp_path = Path(tmp.name)
     try:
-        write(tmp_path)
+        writer.write(tmp_path)
         tmp_path.replace(dest)
     finally:
         tmp_path.unlink(missing_ok=True)
@@ -60,30 +92,23 @@ def write_video_thumb(
     pre_filter: str = "",
     at_s: float = 0,
 ) -> None:
-
-    def write(tmp: Path) -> None:
-        ffmpeg.run_bytes(
-            [
-                ffmpeg.binary("ffmpeg"),
-                "-y",
-                "-loglevel",
-                "error",
-                "-ss",
-                f"{at_s:.3f}",
-                "-i",
-                str(source),
-                "-frames:v",
-                "1",
-                "-vf",
-                f"{pre_filter}scale={size}:{size}:force_original_aspect_ratio=decrease",
-                "-f",
-                "webp",
-                str(tmp),
-            ],
-            settings.web.ffmpeg_timeout_s,
-        )
-
-    write_atomic(dest, write)
+    arguments = [
+        ffmpeg.binary("ffmpeg"),
+        "-y",
+        "-loglevel",
+        "error",
+        "-ss",
+        f"{at_s:.3f}",
+        "-i",
+        str(source),
+        "-frames:v",
+        "1",
+        "-vf",
+        f"{pre_filter}scale={size}:{size}:force_original_aspect_ratio=decrease",
+        "-f",
+        "webp",
+    ]
+    write_atomic(dest, FfmpegWriter(arguments, settings.web.ffmpeg_timeout_s))
 
 
 def write_video_preview(
@@ -97,46 +122,39 @@ def write_video_preview(
     cfg = settings.web
     height = height or cfg.preview_height
     maxrate = maxrate or cfg.preview_maxrate
-
-    def write(tmp: Path) -> None:
-        ffmpeg.run_bytes(
-            [
-                ffmpeg.binary("ffmpeg"),
-                "-y",
-                "-loglevel",
-                "error",
-                "-i",
-                str(source),
-                "-vf",
-                f"{pre_filter}scale=-2:'min({height},ih)'",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "26",
-                "-maxrate",
-                maxrate,
-                "-bufsize",
-                maxrate,
-                "-pix_fmt",
-                "yuv420p",
-                "-threads",
-                "2",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "96k",
-                "-movflags",
-                "+faststart",
-                "-f",
-                "mp4",
-                str(tmp),
-            ],
-            cfg.preview_timeout_s,
-        )
-
-    write_atomic(dest, write)
+    arguments = [
+        ffmpeg.binary("ffmpeg"),
+        "-y",
+        "-loglevel",
+        "error",
+        "-i",
+        str(source),
+        "-vf",
+        f"{pre_filter}scale=-2:'min({height},ih)'",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "26",
+        "-maxrate",
+        maxrate,
+        "-bufsize",
+        maxrate,
+        "-pix_fmt",
+        "yuv420p",
+        "-threads",
+        "2",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "96k",
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+    ]
+    write_atomic(dest, FfmpegWriter(arguments, cfg.preview_timeout_s))
 
 
 def preview_path(job_id: str, index: int, kind: FileKind) -> Path:
@@ -162,8 +180,8 @@ def drop_previews(job_id: str, index: int, kind: FileKind) -> None:
 
 
 def _stamp(source: Path) -> str:
-    st = source.stat()
-    return f"{st.st_size}:{st.st_mtime_ns}"
+    stat = source.stat()
+    return f"{stat.st_size}:{stat.st_mtime_ns}"
 
 
 class ResultPreview:
@@ -175,7 +193,10 @@ class ResultPreview:
     def _failures(self) -> int:
         marker = failed_path(self.job_id, self.index)
         try:
-            if marker.stat().st_mtime <= time.time() - _RETRY_FAILED_S:
+            if (
+                marker.stat().st_mtime
+                <= time.time() - previews_constants().retry_failed_s
+            ):
                 return 0
             stamp, _, count = marker.read_text(encoding="utf-8").rpartition(":")
             return int(count) if stamp == _stamp(self.source) else 0
@@ -187,7 +208,7 @@ class ResultPreview:
             return 0
 
     def failed_before(self) -> bool:
-        return self._failures() >= _FAILS_TO_BLOCK
+        return self._failures() >= previews_constants().fails_to_block
 
     def mark_failed(self) -> None:
         try:
@@ -216,7 +237,7 @@ class ResultPreview:
                 write_video_preview(source, dest)
             else:
                 size = settings.web.image_preview_px
-                write_atomic(dest, lambda tmp: write_image_thumb(source, tmp, size))
+                write_atomic(dest, ImageThumbWriter(source, size))
         except PREVIEW_ERRORS:
             self.mark_failed()
             raise
@@ -230,8 +251,8 @@ class ResultPreview:
 
 
 def file_thumb(source: Path) -> Path:
-    st = source.stat()
-    key = f"{source}:{st.st_size}:{st.st_mtime_ns}".encode()
+    stat = source.stat()
+    key = f"{source}:{stat.st_size}:{stat.st_mtime_ns}".encode()
     dest = previews_dir() / "files" / f"{hashlib.sha256(key).hexdigest()[:32]}.webp"
     if dest.is_file():
         return dest
@@ -239,7 +260,7 @@ def file_thumb(source: Path) -> Path:
     if FileKind.from_ext(source.name) == FileKind.VIDEO:
         write_video_thumb(source, dest, size)
     else:
-        write_atomic(dest, lambda tmp: write_image_thumb(source, tmp, size))
+        write_atomic(dest, ImageThumbWriter(source, size))
     return dest
 
 

@@ -7,7 +7,7 @@ import os
 import threading
 import weakref
 from datetime import date
-from typing import Any, cast, override
+from typing import Any, override
 lazy from collections.abc import Callable, Mapping
 
 import logfire
@@ -19,9 +19,11 @@ lazy from fastapi import FastAPI, Request, WebSocket
 lazy from opentelemetry.context import Context
 lazy from opentelemetry.instrumentation.utils import unwrap
 lazy from opentelemetry.sdk.trace import ReadableSpan, Span
+lazy from opentelemetry.util.types import AttributeValue
 lazy from sqlalchemy.engine import Engine
 
 from ofmhelpers.config import settings
+from ofmhelpers.monitoring.constants import monitoring_constants
 from ofmhelpers.redact import redact
 
 logger = logging.getLogger(__name__)
@@ -30,78 +32,7 @@ logger = logging.getLogger(__name__)
 class LoggedFields(BaseModel): ...
 
 
-_configured: list[str] = []
-
-_LOGGED_ARGUMENTS = frozenset(
-    {
-        "account_id",
-        "active",
-        "application_id",
-        "approved",
-        "aspect_ratio",
-        "audio",
-        "batch",
-        "color",
-        "copies",
-        "date_from",
-        "date_to",
-        "not_uploaded",
-        "va",
-        "device",
-        "device_id",
-        "dl",
-        "download",
-        "export",
-        "file_id",
-        "group",
-        "hidden",
-        "image_manifest",
-        "index",
-        "job",
-        "job_id",
-        "keep",
-        "kind",
-        "limit",
-        "link",
-        "links",
-        "login_id",
-        "mirror",
-        "mirror_pct",
-        "model",
-        "offset",
-        "output_name",
-        "page",
-        "path",
-        "pictures_manifest",
-        "posted",
-        "preset",
-        "preset_id",
-        "preset_name",
-        "profile",
-        "profiles",
-        "prompt",
-        "provider",
-        "rank",
-        "ratio",
-        "resolution",
-        "role",
-        "root",
-        "section",
-        "selected",
-        "size",
-        "special",
-        "strength",
-        "target",
-        "trim_secs",
-        "upload",
-        "upload_id",
-        "urls",
-        "user_id",
-        "video_manifest",
-        "videos_manifest",
-    },
-)
-_HIDDEN = "[hidden]"
+_configured = threading.Event()
 
 
 class SpanAttributes(BaseModel):
@@ -117,14 +48,14 @@ def enabled() -> bool:
 
 
 def configure_telemetry(service: str) -> None:
-    if _configured:
+    if _configured.is_set():
         return
-    s = settings.telemetry
+    telemetry = settings.telemetry
     logfire.configure(
-        token=s.token.get_secret_value() if s.token else None,
-        send_to_logfire=s.token is not None,
+        token=telemetry.token.get_secret_value() if telemetry.token else None,
+        send_to_logfire=telemetry.token is not None,
         service_name=service,
-        service_version=s.release,
+        service_version=telemetry.release,
         environment=settings.infra.environment,
         console=False,
         additional_span_processors=[_Redactor()],
@@ -134,7 +65,7 @@ def configure_telemetry(service: str) -> None:
     _drop_connect_spans()
     logfire.instrument_requests()
     logfire.instrument_httpx()
-    _configured.append(service)
+    _configured.set()
 
 
 def in_this_trace[A, T](fn: Callable[[A], T]) -> Callable[[A], T]:
@@ -204,14 +135,18 @@ def _request_attributes(
 ) -> SpanAttributes:
     values = attributes.get("values") or {}
     errors = attributes.get("errors") or []
+    items = []
+    for error in errors:
+        mapping = {}
+        for key, value in error.items():
+            if key != "input":
+                mapping[key] = value
+        items.append(mapping)
     return SpanAttributes(
         values={
             **attributes,
             "values": _logged_arguments(values).model_dump(),
-            "errors": [
-                {key: value for key, value in error.items() if key != "input"}
-                for error in errors
-            ],
+            "errors": items,
         },
     )
 
@@ -221,10 +156,10 @@ def _logged_arguments(values: Mapping[str, Any]) -> SpanAttributes:
     for name, value in values.items():
         if isinstance(value, LoggedFields):
             logged.update(_logged_arguments(dict(value)).values)
-        elif name in _LOGGED_ARGUMENTS and _is_plain(value):
+        elif name in monitoring_constants().logged_arguments and _is_plain(value):
             logged[name] = value
         else:
-            logged[name] = _HIDDEN
+            logged[name] = monitoring_constants().hidden
     return SpanAttributes(values=logged)
 
 
@@ -247,17 +182,20 @@ def _is_plain(value: _RequestValue) -> bool:
     return value is None or isinstance(value, str | int | float | date)
 
 
-def _masked[T](value: T) -> T:
+def _masked(value: AttributeValue) -> AttributeValue:
     if isinstance(value, str):
-        return cast("T", redact(value))
+        return redact(value)
     if isinstance(value, tuple):
-        return cast("T", tuple(_masked(item) for item in value))
+        return tuple(map(_masked, value))
     return value
 
 
 def _masked_attributes(attributes: Mapping[str, Any] | None) -> SpanAttributes:
+    values_2 = {}
+    for name, value in (attributes or {}).items():
+        values_2[name] = _masked(value)
     return SpanAttributes(
-        values={name: _masked(value) for name, value in (attributes or {}).items()},
+        values=values_2,
     )
 
 
@@ -287,6 +225,6 @@ class _Redactor(SpanProcessor):
 
 
 def logfire_handler() -> logging.Handler:
-    if not enabled() or not _configured:
+    if not enabled() or not _configured.is_set():
         return logging.NullHandler()
     return logfire.LogfireLoggingHandler()

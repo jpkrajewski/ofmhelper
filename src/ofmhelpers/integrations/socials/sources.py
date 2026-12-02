@@ -69,6 +69,14 @@ class _Saver:
             logger.exception("saving %s's read of %s failed", self._source, key)
 
 
+def _unread(targets: list[ScanTarget], found: Answers) -> list[ScanTarget]:
+    unread = []
+    for target in targets:
+        if target.key not in found.stats:
+            unread.append(target)
+    return unread
+
+
 def scan_through(
     sources: list[AccountSource],
     targets: list[ScanTarget],
@@ -85,7 +93,7 @@ def scan_through(
             answers = source.scan_saving(left, save)
         except Exception:
             logger.exception("%s source failed on %d accounts", source.key, len(left))
-            left = [t for t in left if t.key not in found.stats]
+            left = _unread(left, found)
             continue
         for key, stats in answers.stats.items():
             if key not in saved:
@@ -93,12 +101,16 @@ def scan_through(
         for key, refusal in answers.refusals.items():
             if refusal.reached or key not in found.refusals:
                 found.refusals[key] = refusal
-        left = [t for t in left if t.key not in found.stats]
+        left = _unread(left, found)
         logger.info(
             "%s source read %d accounts, %d left",
             source.key,
             len(answers.stats),
             len(left),
         )
-    found.refusals = {k: r for k, r in found.refusals.items() if k not in found.stats}
+    unanswered = {}
+    for key, refusal in found.refusals.items():
+        if key not in found.stats:
+            unanswered[key] = refusal
+    found.refusals = unanswered
     return found

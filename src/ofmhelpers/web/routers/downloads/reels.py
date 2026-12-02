@@ -5,24 +5,23 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from ofmhelpers.features.redirect import Redirect
 from ofmhelpers.features.reels import page
 from ofmhelpers.features.reels.page import ProfileMoved, WatchAdded
+from ofmhelpers.monitoring.telemetry import LoggedFields
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, AssetsRoot, OwnerId, Scope
+from ofmhelpers.web.routers.downloads.constants import downloads_constants
 from ofmhelpers.web.templates_config import render
 
 router = APIRouter(prefix="/reels", tags=["reels"], dependencies=[Access(Area.REELS)])
 
 GroupQuery = Annotated[str | None, Query(max_length=64)]
-RankQuery = Annotated[str | None, Query(max_length=16)]
-RatioQuery = Annotated[int | None, Query(ge=1, le=1000)]
 
 ReelCode = Annotated[str, PathParam(pattern=r"^[A-Za-z0-9_-]{5,64}$")]
-_THUMB_CACHE = {"Cache-Control": "private, max-age=2592000, immutable"}
 
 GroupField = Annotated[str, Form()]
 PickedReels = Annotated[str, Form()]
@@ -36,28 +35,29 @@ class ProfileRemoved(BaseModel):
     removed: str
 
 
+class ReelsQuery(LoggedFields):
+    group: str | None = Field(default=None, max_length=64)
+    rank: str | None = Field(default=None, max_length=16)
+    ratio: int | None = Field(default=None, ge=1, le=1000)
+
+
+Shown = Annotated[ReelsQuery, Query()]
+
+
 @router.get("")
-def form(
-    request: Request,
-    scope: Scope,
-    group: GroupQuery = None,
-    rank: RankQuery = None,
-    ratio: RatioQuery = None,
-) -> Response:
-    view = page.page_view(scope, group, rank, ratio)
+def form(request: Request, scope: Scope, shown: Shown) -> Response:
+    view = page.page_view(scope, shown.group, shown.rank, shown.ratio)
     return render(request, "reels.html", dict(view))
 
 
 @router.get("/feed")
-def feed_page(  # noqa: PLR0913, PLR0917
+def feed_page(
     request: Request,
     scope: Scope,
-    group: GroupQuery = None,
-    rank: RankQuery = None,
-    ratio: RatioQuery = None,
+    shown: Shown,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> Response:
-    found = page.feed_page(scope, group, rank, ratio, offset)
+    found = page.feed_page(scope, shown.group, shown.rank, shown.ratio, offset)
     return render(request, "_reels_feed_page.html", dict(found))
 
 
@@ -66,7 +66,7 @@ def thumb(code: ReelCode, scope: Scope) -> FileResponse:
     return FileResponse(
         page.cover(code, scope),
         media_type="image/webp",
-        headers=_THUMB_CACHE,
+        headers=downloads_constants().thumb_cache,
     )
 
 

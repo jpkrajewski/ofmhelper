@@ -147,7 +147,7 @@ def test_the_page_shows_each_account_folder_and_what_its_parts_hold(drive):
     page = _client().get("/storage")
 
     assert page.status_code == 200
-    usage = StorageUsage.model_validate(_scan(JobStatus.done).result)
+    usage = StorageUsage.model_validate(_scan(JobStatus.DONE).result)
     sizes = {f.name: f.sizes for f in usage.folders}
     ann, bob = sizes["ann.ig - Anna"], sizes["bob.ig - Anna"]
     assert (ann.total, bob.total) == (44 * MB, 30 * MB)
@@ -267,7 +267,7 @@ def test_drive_failing_keeps_the_reason_on_the_job_and_the_page_says_so(
     page = _client().get("/storage")
 
     scan = _scan()
-    assert scan.status is JobStatus.failed
+    assert scan.status is JobStatus.FAILED
     assert scan.error == "Storage failed: 500 Internal Error"
     assert "Could not read Google Drive" in page.text
 

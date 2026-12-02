@@ -190,7 +190,7 @@ class StackedClient:
         json: dict[str, Any] | None = None,
     ) -> requests.Response:
         try:
-            r = self._session.request(
+            request = self._session.request(
                 method,
                 f"{settings.stacked.api_url}/{path}",
                 params={"creatorUserId": creator_user_id},
@@ -200,7 +200,7 @@ class StackedClient:
         except requests.RequestException as exc:
             msg = "Stacked is not answering"
             raise StackedError(msg) from exc
-        return _ok(r)
+        return _ok(request)
 
     def _get(
         self,
@@ -210,7 +210,7 @@ class StackedClient:
         params = params or {}
         for attempt in range(1, settings.stacked.tries):
             try:
-                r = self._request(path, params)
+                request = self._request(path, params)
             except requests.RequestException:
                 logger.warning(
                     "stacked GET %s try %d failed",
@@ -220,15 +220,15 @@ class StackedClient:
                 )
                 time.sleep(settings.stacked.retry_wait_s)
                 continue
-            if not _retried(r):
-                return _ok(r)
+            if not _retried(request):
+                return _ok(request)
             logger.warning(
                 "stacked GET %s try %d answered %s",
                 path,
                 attempt,
-                r.status_code,
+                request.status_code,
             )
-            time.sleep(_retry_wait(r))
+            time.sleep(_retry_wait(request))
         try:
             return _ok(self._request(path, params))
         except requests.RequestException as e:
@@ -279,7 +279,7 @@ def reach(api_keys: Iterable[str]) -> Reach:
             logger.warning("stacked key %s unusable", client.key_hint, exc_info=True)
             failed = True
     found: dict[str, Reached] = {}
-    for key in sorted(read, key=lambda k: not k.info.agency):
+    for key in sorted(read, key=lambda read_item: not read_item.info.agency):
         for creator in key.info.creators:
             found.setdefault(
                 creator.user_id,

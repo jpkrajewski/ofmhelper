@@ -13,7 +13,8 @@ from pydantic import (
     model_validator,
 )
 
-from ofmhelpers.db.short_links.catalog.schema import RemoteLink, Usage
+from ofmhelpers.db.documents.short_links import Usage
+from ofmhelpers.db.short_links.catalog.schema import RemoteLink
 from ofmhelpers.integrations.short_links.providers.base import (
     RequestHeaders,
     WireModel,

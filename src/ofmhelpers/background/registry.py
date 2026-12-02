@@ -19,7 +19,8 @@ from ofmhelpers.features.downloads import restarts as download_restarts
 from ofmhelpers.features.edit import service as edit_service
 from ofmhelpers.features.generate import service as generate
 from ofmhelpers.features.handmade import service as handmade
-from ofmhelpers.features.jobs.restart import COUNT, Restart, RunArgs
+from ofmhelpers.features.jobs.constants import jobs_constants
+from ofmhelpers.features.jobs.restart import Restart, RunArgs
 from ofmhelpers.features.links import page as links
 from ofmhelpers.features.pictures import service as pictures
 from ofmhelpers.features.reels.watch import unlock_gated
@@ -48,8 +49,12 @@ QUEUES: frozendict[str, QueueName] = frozendict(
 
 
 def _stored(job: Job) -> RunArgs:
+    mapping = {}
+    for name, value in job.params.items():
+        if name != jobs_constants().count:
+            mapping[name] = value
     return RunArgs.model_validate(
-        {name: value for name, value in job.params.items() if name != COUNT},
+        mapping,
     )
 
 
@@ -59,18 +64,15 @@ def _in_its_folder(job: Job) -> RunArgs:
 
 
 def _with_assets_root(job: Job) -> RunArgs:
-    return RunArgs.model_validate(
-        {
-            **_stored(job).model_dump(),
-            "assets_root": str(assets_root_for_actor(job.actor)),
-        },
-    )
+    params = _stored(job).model_dump()
+    params["assets_root"] = str(assets_root_for_actor(job.actor))
+    return RunArgs.model_validate(params)
 
 
 def _handmade(job: Job) -> RunArgs:
-    return RunArgs.model_validate(
-        {**_in_its_folder(job).model_dump(), "job_id": job.id},
-    )
+    params = _in_its_folder(job).model_dump()
+    params["job_id"] = job.id
+    return RunArgs.model_validate(params)
 
 
 def _spoofed(job: Job) -> RunArgs:
@@ -96,9 +98,16 @@ def _sheet(job: Job) -> RunArgs:
 
 
 def _threads(job: Job) -> RunArgs:
+    run = threads.PicturesRun.model_validate(job.params)
     return RunArgs.model_validate(
         {
-            **threads.PicturesRun.model_validate(job.params).model_dump(),
+            "login_id": run.login_id,
+            "key": run.key,
+            "reel_name": run.reel_name,
+            "account_folder_id": run.account_folder_id,
+            "seed": run.seed,
+            "preset": run.preset,
+            "folder_id": run.folder_id,
             "user_id": int(job.actor or ""),
             "job_id": job.id,
         },
@@ -110,14 +119,17 @@ def _owner(job: Job) -> RunArgs:
 
 
 def _storage_scan(job: Job) -> RunArgs:
-    return RunArgs.model_validate({**_owner(job).model_dump(), "job_id": job.id})
+    return RunArgs.model_validate({"user_id": int(job.actor or ""), "job_id": job.id})
 
 
 def _bin_move(job: Job) -> RunArgs:
+    move = BinMove.model_validate(job.params)
     return RunArgs.model_validate(
         {
-            **_storage_scan(job).model_dump(),
-            **BinMove.model_validate(job.params).model_dump(mode="json"),
+            "user_id": int(job.actor or ""),
+            "job_id": job.id,
+            "part": move.part.value,
+            "folder_id": move.folder_id,
         },
     )
 

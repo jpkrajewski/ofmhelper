@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from ofmhelpers.features.clone_long.constants import clone_long_constants
-from ofmhelpers.features.clone_long.domain.exceptions import PermanentGenerationError
+from ofmhelpers.features.clone_long.errors import PermanentGenerationError
 lazy from ofmhelpers.features.clone_long.domain.models import JobRecord, PieceRecord
 lazy from ofmhelpers.features.clone_long.infrastructure.workspace import Workspace
 

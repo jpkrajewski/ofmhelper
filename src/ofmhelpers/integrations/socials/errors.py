@@ -26,6 +26,9 @@ class RetryableError(SocialError):
 class RateLimitedError(RetryableError): ...
 
 
+class NetworkDownError(Exception): ...
+
+
 _DEAD_PROXY = (
     requests.exceptions.ProxyError,
     requests.exceptions.SSLError,
@@ -49,7 +52,7 @@ class ClientErrors(BaseModel):
         except self.retryable as exc:
             raise RetryableError(str(exc)) from exc
         except requests.RequestException as exc:
-            msg = f"connection failed ({type(exc).__name__})"
+            msg = "connection failed"
             raise RetryableError(
                 msg,
                 reached=False,

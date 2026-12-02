@@ -4,6 +4,7 @@ from typing import NoReturn
 
 from pydantic import Field
 
+from ofmhelpers.integrations.ai_providers.elyum.constants import elyum_constants
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderAuthError,
     ProviderError,
@@ -14,30 +15,11 @@ from ofmhelpers.integrations.ai_providers.errors import (
 )
 from ofmhelpers.integrations.ai_providers.http import Lenient
 
-PROVIDER = "Elyum"
-
-_AUTH = frozenset({"auth", "scope"})
-_NO_MONEY = frozenset(
-    {"insufficient_balance", "key_cap", "member_budget", "client_budget"},
-)
-_TRY_AGAIN = frozenset(
-    {
-        "concurrency",
-        "rate_limited",
-        "model_unavailable",
-        "option_unavailable",
-        "maintenance",
-    },
-)
-_HTTP_AUTH = frozenset({401, 403})
-_HTTP_PAYMENT_REQUIRED = 402
-_HTTP_TOO_MANY = 429
 _HTTP_SERVER_ERRORS = range(500, 600)
 
 PENDING = frozenset({"queued", "running"})
 SUCCEEDED = "succeeded"
 FAILED = frozenset({"failed", "canceled", "cancelled"})
-_REFUSED = "content_refused"
 
 
 class ElyumError(Lenient):
@@ -61,13 +43,23 @@ def raise_for(status: int, text: str) -> NoReturn:
     detail = error.message or "error"
     if error.param:
         detail = f"{detail} [{error.param}]"
-    message = f"{PROVIDER}: {detail} ({error.code or 'error'}, HTTP {status})"
-    if error.code in _AUTH or status in _HTTP_AUTH:
-        raise ProviderAuthError(PROVIDER, message)
-    if error.code in _NO_MONEY or status == _HTTP_PAYMENT_REQUIRED:
-        no_money = f"{PROVIDER}: insufficient balance. {message}"
-        raise ProviderNoCreditsError(no_money, provider=PROVIDER)
-    if error.code in _TRY_AGAIN or status == _HTTP_TOO_MANY:
+    message = (
+        f"{elyum_constants().provider}: {detail} ({error.code or 'error'}, "
+        "HT"
+        f"TP {status})"
+    )
+    if error.code in elyum_constants().auth or status in elyum_constants().http_auth:
+        raise ProviderAuthError(elyum_constants().provider, message)
+    if (
+        error.code in elyum_constants().no_money
+        or status == elyum_constants().http_payment_required
+    ):
+        no_money = f"{elyum_constants().provider}: insufficient balance. {message}"
+        raise ProviderNoCreditsError(no_money, provider=elyum_constants().provider)
+    if (
+        error.code in elyum_constants().try_again
+        or status == elyum_constants().http_too_many
+    ):
         raise ProviderRateLimitError(message, retry_after_s=error.retry_after)
     failure: type[ProviderError] = ProviderInputError
     if status in _HTTP_SERVER_ERRORS:
@@ -107,13 +99,22 @@ class ElyumGeneration(Lenient):
 
     @property
     def urls(self) -> list[str]:
-        return [o.url for o in sorted(self.outputs, key=lambda o: o.index) if o.url]
+        urls_2: list[str] = []
+        for output in sorted(self.outputs, key=lambda output: output.index):
+            if output.url:
+                urls_2.append(output.url)
+        return urls_2
 
     @property
     def failure(self) -> str:
         if self.error is None:
-            return f"{PROVIDER}: generation {self.status}"
+            return f"{elyum_constants().provider}: generation {self.status}"
         reason = self.error.message or self.error.code or self.status
-        if self.error.code == _REFUSED:
-            return f"{PROVIDER}: flagged by moderation: {reason} ({self.error.code})"
-        return f"{PROVIDER}: {reason} ({self.error.code or self.status})"
+        if self.error.code == elyum_constants().refused:
+            return (
+                f"{elyum_constants().provider}: flagged by moderation: {reason} "
+                f"({self.error.code})"
+            )
+        return (
+            f"{elyum_constants().provider}: {reason} ({self.error.code or self.status})"
+        )

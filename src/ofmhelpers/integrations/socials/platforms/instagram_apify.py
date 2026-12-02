@@ -33,6 +33,7 @@ from ofmhelpers.integrations.socials.models import (
     AccountStats,
     PostStat,
 )
+from ofmhelpers.integrations.socials.platforms.constants import platforms_constants
 from ofmhelpers.integrations.socials.sources import (
     AccountSource,
     Answers,
@@ -42,8 +43,6 @@ from ofmhelpers.integrations.socials.sources import (
 logger = logging.getLogger(__name__)
 
 _MEDIA_URL: TypeAdapter[str] = TypeAdapter(MediaUrl)
-DAY_S = 86400
-_LOCK = "lock:accounts-apify"
 
 
 class _Read(BaseModel):
@@ -99,13 +98,30 @@ def _handle_of(profile: ApifyProfile, asked: set[str]) -> str | None:
 def _stats(profile: ApifyProfile, reels: list[ApifyReel], now: float) -> AccountStats:
     days = settings.accounts.apify_days
     cap = settings.instagram.track_max_reels
-    unique = {r.code: r for r in reels if r.posted_at is not None}
+    unique = {}
+    for reel in reels:
+        if reel.posted_at is not None:
+            unique[reel.code] = reel
     dated = sorted(
         unique.values(),
-        key=lambda r: r.posted_at.timestamp() if r.posted_at else 0,
+        key=lambda unique_item: (
+            unique_item.posted_at.timestamp() if unique_item.posted_at else 0
+        ),
         reverse=True,
     )
     capped = len(dated) > cap
+    posts = []
+    for dated_item in dated[:cap]:
+        if dated_item.posted_at is not None:
+            posts.append(
+                PostStat(
+                    id=dated_item.code,
+                    url=f"https://www.instagram.com/reel/{dated_item.code}/",
+                    views=dated_item.plays,
+                    posted_at=dated_item.posted_at.timestamp(),
+                    thumbnail_url=_MEDIA_URL.validate_python(dated_item.thumbnail_url),
+                ),
+            )
     return AccountStats(
         profile=AccountProfile(
             handle=profile.username.lower(),
@@ -119,19 +135,11 @@ def _stats(profile: ApifyProfile, reels: list[ApifyReel], now: float) -> Account
                 profile.avatar_url or profile.small_avatar_url,
             ),
         ),
-        posts=[
-            PostStat(
-                id=r.code,
-                url=f"https://www.instagram.com/reel/{r.code}/",
-                views=r.plays,
-                posted_at=r.posted_at.timestamp(),
-                thumbnail_url=_MEDIA_URL.validate_python(r.thumbnail_url),
-            )
-            for r in dated[:cap]
-            if r.posted_at is not None
-        ],
+        posts=posts,
         complete=False,
-        since=None if capped or profile.is_private else now - days * DAY_S,
+        since=None
+        if capped or profile.is_private
+        else now - days * platforms_constants().day_s,
         scanned_at=now,
     )
 
@@ -140,7 +148,11 @@ def _stats(profile: ApifyProfile, reels: list[ApifyReel], now: float) -> Account
 def one_apify_batch(runs: int, wait_s: float | None = None) -> Generator[bool]:
     longest = runs * (settings.accounts.apify_run_timeout_s + 60) + 60
     wait = longest if wait_s is None else wait_s
-    lock = get_redis().lock(_LOCK, timeout=longest, blocking_timeout=wait)
+    lock = get_redis().lock(
+        platforms_constants().lock,
+        timeout=longest,
+        blocking_timeout=wait,
+    )
     try:
         held = bool(lock.acquire())
     except RedisError:
@@ -189,15 +201,15 @@ class ApifyInstagramSource(AccountSource):
         keys: list[str],
         handles: list[str],
     ) -> MappingProxyType[str, AccountStats]:
-        s = settings.accounts
-        each = s.apify_usd_per_item * (1 + s.apify_est_reels)
+        accounts = settings.accounts
+        each = accounts.apify_usd_per_item * (1 + accounts.apify_est_reels)
         read: dict[str, AccountStats] = {}
         left = list(handles)
         for funded in by_credit(keys):
             client, credit = funded.client, funded.credit_usd
             if not left:
                 break
-            room = int((credit - 2 * s.apify_usd_per_run) // each)
+            room = int((credit - 2 * accounts.apify_usd_per_run) // each)
             if room < 1:
                 logger.info(
                     "apify key %s: $%.2f left, too little",
@@ -218,19 +230,21 @@ class ApifyInstagramSource(AccountSource):
                 )
                 got = _Read(stats={}, gave_up=set())
             read.update(got.stats)
-            left = [
-                h for h in group if h not in got.stats and h not in got.gave_up
-            ] + left
+            items_2 = []
+            for group_item in group:
+                if group_item not in got.stats and group_item not in got.gave_up:
+                    items_2.append(group_item)
+            left = items_2 + left
         return MappingProxyType(read)
 
     def _read(self, client: ApifyClient, handles: list[str]) -> _Read:
-        s = settings.accounts
+        accounts = settings.accounts
         now = time.time()
         asked = set(handles)
         run = client.run(
-            s.apify_profile_actor,
+            accounts.apify_profile_actor,
             profile_input(handles),
-            s.apify_run_timeout_s,
+            accounts.apify_run_timeout_s,
         )
         profiles: dict[str, ApifyProfile] = {}
         for profile in parsed_items(client.items(run), ApifyProfile, "profile"):
@@ -238,14 +252,19 @@ class ApifyInstagramSource(AccountSource):
             if handle is not None:
                 profiles[handle] = profile
         gave_up = asked - set(profiles) if run.status == RunStatus.SUCCEEDED else set()
-        public = [h for h, p in profiles.items() if not p.is_private]
-        reel_run = self._reels(client, {h: profiles[h] for h in public})
+        public = []
+        for each_h, each_p in profiles.items():
+            if not each_p.is_private:
+                public.append(each_h)
+        mapping = {}
+        for public_item in public:
+            mapping[public_item] = profiles[public_item]
+        reel_run = self._reels(client, mapping)
         reels = reel_run.reels
-        read = {
-            h: _stats(p, (reels or {}).get(h, []), now)
-            for h, p in profiles.items()
-            if p.is_private or reels is not None
-        }
+        read = {}
+        for each_h_2, each_p_2 in profiles.items():
+            if each_p_2.is_private or reels is not None:
+                read[each_h_2] = _stats(each_p_2, (reels or {}).get(each_h_2, []), now)
         logger.info(
             "apify key %s: %d of %d accounts read, %d reels, $%.4f",
             client.key_hint,
@@ -260,17 +279,19 @@ class ApifyInstagramSource(AccountSource):
     def _reels(client: ApifyClient, public: dict[str, ApifyProfile]) -> _ReelRun:
         if not public:
             return _ReelRun(reels={}, cost_usd=0.0)
-        s = settings.accounts
-        handle_of = {p.username.lower(): h for h, p in public.items()}
+        accounts = settings.accounts
+        handle_of = {}
+        for each_h, p in public.items():
+            handle_of[p.username.lower()] = each_h
         try:
             run = client.run(
-                s.apify_reel_actor,
+                accounts.apify_reel_actor,
                 reel_input(
                     list(handle_of),
                     settings.instagram.track_max_reels + 1,
-                    s.apify_days,
+                    accounts.apify_days,
                 ),
-                s.apify_run_timeout_s,
+                accounts.apify_run_timeout_s,
             )
             if run.status != RunStatus.SUCCEEDED:
                 logger.warning(
@@ -291,7 +312,9 @@ class ApifyInstagramSource(AccountSource):
                 exc_info=True,
             )
             return _ReelRun(reels=None, cost_usd=0.0)
-        reels: dict[str, list[ApifyReel]] = {h: [] for h in public}
+        reels: dict[str, list[ApifyReel]] = {}
+        for public_item in public:
+            reels[public_item] = []
         for reel in parsed_items(items, ApifyReel, "reel"):
             handle = handle_of.get(reel.owner.lower())
             if handle is not None:

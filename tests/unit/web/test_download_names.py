@@ -3,6 +3,7 @@
 import re
 
 from ofmhelpers.db.jobs.schema import Job
+from ofmhelpers.features.assets.cards import AssetFile
 from ofmhelpers.web.routers.task_helpers import (
     asset_card,
     download_name,
@@ -26,7 +27,9 @@ def test_prefixes_come_from_config(monkeypatch):
 
 
 def test_asset_card_carries_the_download_name():
-    card = asset_card("kie_result.jpg", 0, "/nanobanana/files/j1")
+    card = asset_card(
+        AssetFile(name="kie_result.jpg", index=0, files_prefix="/nanobanana/files/j1"),
+    )
     assert card.name == "kie_result.jpg"
     assert re.fullmatch(r"IMG_\d{4}\.jpg", card.download_name)
 

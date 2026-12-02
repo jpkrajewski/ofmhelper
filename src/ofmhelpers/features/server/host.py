@@ -47,7 +47,9 @@ class FolderSize(BaseModel):
 def _cpu_ticks() -> CpuTicks:
     for line in _read("stat").splitlines():
         if line.startswith("cpu "):
-            values = [int(v) for v in line.split()[1:]]
+            values = []
+            for value in line.split()[1:]:
+                values.append(int(value))
             idle = values[_IDLE] + (values[_IOWAIT] if len(values) > _IOWAIT else 0)
             total = sum(values)
             return CpuTicks(busy=total - idle, total=total)
@@ -73,10 +75,11 @@ def _meminfo() -> MemInfo:
 
 
 def _load() -> list[float]:
-    parts = _read("loadavg").split()
-    if len(parts) < 3:  # noqa: PLR2004
+    try:
+        one, five, fifteen = _read("loadavg").split()[:3]
+    except ValueError:  # silent: no load average to read
         return [0.0, 0.0, 0.0]
-    return [float(parts[0]), float(parts[1]), float(parts[2])]
+    return [float(one), float(five), float(fifteen)]
 
 
 def _existing(path: Path) -> Path:
@@ -114,7 +117,7 @@ def _size(path: Path) -> FolderSize:
     for dirpath, _dirs, names in os.walk(path):
         for name in names:
             try:
-                size += os.lstat(os.path.join(dirpath, name)).st_size  # noqa: PTH118
+                size += (Path(dirpath) / name).lstat().st_size
             except OSError:  # silent: gone mid-walk
                 continue
             files += 1
@@ -144,4 +147,4 @@ def folders(root: Path) -> list[Folder]:
             continue
     if loose_files:
         found.append(Folder(name="(files)", bytes=loose_bytes, files=loose_files))
-    return sorted(found, key=lambda f: f.bytes, reverse=True)
+    return sorted(found, key=lambda found_item: found_item.bytes, reverse=True)

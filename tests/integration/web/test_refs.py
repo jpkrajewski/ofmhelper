@@ -17,6 +17,7 @@ from ofmhelpers.config import settings
 from ofmhelpers.features.assets import refs as refs_router
 from ofmhelpers.features.assets import store as task_helper_uploads
 from ofmhelpers.features.assets.ref_usage import UsedRef
+from ofmhelpers.features.previews.render import ImageThumbWriter
 from ofmhelpers.web.main import app
 
 
@@ -264,16 +265,16 @@ def test_a_burst_for_one_new_thumb_decodes_the_original_once(
     original = assets_dir / "abc123__photo.png"
     original.write_bytes(_png_bytes())
     made: list[Path] = []
-    real = refs_router.write_image_thumb
+    real = ImageThumbWriter.write
     lock = threading.Lock()
 
-    def slow(source, dest, size):
+    def slow(writer, dest):
         with lock:
             made.append(dest)
         time.sleep(0.2)
-        real(source, dest, size)
+        real(writer, dest)
 
-    monkeypatch.setattr(refs_router, "write_image_thumb", slow)
+    monkeypatch.setattr(ImageThumbWriter, "write", slow)
 
     def ask(_n: int) -> int:
         c = TestClient(app)

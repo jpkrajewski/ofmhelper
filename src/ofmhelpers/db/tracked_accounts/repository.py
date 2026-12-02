@@ -21,6 +21,7 @@ lazy from sqlalchemy import Row
 lazy from sqlalchemy.orm import Session
 
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
+from ofmhelpers.db.documents.tracked_accounts import AccountMetrics, AccountProfile
 from ofmhelpers.db.models import (
     AccountSnapshotRow,
     CreatorRow,
@@ -32,8 +33,6 @@ from ofmhelpers.db.owner_scope import mine
 from ofmhelpers.db.session import session_scope
 from ofmhelpers.db.tracked_accounts.models import platform_names
 from ofmhelpers.db.tracked_accounts.schema import (
-    AccountMetrics,
-    AccountProfile,
     AccountStats,
     Baseline,
     Creator,
@@ -115,7 +114,10 @@ def _last_scans(s: Session, account_id: int | None) -> list[_AccountScan]:
     query = select(snap.account_id, func.max(snap.taken_at)).group_by(snap.account_id)
     if account_id is not None:
         query = query.where(snap.account_id == account_id)
-    return [_AccountScan(account_id=a, taken_at=t) for a, t in s.execute(query)]
+    __account_scans: list[_AccountScan] = []
+    for a, t in s.execute(query):
+        __account_scans.append(_AccountScan(account_id=a, taken_at=t))
+    return __account_scans
 
 
 def _first_baselines(s: Session, account_id: int | None) -> list[_AccountBaseline]:
@@ -128,10 +130,12 @@ def _first_baselines(s: Session, account_id: int | None) -> list[_AccountBaselin
     )
     if account_id is not None:
         query = query.where(snap.account_id == account_id)
-    return [
-        _AccountBaseline(account_id=a, followers=f, taken_at=t)
-        for a, f, t in s.execute(query).all()
-    ]
+    __account_baselines: list[_AccountBaseline] = []
+    for a, f, t in s.execute(query).all():
+        __account_baselines.append(
+            _AccountBaseline(account_id=a, followers=f, taken_at=t),
+        )
+    return __account_baselines
 
 
 def _period_baselines(
@@ -154,10 +158,12 @@ def _period_baselines(
     )
     if account_id is not None:
         query = query.where(snap.account_id == account_id)
-    return [
-        _PeriodBaseline(days=d, account_id=a, followers=f, taken_at=t)
-        for d, a, f, t in s.execute(query).all()
-    ]
+    __period_baselines: list[_PeriodBaseline] = []
+    for d, a, f, t in s.execute(query).all():
+        __period_baselines.append(
+            _PeriodBaseline(days=d, account_id=a, followers=f, taken_at=t),
+        )
+    return __period_baselines
 
 
 def _post_views(s: Session, account_id: int | None) -> list[_AccountPostViews]:
@@ -165,13 +171,15 @@ def _post_views(s: Session, account_id: int | None) -> list[_AccountPostViews]:
     query = select(post.account_id, post.views, post.posted_at)
     if account_id is not None:
         query = query.where(post.account_id == account_id)
-    return [
-        _AccountPostViews(
-            account_id=a,
-            post=PostViews(views=views, posted_at=posted_at),
+    __account_post_views_list: list[_AccountPostViews] = []
+    for a, views, posted_at in s.execute(query).all():
+        __account_post_views_list.append(
+            _AccountPostViews(
+                account_id=a,
+                post=PostViews(views=views, posted_at=posted_at),
+            ),
         )
-        for a, views, posted_at in s.execute(query).all()
-    ]
+    return __account_post_views_list
 
 
 def _upsert_posts(
@@ -197,13 +205,13 @@ def _upsert_posts(
             },
         )
     stmt = insert(TrackedPostRow).values(rows)
+    set_ = {}
+    for column_name in ("url", "thumbnail_url", "views", "posted_at", "last_seen_at"):
+        set_[column_name] = stmt.excluded[column_name]
     s.execute(
         stmt.on_conflict_do_update(
             constraint="uq_tracked_posts_account_post",
-            set_={
-                c: stmt.excluded[c]
-                for c in ("url", "thumbnail_url", "views", "posted_at", "last_seen_at")
-            },
+            set_=set_,
         ),
     )
 
@@ -289,10 +297,18 @@ def _with_baselines(
     account_id: int | None,
 ) -> list[TrackedAccount]:
     now = time.time()
-    first = {b.account_id: b for b in _first_baselines(s, account_id)}
-    last_scan = {x.account_id: x.taken_at for x in _last_scans(s, account_id)}
-    cutoffs = {d: now - d * 86400 for d in periods_days}
-    periods: dict[int, dict[int, _AccountBaseline]] = {d: {} for d in cutoffs}
+    first = {}
+    for baseline in _first_baselines(s, account_id):
+        first[baseline.account_id] = baseline
+    last_scan = {}
+    for scan in _last_scans(s, account_id):
+        last_scan[scan.account_id] = scan.taken_at
+    cutoffs = {}
+    for periods_day in periods_days:
+        cutoffs[periods_day] = now - periods_day * 86400
+    periods: dict[int, dict[int, _AccountBaseline]] = {}
+    for cutoff in cutoffs:
+        periods[cutoff] = {}
     for found in _period_baselines(s, cutoffs, account_id):
         periods[found.days][found.account_id] = found
     post_views: dict[int, list[PostViews]] = {}
@@ -400,16 +416,10 @@ class TrackedAccountRepository(CachedRepository):
                 .where(post.account_id == account_id)
                 .order_by(post.posted_at.desc()),
             ).scalars()
-            item[0].posts = [
-                PostStat(
-                    id=p.post_id,
-                    url=p.url,
-                    views=p.views,
-                    posted_at=p.posted_at,
-                    thumbnail_url=p.thumbnail_url,
-                )
-                for p in posts
-            ]
+            posts_2 = []
+            for post_item in posts:
+                posts_2.append(PostStat.model_validate(post_item, from_attributes=True))
+            item[0].posts = posts_2
             return item[0]
 
     @cached
@@ -425,7 +435,10 @@ class TrackedAccountRepository(CachedRepository):
                 )
                 .order_by(snap.taken_at),
             ).all()
-            return [Snapshot(taken_at=t, followers=f, metrics=m) for t, f, m in rows]
+            snapshots: list[Snapshot] = []
+            for t, f, m in rows:
+                snapshots.append(Snapshot(taken_at=t, followers=f, metrics=m))
+            return snapshots
 
     @cached
     def list_creators(self, owner: int | None = None) -> list[str]:
@@ -590,8 +603,8 @@ class TrackedAccountRepository(CachedRepository):
             cutoff = now - retention_days * 86400
             row.covered_since = _covered_since(s, row, stats.reach, cutoff)
             metrics = stats.metrics()
-            row.profile = stats.profile.model_dump(mode="json")
-            row.metrics = metrics.model_dump(mode="json")
+            row.profile = stats.profile
+            row.metrics = metrics
             row.failed_scans = 0
             kept: list[PostStat] = []
             for post in stats.posts:
@@ -604,7 +617,7 @@ class TrackedAccountRepository(CachedRepository):
                     account_id=row.id,
                     taken_at=now,
                     followers=followers,
-                    metrics=row.metrics,
+                    metrics=metrics,
                 ),
             )
             s.execute(

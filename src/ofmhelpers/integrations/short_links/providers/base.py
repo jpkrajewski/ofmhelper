@@ -25,6 +25,7 @@ from ofmhelpers.integrations.short_links.errors import (
 from ofmhelpers.integrations.short_links.providers.constants import (
     short_links_constants,
 )
+lazy from ofmhelpers.db.documents.short_links import Usage
 lazy from ofmhelpers.db.short_links.catalog.schema import (
     LinkDays,
     LinkHours,
@@ -32,7 +33,6 @@ lazy from ofmhelpers.db.short_links.catalog.schema import (
     ProviderInfo,
     RemoteLink,
     RemoteListing,
-    Usage,
 )
 
 if TYPE_CHECKING:
@@ -180,7 +180,7 @@ class LinkProvider(ABC):
             )
         except requests.RequestException as exc:
             logger.warning("%s %s %s failed", self.key, method, path, exc_info=True)
-            msg = f"{info.label} did not answer ({type(exc).__name__}): try again"
+            msg = f"{info.label} did not answer: try again"
             raise LinkError(msg) from exc
         if response.status_code == HTTPStatus.UNAUTHORIZED:
             msg = f"{info.label} refused the API key: {self._error(response)}"

@@ -9,8 +9,10 @@ lazy import requests
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
 from ofmhelpers.integrations.ai_providers.http import bearer_session, call, parsed
+from ofmhelpers.integrations.ai_providers.runninghub.constants import (
+    runninghub_constants,
+)
 from ofmhelpers.integrations.ai_providers.runninghub.models import (
-    PROVIDER,
     RhTask,
     RhUpload,
     raise_for,
@@ -41,7 +43,7 @@ class RunningHubClient:
     ) -> requests.Response:
         return call(
             self._http,
-            PROVIDER,
+            runninghub_constants().provider,
             _refused,
             "POST",
             f"{self._base}/{path}",
@@ -52,7 +54,7 @@ class RunningHubClient:
 
     @staticmethod
     def _task(response: requests.Response) -> RhTask:
-        task = parsed(response, RhTask, PROVIDER)
+        task = parsed(response, RhTask, runninghub_constants().provider)
         task.raise_for_error()
         return task
 
@@ -74,7 +76,12 @@ class RunningHubClient:
                 "media/upload/binary",
                 files={"file": (sent.name, fh)},
             )
-        url = parsed(response, RhUpload, PROVIDER, "upload answer").url()
+        url = parsed(
+            response,
+            RhUpload,
+            runninghub_constants().provider,
+            "upload answer",
+        ).url()
         logger.info("runninghub upload %s -> %s", path.name, url.split("?")[0])
         return url
 

@@ -4,13 +4,11 @@ from pydantic import BaseModel
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.users.store import refresh_token
-from ofmhelpers.features.clone_pricing.targets import (
-    DEFAULT_RESOLUTION,
-    clone_targets,
-    offered_resolutions,
-)
+from ofmhelpers.features.clone_pricing.constants import clone_pricing_constants
+from ofmhelpers.features.clone_pricing.targets import clone_targets, offered_resolutions
 from ofmhelpers.features.generate.choices import provider_choices
-from ofmhelpers.features.generate.providers import CLONE_TASKS, start_provider
+from ofmhelpers.features.generate.constants import generate_constants
+from ofmhelpers.features.generate.providers import start_provider
 from ofmhelpers.features.storage.schema import DriveSpace
 from ofmhelpers.integrations.ai_providers.schema import ProviderChoice
 from ofmhelpers.media.exports import Export, exports
@@ -35,16 +33,19 @@ class FormView(BaseModel):
 
 
 def form_view(actor: str, user_id: int, space: StorageServiceSpace) -> FormView:
-    targets = [
-        name
-        for name, target in clone_targets().items()
-        if target.price and target.price.billable
-    ]
+    targets = []
+    for name, target in clone_targets().items():
+        if target.price and target.price.billable:
+            targets.append(name)
     return FormView(
         providers=provider_choices(targets),
-        selected_provider=start_provider(actor, CLONE_TASKS, targets),
+        selected_provider=start_provider(
+            actor,
+            generate_constants().clone_tasks,
+            targets,
+        ),
         default_prompt=settings.web.clone_default_prompt,
-        default_resolution=DEFAULT_RESOLUTION,
+        default_resolution=clone_pricing_constants().default_resolution,
         resolutions=offered_resolutions(),
         max_images=settings.web.clone_max_images,
         max_links=settings.clone_links.max_links,

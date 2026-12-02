@@ -1,13 +1,12 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-import shutil
 import time
-lazy from collections.abc import Callable
 lazy from pathlib import Path
 
 from ofmhelpers.config import settings
 from ofmhelpers.features.assets.store import uploads_root
+from ofmhelpers.features.removal import TreeRemoval
 
 logger = logging.getLogger(__name__)
 
@@ -29,18 +28,21 @@ def _old(folder: Path, now: float) -> bool:
         return False
 
 
-def _not_removed(step: Callable[..., object], path: str, error: BaseException) -> None:
-    logger.warning("viral: %s not removed (%s)", path, step.__name__, exc_info=error)
-
-
 def remove_old() -> int:
     root = uploads_root() / FOLDER
     now = time.time()
     removed = 0
     for folder in root.glob("*"):
         if folder.is_dir() and _old(folder, now):
-            shutil.rmtree(folder, onexc=_not_removed)
-            if not folder.exists():
+            removal = TreeRemoval(folder).run()
+            if removal.failures:
+                logger.warning(
+                    "viral: %s not fully removed, %d left: %s",
+                    folder.name,
+                    len(removal.failures),
+                    removal.failures,
+                )
+            if removal.removed:
                 removed += 1
     if removed:
         logger.info("viral sweep removed %s search folders", removed)

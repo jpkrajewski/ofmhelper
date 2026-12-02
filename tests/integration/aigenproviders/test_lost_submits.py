@@ -437,8 +437,10 @@ def test_without_a_public_address_no_callback_is_asked_and_nothing_waits(
     monkeypatch.setenv("APP_BASE_URL", "http://localhost:8000/")
     kie.post(_jobs("createTask"), body=requests.ReadTimeout("read timed out"))
 
-    with pytest.raises(ProviderUnavailableError, match="ReadTimeout"):
+    with pytest.raises(ProviderUnavailableError, match="kie.ai unreachable") as raised:
         runner.generate(KieProvider("key"), KIE_SPEC, {"prompt": "x"}, "job-1")
+
+    assert isinstance(raised.value.__cause__, requests.ReadTimeout)
 
     [create] = _creates(kie)
     assert "callBackUrl" not in create

@@ -14,7 +14,8 @@ from ofmhelpers.db.drive_folders.schema import (
     VaFolder,
 )
 from ofmhelpers.features.storage.constants import StorageConstants
-from ofmhelpers.integrations.downloaders.urls import NotALinkError, read_links
+from ofmhelpers.integrations.downloaders.errors import NotALinkError
+from ofmhelpers.integrations.downloaders.urls import read_links
 from ofmhelpers.integrations.storage import DriveSheet, DriveStorage, StorageClient
 
 BinPart = Literal[AccountFolder.TRIALS, AccountFolder.SPOOFED, AccountFolder.THREADS]
@@ -82,6 +83,12 @@ class StoragePage(BaseModel):
     move_failed: bool = False
     bin_url: str
     parts: list[AccountFolder] = Field(default_factory=bin_parts)
+
+
+class MeasuredFolder(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    folder_id: str
+    sizes: Sizes
 
 
 class _Place(BaseModel):

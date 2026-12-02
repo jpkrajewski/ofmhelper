@@ -103,9 +103,11 @@ def _device_label(profile: str) -> str:
 
 
 def _build() -> list[Export]:
-    devices = [
-        DeviceExport(name=p, label=_device_label(p), profile=p) for p in available()
-    ]
+    devices = []
+    for profile in available():
+        devices.append(
+            DeviceExport(name=profile, label=_device_label(profile), profile=profile),
+        )
     return [
         OriginalExport(name="original", label="Original"),
         CapcutExport(name="capcut", label="CapCut export"),
@@ -115,7 +117,10 @@ def _build() -> list[Export]:
 
 @lru_cache
 def exports() -> MappingProxyType[str, Export]:
-    return MappingProxyType({e.name: e for e in _build()})
+    mapping = {}
+    for export in _build():
+        mapping[export.name] = export
+    return MappingProxyType(mapping)
 
 
 def get_export(name: str) -> Export:

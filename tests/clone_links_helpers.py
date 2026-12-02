@@ -11,7 +11,7 @@ from ofmhelpers.db.users.store import _repository as user_repository
 from ofmhelpers.features.assets import store as task_helper_uploads
 from ofmhelpers.integrations.ai_providers.kie.fake import FAKE_KEY as KIE_KEY
 from ofmhelpers.integrations.downloaders import media as downloader
-from ofmhelpers.integrations.llm.gemini.fake import FAKE_KEY as GEMINI_KEY
+from ofmhelpers.integrations.llm.gemini.constants import gemini_constants
 from ofmhelpers.integrations.storage.gdrive.fake import fake_drive
 from ofmhelpers.media import fake_media
 from ofmhelpers.web.main import app
@@ -30,7 +30,7 @@ GOOD = {"reasoning": "Nothing looks off.", "glitches": [], "glitch_percent": 3}
 @pytest.fixture
 def clone_links_env(fake_externals, monkeypatch, tmp_path):
     monkeypatch.setenv("OFM_UPLOADS_ROOT", str(tmp_path / "uploads"))
-    monkeypatch.setenv("GEMINI_API_KEY", GEMINI_KEY)
+    monkeypatch.setenv("GEMINI_API_KEY", gemini_constants().fake_key)
     monkeypatch.setenv("OFM_LLM_RETRIES", "0")
     monkeypatch.setenv("LLM_FALLBACK_VIDEO", "")
     monkeypatch.setattr(task_helper_uploads, "assets_root", lambda: tmp_path / "assets")

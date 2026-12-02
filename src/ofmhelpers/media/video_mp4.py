@@ -7,16 +7,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ofmhelpers.media.constants import media_constants
 from ofmhelpers.media.ffmpeg import binary, run
 from ofmhelpers.media.hdr import sdr_filters
-
-CONVERTIBLE_SUFFIXES = frozenset({".mov", ".m4v", ".webm", ".mkv"})
-MP4_SUFFIX = ".mp4"
-
-_COPIED_VIDEO = frozenset({"h264"})
-_COPIED_AUDIO = frozenset({"aac", "mp3"})
-_CRF = 17
-_AUDIO_BITRATE = "192k"
 
 
 class _Stream(BaseModel):
@@ -56,7 +49,7 @@ def _probe(src: Path, timeout_s: int) -> _Probe:
 
 
 def _video_args(video: _Stream) -> list[str]:
-    if video.codec_name in _COPIED_VIDEO:
+    if video.codec_name in media_constants().copied_video:
         return ["-c:v", "copy"]
     sdr = sdr_filters(video.color_transfer, video.color_primaries, video.color_space)
     bt709 = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
@@ -66,7 +59,7 @@ def _video_args(video: _Stream) -> list[str]:
         "-c:v",
         "libx264",
         "-crf",
-        str(_CRF),
+        str(media_constants().video_mp4_crf),
         "-preset",
         "medium",
         "-pix_fmt",
@@ -77,9 +70,9 @@ def _video_args(video: _Stream) -> list[str]:
 def _audio_args(audio: _Stream | None) -> list[str]:
     if audio is None:
         return []
-    if audio.codec_name in _COPIED_AUDIO:
+    if audio.codec_name in media_constants().copied_audio:
         return ["-c:a", "copy"]
-    return ["-c:a", "aac", "-b:a", _AUDIO_BITRATE]
+    return ["-c:a", "aac", "-b:a", media_constants().video_mp4_audio_bitrate]
 
 
 def _mp4_args(probe: _Probe, src: Path, dest: Path) -> list[str]:
@@ -113,11 +106,11 @@ def _dest(src: Path, dest_dir: Path) -> Path:
     digest = hashlib.sha256(
         f"{src.resolve()}:{stat.st_size}:{stat.st_mtime_ns}".encode(),
     ).hexdigest()[:12]
-    return dest_dir / f"{src.stem}-{digest}{MP4_SUFFIX}"
+    return dest_dir / f"{src.stem}-{digest}{media_constants().mp4_suffix}"
 
 
 def as_mp4(src: Path, dest_dir: Path, timeout_s: int) -> Path:
-    if src.suffix.lower() not in CONVERTIBLE_SUFFIXES:
+    if src.suffix.lower() not in media_constants().convertible_suffixes:
         return src
     dest = _dest(src, dest_dir)
     if dest.is_file():
@@ -127,7 +120,7 @@ def as_mp4(src: Path, dest_dir: Path, timeout_s: int) -> Path:
     fd, name = tempfile.mkstemp(
         dir=dest_dir,
         prefix=f".{dest.stem}.",
-        suffix=MP4_SUFFIX,
+        suffix=media_constants().mp4_suffix,
     )
     os.close(fd)
     tmp = Path(name)

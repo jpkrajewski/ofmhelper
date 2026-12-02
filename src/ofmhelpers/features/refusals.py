@@ -7,7 +7,7 @@ lazy from pydantic import BaseModel
 
 from ofmhelpers.db.devices.repository import DuplicateError
 from ofmhelpers.integrations.ai_providers.errors import InvalidInputError
-from ofmhelpers.integrations.downloaders.urls import NotALinkError
+from ofmhelpers.integrations.downloaders.errors import NotALinkError
 
 
 class RefusedError(ValueError):

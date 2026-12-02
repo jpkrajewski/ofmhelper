@@ -8,18 +8,20 @@ from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, SavedKeys
+from ofmhelpers.features.account.constants import account_constants
 from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 lazy from ofmhelpers.integrations.ai_providers.base import Provider
 lazy from ofmhelpers.integrations.ai_providers.tasks import ProviderTask
 
 logger = logging.getLogger(__name__)
 
-KEY_TAIL = 4
-SAVED_KEY = "use-saved-key"
-
 
 def key_tail(api_key: str) -> str | None:
-    return api_key[-KEY_TAIL:] if len(api_key) >= 2 * KEY_TAIL else None
+    return (
+        api_key[-account_constants().key_tail :]
+        if len(api_key) >= 2 * account_constants().key_tail
+        else None
+    )
 
 
 def _model_id(model: str) -> str:
@@ -47,8 +49,14 @@ class Keys(BaseModel):
         )
 
     def _own(self, provider: type[Provider]) -> list[str]:
-        found = [self.saved.get(slot.id) for slot in provider.key_slots()]
-        return [key for key in found if key]
+        found = []
+        for slot in provider.key_slots():
+            found.append(self.saved.get(slot.id))
+        keys_2: list[str] = []
+        for key in found:
+            if key:
+                keys_2.append(key)
+        return keys_2
 
     def _env(self, provider: type[Provider]) -> list[str]:
         if not self.admin:
@@ -62,7 +70,7 @@ class Keys(BaseModel):
 
     def for_run(self, provider: str, model: str, typed: str) -> str:
         cls = ProviderFactory().provider_class(provider)
-        typed = "" if typed.strip() == SAVED_KEY else typed.strip()
+        typed = "" if typed.strip() == account_constants().saved_key else typed.strip()
         known = [*self._own(cls), *self._env(cls)]
         if typed and typed not in known:
             return typed
@@ -95,8 +103,11 @@ def prefilled(user_id: int | None) -> MappingProxyType[str, str]:
     if user_id is None:
         return MappingProxyType(dict.fromkeys(names, ""))
     keys = Keys.of(user_id)
+    mapping = {}
+    for name in names:
+        mapping[name] = account_constants().saved_key if keys.prefill(name) else ""
     return MappingProxyType(
-        {name: SAVED_KEY if keys.prefill(name) else "" for name in names},
+        mapping,
     )
 
 

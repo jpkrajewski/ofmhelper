@@ -1,0 +1,13 @@
+# Copyright (C) 2026 jpkrajewski
+
+
+class XError(Exception): ...
+
+
+class XNotFoundError(XError): ...
+
+
+class XRateLimitedError(XError): ...
+
+
+class XUnavailableError(XError): ...

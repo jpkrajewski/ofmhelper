@@ -2,6 +2,7 @@
 
 import json
 import logging
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -9,9 +10,9 @@ from typing import NamedTuple
 import pytest
 
 from ofmhelpers.acting import Acting, Via, acting
+from ofmhelpers.constants import ofmhelpers_constants
 from ofmhelpers.log import configure_logging
 from ofmhelpers.monitoring import telemetry
-from ofmhelpers.redact import MASK
 
 API_KEY = "sk-" + "a1B2c3D4" * 6
 
@@ -80,8 +81,8 @@ def test_structured_context_is_preserved_and_secrets_are_masked(capsys):
     assert payload["context"] == {
         "job_id": "job-123",
         "attempt": 2,
-        "api_key": MASK,
-        "nested": {"refresh_token": MASK},
+        "api_key": ofmhelpers_constants().mask,
+        "nested": {"refresh_token": ofmhelpers_constants().mask},
     }
 
 
@@ -114,8 +115,8 @@ def test_non_native_context_values_are_redacted_before_serialization(capsys):
 
     payload = json.loads(capsys.readouterr().out.strip())
     assert payload["context"] == {
-        "path": f"/password/{MASK}",
-        "value": f"/files/ai/{MASK}",
+        "path": f"/password/{ofmhelpers_constants().mask}",
+        "value": f"/files/ai/{ofmhelpers_constants().mask}",
     }
 
 
@@ -127,7 +128,10 @@ def test_acting_request_path_is_redacted_after_context_is_added(capsys, path):
         logging.getLogger("ofmhelpers.test").info("request")
 
     payload = json.loads(capsys.readouterr().out.strip())
-    assert payload["context"]["ref"] == f"GET {path.rsplit('/', 1)[0]}/{MASK}"
+    assert (
+        payload["context"]["ref"]
+        == f"GET {path.rsplit('/', 1)[0]}/{ofmhelpers_constants().mask}"
+    )
 
 
 def test_tuple_subclasses_do_not_break_logging(capsys):
@@ -157,8 +161,11 @@ def test_message_and_exception_are_attached_and_redacted(capsys):
     payload = json.loads(capsys.readouterr().out.strip())
     assert "ValueError" in payload["exc"]
     assert API_KEY not in payload["exc"]
-    assert MASK in payload["exc"]
-    assert payload["msg"] == f"failed for https://example.test/?access_token={MASK}"
+    assert ofmhelpers_constants().mask in payload["exc"]
+    assert (
+        payload["msg"]
+        == f"failed for https://example.test/?access_token={ofmhelpers_constants().mask}"
+    )
 
 
 def test_repeated_configure_does_not_duplicate_handlers(capsys):
@@ -199,7 +206,10 @@ def test_uvicorn_logs_propagate_into_json_and_redact_query_secrets(capsys):
 
     payload = json.loads(capsys.readouterr().out.strip())
     assert payload["logger"] == "uvicorn.access"
-    assert payload["msg"] == f'GET /auth/callback?code={MASK}&next=/ HTTP/1.1" 200'
+    assert (
+        payload["msg"]
+        == f'GET /auth/callback?code={ofmhelpers_constants().mask}&next=/ HTTP/1.1" 200'
+    )
 
 
 def test_logfire_handler_is_null_without_a_token():
@@ -208,6 +218,6 @@ def test_logfire_handler_is_null_without_a_token():
 
 def test_logfire_handler_waits_for_telemetry_configuration(monkeypatch):
     monkeypatch.setenv("LOGFIRE_TOKEN", "pylf_v1_eu_test")
-    monkeypatch.setattr(telemetry, "_configured", [])
+    monkeypatch.setattr(telemetry, "_configured", threading.Event())
 
     assert isinstance(telemetry.logfire_handler(), logging.NullHandler)

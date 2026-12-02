@@ -6,6 +6,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
+from ofmhelpers.db.distribution.constants import distribution_constants
 from ofmhelpers.db.distribution.schema import (
     Channel,
     Failing,
@@ -28,7 +29,6 @@ from ofmhelpers.db.models import (
 )
 from ofmhelpers.db.session import session_scope
 
-_FINAL = 1_000_000
 _C = DistributionChannelRow
 _P = DistributionPostRow
 _M = DistributionPresetRow
@@ -83,12 +83,18 @@ class DistributionRepository:
     def channels_of(self, user_id: int) -> list[Channel]:
         with session_scope() as s:
             rows = s.scalars(select(_C).where(_C.user_id == user_id).order_by(_C.id))
-            return [_channel(r) for r in rows]
+            _channels: list[Channel] = []
+            for row_item in rows:
+                _channels.append(_channel(row_item))
+            return _channels
 
     def all_channels(self) -> list[Channel]:
         with session_scope() as s:
             rows = s.scalars(select(_C).order_by(_C.user_id, _C.id))
-            return [_channel(r) for r in rows]
+            _channels: list[Channel] = []
+            for row_item in rows:
+                _channels.append(_channel(row_item))
+            return _channels
 
     def channel(self, channel_id: int) -> Channel | None:
         with session_scope() as s:
@@ -107,7 +113,10 @@ class DistributionRepository:
                     UserRow.active.is_(True),
                 ),
             )
-            return [_channel(r) for r in rows]
+            _channels: list[Channel] = []
+            for row_item in rows:
+                _channels.append(_channel(row_item))
+            return _channels
 
     def cookies(self, channel_id: int) -> str:
         with session_scope() as s:
@@ -177,7 +186,10 @@ class DistributionRepository:
             rows = s.scalars(
                 select(_M.data).where(_M.user_id == user_id).order_by(_M.key),
             )
-            return [ModelPreset.model_validate(d) for d in rows]
+            model_validate_results: list[ModelPreset] = []
+            for row_item in rows:
+                model_validate_results.append(ModelPreset.model_validate(row_item))
+            return model_validate_results
 
     def preset_of(self, user_id: int, key: str) -> ModelPreset | None:
         with session_scope() as s:
@@ -203,7 +215,10 @@ class DistributionRepository:
                 .join(ShortLinkRow, ShortLinkRow.id == _M.link_id)
                 .where(_M.user_id == user_id),
             )
-            return [ModelLink(preset=k, link_id=i, url=u) for k, i, u in rows]
+            model_links_2: list[ModelLink] = []
+            for k, i, u in rows:
+                model_links_2.append(ModelLink(preset=k, link_id=i, url=u))
+            return model_links_2
 
     def set_model_link(self, user_id: int, key: str, link_id: int) -> None:
         with session_scope() as s:
@@ -249,22 +264,22 @@ class DistributionRepository:
             select(func.count())
             .where(
                 other.file_id == _P.file_id,
-                other.status.in_([PostStatus.published, PostStatus.publishing]),
+                other.status.in_([PostStatus.PUBLISHED, PostStatus.PUBLISHING]),
                 other.channel_id.in_(mates),
             )
             .scalar_subquery()
         )
-        retry = and_(_P.status == PostStatus.failed, _P.attempts < max_attempts)
+        retry = and_(_P.status == PostStatus.FAILED, _P.attempts < max_attempts)
         with session_scope() as s:
             row = s.scalars(
                 select(_P)
                 .where(
                     _P.channel_id == channel.id,
-                    or_(_P.status == PostStatus.queued, retry),
+                    or_(_P.status == PostStatus.QUEUED, retry),
                 )
                 .order_by(
                     pinned_elsewhere,
-                    _P.status != PostStatus.queued,
+                    _P.status != PostStatus.QUEUED,
                     func.random(),
                 )
                 .limit(1),
@@ -280,7 +295,7 @@ class DistributionRepository:
             select(other.id)
             .where(
                 other.channel_id == _P.channel_id,
-                other.status == PostStatus.published,
+                other.status == PostStatus.PUBLISHED,
                 other.published_at >= since,
             )
             .exists()
@@ -290,29 +305,32 @@ class DistributionRepository:
                 select(_P.channel_id, _P.error)
                 .where(
                     _P.channel_id.in_(channel_ids),
-                    _P.status == PostStatus.failed,
+                    _P.status == PostStatus.FAILED,
                     _P.started_at >= since,
                     ~went_up,
                 )
                 .distinct(_P.channel_id)
                 .order_by(_P.channel_id, _P.started_at.desc()),
             )
-            return [Failing(channel_id=c, error=e or "") for c, e in rows]
+            failings: list[Failing] = []
+            for c, e in rows:
+                failings.append(Failing(channel_id=c, error=e or ""))
+            return failings
 
     def last_published(self, channel_ids: list[int]) -> float | None:
         if not channel_ids:
             return None
         with session_scope() as s:
-            at = s.scalar(
+            s_item = s.scalar(
                 select(func.max(_P.published_at)).where(_P.channel_id.in_(channel_ids)),
             )
-            return _epoch(at)
+            return _epoch(s_item)
 
     def publishing(self, channel_id: int) -> bool:
         with session_scope() as s:
             found = s.scalar(
                 select(_P.id)
-                .where(_P.channel_id == channel_id, _P.status == PostStatus.publishing)
+                .where(_P.channel_id == channel_id, _P.status == PostStatus.PUBLISHING)
                 .limit(1),
             )
             return found is not None
@@ -323,10 +341,10 @@ class DistributionRepository:
                 update(_P)
                 .where(
                     _P.id == post_id,
-                    _P.status.in_([PostStatus.queued, PostStatus.failed]),
+                    _P.status.in_([PostStatus.QUEUED, PostStatus.FAILED]),
                 )
                 .values(
-                    status=PostStatus.publishing,
+                    status=PostStatus.PUBLISHING,
                     attempts=_P.attempts + 1,
                     started_at=func.now(),
                     title=title,
@@ -348,7 +366,7 @@ class DistributionRepository:
                 update(_P)
                 .where(_P.id == post_id)
                 .values(
-                    status=PostStatus.published,
+                    status=PostStatus.PUBLISHED,
                     remote_id=remote_id,
                     published_at=func.now(),
                     error=None,
@@ -356,13 +374,13 @@ class DistributionRepository:
             )
 
     def failed(self, post_id: int, error: str, *, final: bool = False) -> None:
-        values: dict[str, object] = {"status": PostStatus.failed, "error": error}
+        values: dict[str, object] = {"status": PostStatus.FAILED, "error": error}
         if final:
-            values["attempts"] = _FINAL
+            values["attempts"] = distribution_constants().final
         with session_scope() as s:
             s.execute(
                 update(_P)
-                .where(_P.id == post_id, _P.status == PostStatus.publishing)
+                .where(_P.id == post_id, _P.status == PostStatus.PUBLISHING)
                 .values(**values),
             )
 
@@ -374,15 +392,15 @@ class DistributionRepository:
                 .order_by(_P.started_at.desc())
                 .limit(n),
             ).all()
-        return len(last) == n and all(x == PostStatus.failed for x in last)
+        return len(last) == n and all(x == PostStatus.FAILED for x in last)
 
     def requeue(self, post_id: int, error: str) -> None:
         with session_scope() as s:
             s.execute(
                 update(_P)
-                .where(_P.id == post_id, _P.status == PostStatus.publishing)
+                .where(_P.id == post_id, _P.status == PostStatus.PUBLISHING)
                 .values(
-                    status=PostStatus.queued,
+                    status=PostStatus.QUEUED,
                     attempts=func.greatest(_P.attempts - 1, 0),
                     error=error,
                 ),
@@ -394,11 +412,11 @@ class DistributionRepository:
             done = s.execute(
                 update(_P)
                 .where(
-                    _P.status == PostStatus.publishing,
+                    _P.status == PostStatus.PUBLISHING,
                     _P.started_at < before,
                     or_(_P.job_id.is_(None), _P.job_id.not_in(alive or {""})),
                 )
-                .values(status=PostStatus.failed, error=error)
+                .values(status=PostStatus.FAILED, error=error)
                 .returning(_P.id),
             )
             return len(done.all())
@@ -418,13 +436,13 @@ class DistributionRepository:
             )
             for status, count, today in rows:
                 match PostStatus(status):
-                    case PostStatus.queued:
+                    case PostStatus.QUEUED:
                         found.queued = count
-                    case PostStatus.publishing:
+                    case PostStatus.PUBLISHING:
                         found.publishing = count
-                    case PostStatus.published:
+                    case PostStatus.PUBLISHED:
                         found.published = count
-                    case PostStatus.failed:
+                    case PostStatus.FAILED:
                         found.failed = count
                 found.today += today
         return found
@@ -439,7 +457,10 @@ class DistributionRepository:
                 .order_by(_P.started_at.desc(), _P.id.desc())
                 .limit(limit),
             )
-            return [_post(r) for r in rows]
+            _posts: list[Post] = []
+            for row_item in rows:
+                _posts.append(_post(row_item))
+            return _posts
 
     def pins_by_day(self, channel_ids: list[int], since: date) -> list[PinDay]:
         if not channel_ids:
@@ -449,8 +470,8 @@ class DistributionRepository:
         found: dict[tuple[int, str, date], PinDay] = {}
         with session_scope() as s:
             for column, status in (
-                (_P.published_at, PostStatus.published),
-                (_P.started_at, PostStatus.failed),
+                (_P.published_at, PostStatus.PUBLISHED),
+                (_P.started_at, PostStatus.FAILED),
             ):
                 day = func.date(func.timezone("UTC", column))
                 rows = s.execute(
@@ -473,8 +494,15 @@ class DistributionRepository:
                         (channel_id, preset, on),
                         PinDay(channel_id=channel_id, preset=preset, day=on),
                     )
-                    if status is PostStatus.published:
+                    if status is PostStatus.PUBLISHED:
                         entry.published, entry.ig = n, ig
                     else:
                         entry.failed = n
-        return sorted(found.values(), key=lambda d: (d.day, d.channel_id, d.preset))
+        return sorted(
+            found.values(),
+            key=lambda found_item: (
+                found_item.day,
+                found_item.channel_id,
+                found_item.preset,
+            ),
+        )

@@ -4,8 +4,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.db.drive_folders.schema import DriveFile
 
-SHEET_MIME = "application/vnd.google-apps.spreadsheet"
-
 
 class DriveRow(BaseModel):
     model_config = ConfigDict(extra="allow", populate_by_name=True)

@@ -14,9 +14,9 @@ from ofmhelpers.config.settings import AccountsSettings
 from ofmhelpers.db.models import AccountSnapshotRow, TrackedPostRow
 from ofmhelpers.db.session import session_scope
 from ofmhelpers.db.tracked_accounts import repository as tracked_accounts_repository
+from ofmhelpers.db.tracked_accounts.constants import tracked_accounts_constants
 from ofmhelpers.db.tracked_accounts.models import AddAccounts
 from ofmhelpers.db.tracked_accounts.schema import (
-    NO_CREATOR,
     AccountHistory,
     AccountQuery,
     AccountSort,
@@ -247,7 +247,7 @@ def test_creator_name_cannot_look_like_the_none_filter(client):
     track("instagram", "a")
     r = client.post(
         "/accounts/creator",
-        json={"ids": [_id("a")], "creator": NO_CREATOR},
+        json={"ids": [_id("a")], "creator": tracked_accounts_constants().no_creator},
     )
     assert r.status_code == 422
 
@@ -581,6 +581,29 @@ def test_a_renamed_account_merges_into_its_history(clock):
         assert s.query(TrackedPostRow).count() == 2
 
 
+def test_merging_two_accounts_with_posts_keeps_every_post_under_the_older(clock):
+    track("instagram", "old")
+    old_id = _id("old")
+    now = clock.now
+    _scan_as("old", "pk1", now, _post("a", 3 * DAY, now, views=10))
+    untrack([old_id])
+    track("instagram", "new")
+    new_id = _id("new")
+    _scan("new", now, _post("b", 2 * DAY, now, views=5))
+    clock.now += 3600
+    _scan_as("new", "pk1", clock.now, _post("c", 3600, clock.now, views=1))
+
+    [account] = list_accounts()
+    assert account.id == old_id
+    assert _kept("new") == {"a": 10, "b": 5, "c": 1}
+    with session_scope() as s:
+        owners = {
+            post.post_id: post.account_id for post in s.query(TrackedPostRow).all()
+        }
+    assert owners == {"a": old_id, "b": old_id, "c": old_id}
+    assert new_id not in owners.values()
+
+
 def test_failing_accounts_back_off_and_recover(clock):
     track("instagram", "aa")
     a = _id("aa")
@@ -676,7 +699,7 @@ def test_clicking_the_current_sort_flips_its_order(client, three):
 def test_filters(client, three):
     assert _handles(client, q="b") == ["bb"]
     assert _handles(client, creator="Yuki") == ["bb", "aa"]
-    assert _handles(client, creator=NO_CREATOR) == ["cc"]
+    assert _handles(client, creator=tracked_accounts_constants().no_creator) == ["cc"]
     assert _handles(client, status="active") == ["bb", "cc", "aa"]
     assert _handles(client, status="private") == []
     assert _handles(client, platform="instagram") == ["bb", "cc", "aa"]

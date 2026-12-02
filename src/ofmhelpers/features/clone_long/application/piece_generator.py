@@ -6,7 +6,7 @@ from pathlib import Path
 from ofmhelpers.config import settings
 from ofmhelpers.features.clone_long.constants import clone_long_constants
 from ofmhelpers.features.clone_long.domain.enums import PieceState
-from ofmhelpers.features.clone_long.domain.exceptions import (
+from ofmhelpers.features.clone_long.errors import (
     AssemblyError,
     GenerationRefusedError,
     GenerationUnavailableError,

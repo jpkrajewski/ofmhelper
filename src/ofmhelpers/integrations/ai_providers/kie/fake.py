@@ -10,13 +10,13 @@ lazy from collections.abc import Mapping
 lazy import requests
 
 from ofmhelpers.config import settings
+from ofmhelpers.integrations.ai_providers.kie.constants import kie_constants
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
 from ofmhelpers.utils.sequence import IdSequence
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
 
 FAKE_KEY = "fake-kie-key"
-RESULT_HOST = "fake-results.kie.ai"
 _DENIED = {"code": 401, "msg": "You do not have access permissions"}
 
 
@@ -41,7 +41,9 @@ class FakeKie:
                 "success": True,
                 "code": 200,
                 "msg": "File uploaded successfully",
-                "data": {"downloadUrl": f"https://{RESULT_HOST}/uploads/{number}"},
+                "data": {
+                    "downloadUrl": f"https://{kie_constants().result_host}/uploads/{number}",
+                },
             },
         )
 
@@ -74,7 +76,11 @@ class FakeKie:
             data |= {
                 "state": "success",
                 "resultJson": json.dumps(
-                    {"resultUrls": [f"https://{RESULT_HOST}/results/{task_id}.{ext}"]},
+                    {
+                        "resultUrls": [
+                            f"https://{kie_constants().result_host}/results/{task_id}.{ext}",
+                        ],
+                    },
                 ),
                 "creditsConsumed": 12.5,
                 "costTime": 1200,
@@ -132,9 +138,9 @@ class KieApiHandler(FakeHandler):
 
 
 def routes() -> list[FakeRoute]:
-    s = settings.kieai
-    hosts = {urlsplit(s.jobs_base).hostname, urlsplit(s.upload_base).hostname}
+    kieai = settings.kieai
+    hosts = {urlsplit(kieai.jobs_base).hostname, urlsplit(kieai.upload_base).hostname}
     return [
         *(FakeRoute(host=host, handler=KieApiHandler()) for host in hosts if host),
-        FakeRoute(host=RESULT_HOST, handler=KieFilesHandler()),
+        FakeRoute(host=kie_constants().result_host, handler=KieFilesHandler()),
     ]

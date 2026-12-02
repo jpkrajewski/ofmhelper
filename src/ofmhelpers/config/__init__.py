@@ -87,8 +87,8 @@ class Settings:
     def _group(self, cls: type[_Group]) -> _Group:
         inputs = self._inputs(cls)
         built = self._built.get(cls)
-        if built is not None and built[0] == inputs:
-            return built[1]  # type: ignore[return-value]
+        if built is not None and built[0] == inputs and isinstance(built[1], cls):
+            return built[1]
         made = cls()
         self._built[cls] = (inputs, made)
         return made

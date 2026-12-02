@@ -14,8 +14,8 @@ from ofmhelpers.integrations.apify import (
     RunStatus,
     by_credit,
 )
+from ofmhelpers.integrations.apify.constants import apify_constants
 from ofmhelpers.integrations.apify.x import (
-    MOCK_TWEET,
     ApifyTweet,
     ApifyTweetAuthor,
     TweetSearchInput,
@@ -25,8 +25,8 @@ from ofmhelpers.integrations.socials.models import (
     AccountStats,
     PostStat,
 )
+from ofmhelpers.integrations.socials.platforms.constants import platforms_constants
 from ofmhelpers.integrations.socials.platforms.instagram_apify import (
-    DAY_S,
     one_apify_batch,
     parsed_items,
 )
@@ -38,9 +38,6 @@ from ofmhelpers.integrations.socials.sources import (
 )
 
 logger = logging.getLogger(__name__)
-
-_SMALL_AVATAR = "_normal."
-_BIG_AVATAR = "_400x400."
 
 
 def _not_saved(_key: str, _stats: AccountStats) -> None:
@@ -69,7 +66,21 @@ def _stats(
     tweets: list[ApifyTweet],
     window: _Window,
 ) -> AccountStats:
-    unique = {t.id: t for t in tweets}
+    unique = {}
+    for tweet in tweets:
+        unique[tweet.id] = tweet
+    posts = []
+    for unique_item in unique.values():
+        if unique_item.created_at is not None:
+            posts.append(
+                PostStat(
+                    id=unique_item.id,
+                    url=f"https://x.com/{handle}/status/{unique_item.id}",
+                    views=unique_item.views or 0,
+                    posted_at=unique_item.created_at.timestamp(),
+                    thumbnail_url=unique_item.thumbnail_url,
+                ),
+            )
     return AccountStats(
         profile=AccountProfile(
             handle=handle,
@@ -79,19 +90,12 @@ def _stats(
             following=author.following,
             is_private=bool(author.protected),
             is_verified=author.is_blue_verified,
-            avatar_url=author.profile_picture.replace(_SMALL_AVATAR, _BIG_AVATAR),
+            avatar_url=author.profile_picture.replace(
+                platforms_constants().small_avatar,
+                platforms_constants().big_avatar,
+            ),
         ),
-        posts=[
-            PostStat(
-                id=t.id,
-                url=f"https://x.com/{handle}/status/{t.id}",
-                views=t.views or 0,
-                posted_at=t.created_at.timestamp(),
-                thumbnail_url=t.thumbnail_url,
-            )
-            for t in unique.values()
-            if t.created_at is not None
-        ],
+        posts=posts,
         complete=False,
         since=None if window.capped else window.since,
         scanned_at=window.now,
@@ -163,13 +167,13 @@ class ApifyXSource(AccountSource):
 
     @staticmethod
     def _read(client: ApifyClient, handle: str) -> AccountStats | None:
-        s = settings.accounts
+        accounts = settings.accounts
         now = time.time()
-        since = now - s.apify_days * DAY_S
+        since = now - accounts.apify_days * platforms_constants().day_s
         run = client.run(
-            s.apify_x_actor,
+            accounts.apify_x_actor,
             tweet_input(handle, since),
-            s.apify_run_timeout_s,
+            accounts.apify_run_timeout_s,
         )
         if run.status not in (RunStatus.SUCCEEDED, RunStatus.TIMED_OUT):
             logger.warning(
@@ -182,12 +186,19 @@ class ApifyXSource(AccountSource):
             )
             return None
         items = client.items(run)
-        rows = sum(1 for i in items if (i.model_extra or {}).get("type") != MOCK_TWEET)
-        tweets = [
-            t
-            for t in parsed_items(items, ApifyTweet, "tweet")
-            if t.own_post and t.author and t.author.user_name.lower() == handle
-        ]
+        rows = sum(
+            1
+            for i in items
+            if (i.model_extra or {}).get("type") != apify_constants().mock_tweet
+        )
+        tweets = []
+        for each_t in parsed_items(items, ApifyTweet, "tweet"):
+            if (
+                each_t.own_post
+                and each_t.author
+                and each_t.author.user_name.lower() == handle
+            ):
+                tweets.append(each_t)
         logger.info(
             "apify key %s: @%s %d posts of %d rows, run %s %s, $%.4f",
             client.key_hint,
@@ -198,9 +209,9 @@ class ApifyXSource(AccountSource):
             run.status,
             run.cost_usd,
         )
-        newest = max(tweets, key=lambda t: t.posted_at, default=None)
+        newest = max(tweets, key=lambda tweet: tweet.posted_at, default=None)
         if newest is None or newest.author is None or not newest.author.id:
             return None
-        capped = run.status == RunStatus.TIMED_OUT or rows >= s.apify_x_max_items
+        capped = run.status == RunStatus.TIMED_OUT or rows >= accounts.apify_x_max_items
         window = _Window(since=since, now=now, capped=capped)
         return _stats(handle, newest.author, tweets, window)

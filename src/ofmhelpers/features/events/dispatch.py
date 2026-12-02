@@ -12,6 +12,7 @@ from ofmhelpers.cache import JobQueue, QueueName, get_redis
 from ofmhelpers.config import settings
 from ofmhelpers.db.event_targets import store as event_targets
 from ofmhelpers.db.users import store as users
+from ofmhelpers.features.events.constants import events_constants
 from ofmhelpers.integrations.senders import SendError, senders
 from ofmhelpers.integrations.senders.schema import Event
 lazy from ofmhelpers.integrations.senders import Sender
@@ -19,7 +20,6 @@ lazy from ofmhelpers.integrations.senders import Sender
 logger = logging.getLogger(__name__)
 
 _sleep = time.sleep
-_SLOT_S = 48 * 3600
 
 
 def _off() -> set[str]:
@@ -142,7 +142,7 @@ class Delivery:
         if held_ref and held_at and float(held_at) > found.at:
             self._delete(ref)
             return
-        redis.set(slot, f"{found.at}|{ref}", ex=_SLOT_S)
+        redis.set(slot, f"{found.at}|{ref}", ex=events_constants().slot_s)
         if held_ref and held_ref != ref:
             self._delete(held_ref)
 
@@ -165,10 +165,9 @@ class Delivery:
                 span.set_attribute("outcome", "gave_up" if gave_up else "retry")
                 if exc.permanent:
                     logger.exception(
-                        "event %s: %s gave up: %s",
+                        "event %s: %s gave up",
                         found.name,
                         sender.name,
-                        exc,  # noqa: TRY401
                     )
                     return
                 log = logger.error if gave_up else logger.warning

@@ -18,12 +18,12 @@ from ofmhelpers.db.clone_from_links import store as clone_from_links
 from ofmhelpers.db.jobs.schema import Job, ResultFile
 from ofmhelpers.db.jobs.store import create_job, get_job
 from ofmhelpers.features.clone import run as clone_run
-from ofmhelpers.features.clone_links import job as clone_links_job
 from ofmhelpers.features.clone_links import run as run_module
 from ofmhelpers.features.clone_links.constants import (
     CloneLinksTask,
     clone_links_constants,
 )
+from ofmhelpers.features.clone_links.errors import RunGoneError
 from ofmhelpers.features.clone_links.stop import stop_batch, stopped
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.jobs.schema import error_reason
@@ -33,8 +33,9 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderNoCreditsError,
     ProviderUnavailableError,
 )
+from ofmhelpers.integrations.ai_providers.kie.constants import kie_constants
 from ofmhelpers.integrations.ai_providers.kie.fake import FAKE_KEY as KIE_KEY
-from ofmhelpers.integrations.ai_providers.kie.fake import RESULT_HOST, fake_kie
+from ofmhelpers.integrations.ai_providers.kie.fake import fake_kie
 from ofmhelpers.integrations.downloaders.models import DownloadResult
 from ofmhelpers.media import exports as exports_module
 from ofmhelpers.media import fake_media
@@ -223,7 +224,7 @@ def test_no_credits_fails_the_rest_of_its_generate_without_downloading(
     def empty(*_a, **_k):
         raise ProviderNoCreditsError(message, provider="kie.ai")
 
-    monkeypatch.setattr(clone_links_job, "run_clone", empty)
+    monkeypatch.setattr(run_module, "clone_video", empty)
 
     queued = run(ann, [REEL, OTHER])
 
@@ -240,17 +241,18 @@ def test_no_credits_fails_the_rest_of_its_generate_without_downloading(
 
 
 def test_a_run_whose_job_is_gone_downloads_and_pays_nothing(downloads, tmp_path):
-    with pytest.raises(run_module.RunGoneError):
+    with pytest.raises(RunGoneError):
         run_module.run_clone_link(
-            "gone",
-            KIE_KEY,
-            str(tmp_path),
-            link=REEL,
-            provider="kie",
-            prompt="p",
-            resolution="720P",
-            reference_images=[],
-            run_clone=clone._run_clone,
+            run_module.CloneLinkRun(
+                job_id="gone",
+                api_key=KIE_KEY,
+                assets_root=str(tmp_path),
+                link=REEL,
+                provider="kie",
+                prompt="p",
+                resolution="720P",
+                reference_images=[],
+            ),
         )
 
     assert downloads == []
@@ -325,20 +327,20 @@ def test_a_photo_post_has_no_video(ann, tmp_path):
 
 def _hosted_only(monkeypatch):
 
-    def hosted(job_id, api_key, _assets_root, provider, model, **_values):
+    def hosted(job_id, api_key, _assets_root, call):
         tasks.remember(
             tasks.ProviderTask(
                 job_id=job_id,
-                provider=provider,
-                model=model,
+                provider=call.provider,
+                model=call.model,
                 task_id="fake-task-hosted",
                 api_key=api_key,
             ),
         )
-        url = f"https://{RESULT_HOST}/results/hosted-{job_id}.mp4"
+        url = f"https://{kie_constants().result_host}/results/hosted-{job_id}.mp4"
         return [ResultFile(name=f"hosted-{job_id}.mp4", path=None, remote_url=url)]
 
-    monkeypatch.setattr(clone_run, "run_ai", hosted)
+    monkeypatch.setattr(clone_run, "generate_ai", hosted)
 
 
 def test_a_result_only_hosted_is_saved_here_and_reviewed(ann, monkeypatch):

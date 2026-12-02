@@ -2,7 +2,8 @@
 
 import pytest
 
-from ofmhelpers.integrations.downloaders.urls import NotALinkError, read_links
+from ofmhelpers.integrations.downloaders.errors import NotALinkError
+from ofmhelpers.integrations.downloaders.urls import read_links
 
 A = "https://www.instagram.com/reel/abc/"
 B = "https://www.instagram.com/reel/def/"

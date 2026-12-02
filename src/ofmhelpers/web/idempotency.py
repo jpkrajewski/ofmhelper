@@ -5,46 +5,34 @@ import json
 import logging
 from collections.abc import Callable, Coroutine
 from http import HTTPStatus
-from typing import Annotated, Any, cast, override
+from typing import Annotated, Any, override
 
 from fastapi import Depends, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.routing import APIRoute
+from pydantic import JsonValue, TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
-lazy from pydantic import JsonValue
 lazy from starlette.datastructures import UploadFile
 
 from ofmhelpers.db.idempotency_keys.schema import Asked, Held, Outcome
 from ofmhelpers.features.idempotency import service as idempotency
 from ofmhelpers.features.refusals import RefusedError
+from ofmhelpers.web.constants import web_constants
 from ofmhelpers.web.exceptions import REFUSALS
 from ofmhelpers.web.middleware import AuthMiddleware
 
 logger = logging.getLogger(__name__)
 
-HEADER = "Idempotency-Key"
-REPLAYED = "Idempotent-Replayed"
-KEY_MAX = 255
-FILE_SAMPLE = 64 * 1024
-RAW_MAX = 64 * 1024
-TOO_LARGE = "Answer too large to replay. The action already ran."
-NO_KEY = "Send an Idempotency-Key header, one per action"
-BUSY = "This request is still being handled"
-ABANDONED = "This request did not finish. Reload the page and try again."
-CRASHED = "Something went wrong. Reload the page and try again."
-MISMATCH = "This Idempotency-Key was used for a different request"
-_FORMS = ("multipart/form-data", "application/x-www-form-urlencoded")
-
 Handler = Callable[[Request], Coroutine[Any, Any, Response]]
 
 
 def _key_required(
-    idempotency_key: Annotated[str | None, Header(alias=HEADER)] = None,
+    idempotency_key: Annotated[str | None, Header(alias=web_constants().header)] = None,
 ) -> None:
-    if not idempotency_key or len(idempotency_key) > KEY_MAX:
-        raise RefusedError(NO_KEY)
+    if not idempotency_key or len(idempotency_key) > web_constants().key_max:
+        raise RefusedError(web_constants().no_key)
 
 
 Idempotent = Depends(_key_required)
@@ -58,15 +46,18 @@ def _field(name: str, value: str | UploadFile) -> str:
     if isinstance(value, str):
         return json.dumps([name, value])
     value.file.seek(0)
-    head = hashlib.sha256(value.file.read(FILE_SAMPLE)).hexdigest()
+    head = hashlib.sha256(value.file.read(web_constants().file_sample)).hexdigest()
     value.file.seek(0)
     return json.dumps([name, f"file:{value.filename}:{value.size}:{head}"])
 
 
 async def _fields(request: Request) -> list[str]:
-    if request.headers.get("content-type", "").startswith(_FORMS):
+    if request.headers.get("content-type", "").startswith(web_constants().forms):
         form = await request.form()
-        return [_field(name, value) for name, value in form.multi_items()]
+        _fields_2: list[str] = []
+        for name, value in form.multi_items():
+            _fields_2.append(_field(name, value))
+        return _fields_2
     return [(await request.body()).decode(errors="replace")]
 
 
@@ -77,9 +68,6 @@ async def _asked(request: Request, key: str) -> Asked:
         path=f"{request.method} {request.url.path}",
         fingerprint=idempotency.fingerprint(await _fields(request)),
     )
-
-
-RAW = "__idempotent_raw__"
 
 
 def _is_json(response: Response) -> bool:
@@ -109,7 +97,9 @@ def _try_again(response: Response) -> bool:
 
 
 def _raw_envelope(text: str, response: Response) -> JsonValue:
-    return {RAW: {"text": text, "media_type": response.media_type or ""}}
+    return {
+        web_constants().raw: {"text": text, "media_type": response.media_type or ""},
+    }
 
 
 def _stored_body(response: Response, raw: bytes | None) -> JsonValue:
@@ -117,12 +107,12 @@ def _stored_body(response: Response, raw: bytes | None) -> JsonValue:
         return _raw_envelope("", response)
     if _is_json(response):
         try:
-            return cast("JsonValue", json.loads(raw))
-        except ValueError:
+            return TypeAdapter(JsonValue).validate_json(raw)
+        except ValidationError:
             logger.warning("idempotency: answer is not valid JSON", exc_info=True)
-    if len(raw) > RAW_MAX:
+    if len(raw) > web_constants().raw_max:
         logger.warning("idempotency: answer of %s bytes too large to keep", len(raw))
-        return _raw_envelope(TOO_LARGE, response)
+        return _raw_envelope(web_constants().too_large, response)
     return _raw_envelope(raw.decode(errors="replace"), response)
 
 
@@ -144,7 +134,12 @@ async def _keep(held: Held, response: Response) -> None:
 
 async def _finish_crashed(held: Held) -> None:
     crashed = HTTPStatus.INTERNAL_SERVER_ERROR
-    await run_in_threadpool(idempotency.finish, held, crashed, {"detail": CRASHED})
+    await run_in_threadpool(
+        idempotency.finish,
+        held,
+        crashed,
+        {"detail": web_constants().crashed},
+    )
 
 
 def _refused(exc: BaseException) -> bool:
@@ -184,8 +179,11 @@ async def _first(handle: Handler, request: Request, held: Held) -> Response:
 def _replayed(status: int | None, body: JsonValue) -> Response:
     stored = status or HTTPStatus.OK
     code = HTTPStatus.OK if stored < HTTPStatus.MULTIPLE_CHOICES else stored
-    headers = {REPLAYED: "true"}
-    if isinstance(body, dict) and isinstance(raw := body.get(RAW), dict):
+    headers = {web_constants().replayed: "true"}
+    if isinstance(body, dict) and isinstance(
+        raw := body.get(web_constants().raw),
+        dict,
+    ):
         return Response(
             str(raw["text"]),
             status_code=stored,
@@ -196,8 +194,8 @@ def _replayed(status: int | None, body: JsonValue) -> Response:
 
 
 async def _answered(handle: Handler, request: Request) -> Response:
-    key = request.headers.get(HEADER)
-    if not key or len(key) > KEY_MAX:
+    key = request.headers.get(web_constants().header)
+    if not key or len(key) > web_constants().key_max:
         return await handle(request)
     asked = await _asked(request, key)
     claimed = await run_in_threadpool(idempotency.claim, asked)
@@ -213,13 +211,13 @@ async def _answered(handle: Handler, request: Request) -> Response:
         return _replayed(claimed.response_status, claimed.response_body)
     if claimed.outcome is Outcome.BUSY:
         return JSONResponse(
-            {"detail": BUSY},
+            {"detail": web_constants().busy},
             status_code=409,
             headers={"Retry-After": "1"},
         )
     if claimed.outcome is Outcome.ABANDONED:
-        return JSONResponse({"detail": ABANDONED}, status_code=409)
-    return JSONResponse({"detail": MISMATCH}, status_code=400)
+        return JSONResponse({"detail": web_constants().abandoned}, status_code=409)
+    return JSONResponse({"detail": web_constants().mismatch}, status_code=400)
 
 
 class IdempotentRoute(APIRoute):

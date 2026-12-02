@@ -4,7 +4,7 @@ import argparse
 
 from ofmhelpers.db.audit_log import store as audit_log
 from ofmhelpers.log import configure_logging
-lazy from ofmhelpers.db.audit_log.schema import AuditEntry
+lazy from ofmhelpers.db.audit_log.models import AuditEntry
 
 
 def _found(args: argparse.Namespace) -> list[AuditEntry]:

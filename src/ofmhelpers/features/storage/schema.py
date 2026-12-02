@@ -44,6 +44,12 @@ class _UploadFile(BaseModel):
     path: Path
 
 
+class JobFile(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    job_id: str
+    index: int
+
+
 class _AccountFolder(BaseModel):
     model_config = ConfigDict(frozen=True)
     folder_id: str

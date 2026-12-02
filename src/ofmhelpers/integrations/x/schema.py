@@ -2,8 +2,7 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SNOWFLAKE_EPOCH_MS = 1288834974657
-_SNOWFLAKE_TIME_SHIFT = 22
+from ofmhelpers.integrations.x.constants import x_constants
 
 
 class _Page(BaseModel):
@@ -59,7 +58,9 @@ class PostResult(_Page):
     def posted_ms(self) -> int:
         if self.details.created_at_ms:
             return self.details.created_at_ms
-        return (int(self.rest_id) >> _SNOWFLAKE_TIME_SHIFT) + SNOWFLAKE_EPOCH_MS
+        return (
+            int(self.rest_id) >> x_constants().schema_snowflake_time_shift
+        ) + x_constants().snowflake_epoch_ms
 
 
 class _PostResults(_Page):
@@ -105,15 +106,17 @@ class UserResult(_Page):
     def posts(self) -> list[PostResult]:
         if self.originals is None:
             return []
-        return [
-            entry.content.content.tweet_results.result.own
-            for step in self.originals.timeline.instructions
-            for entry in step.entries
-            if entry.content.content
-            and entry.content.content.tweet_results
-            and entry.content.content.tweet_results.result
-            and entry.content.content.tweet_results.result.own.rest_id.isdigit()
-        ]
+        owns: list[PostResult] = []
+        for step in self.originals.timeline.instructions:
+            for entry in step.entries:
+                if (
+                    entry.content.content
+                    and entry.content.content.tweet_results
+                    and entry.content.content.tweet_results.result
+                    and entry.content.content.tweet_results.result.own.rest_id.isdigit()
+                ):
+                    owns.append(entry.content.content.tweet_results.result.own)
+        return owns
 
 
 class _ByName(_Page):

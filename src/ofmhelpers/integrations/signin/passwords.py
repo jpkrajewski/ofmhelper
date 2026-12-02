@@ -10,12 +10,9 @@ from functools import lru_cache
 from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
+from ofmhelpers.integrations.signin.constants import signin_constants
 
 _N, _R, _P = 2**17, 8, 1
-_SALT_BYTES = 16
-_KEY_BYTES = 32
-_PARTS = 6
-_MAXMEM = 256 * 1024 * 1024
 
 
 def _b64(data: bytes) -> str:
@@ -35,21 +32,21 @@ def _derive(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
             n=n,
             r=r,
             p=p,
-            maxmem=_MAXMEM,
-            dklen=_KEY_BYTES,
+            maxmem=signin_constants().maxmem,
+            dklen=signin_constants().key_bytes,
         )
 
 
 def hash_password(password: str) -> str:
-    salt = secrets.token_bytes(_SALT_BYTES)
+    salt = secrets.token_bytes(signin_constants().salt_bytes)
     key = _derive(password, salt, _N, _R, _P)
     return f"scrypt${_N}${_R}${_P}${_b64(salt)}${_b64(key)}"
 
 
 def verify_password(password: str, stored: str) -> bool:
     parts = stored.split("$")
-    if len(parts) != _PARTS or parts[0] != "scrypt":
-        _derive(password, b"\0" * _SALT_BYTES, _N, _R, _P)
+    if len(parts) != signin_constants().parts or parts[0] != "scrypt":
+        _derive(password, b"\0" * signin_constants().salt_bytes, _N, _R, _P)
         return False
     try:
         n, r, p = int(parts[1]), int(parts[2]), int(parts[3])

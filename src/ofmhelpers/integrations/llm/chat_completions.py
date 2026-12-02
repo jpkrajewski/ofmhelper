@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ofmhelpers.config import settings
 from ofmhelpers.config.types import ImageLimits
 from ofmhelpers.integrations.llm.base import LLMProvider
+from ofmhelpers.integrations.llm.constants import llm_constants
 from ofmhelpers.integrations.llm.errors import (
     LLMAuthError,
     LLMConfigError,
@@ -37,23 +38,7 @@ from ofmhelpers.media.image_fit import fitted
 lazy from ofmhelpers.integrations.llm.models import Prompt
 
 _AUTH = (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
-_JSON_ONLY = "Reply with one JSON object that follows this JSON Schema, nothing else:"
-_BAD_JSON = "json_validate_failed"
 _TRANSIENT = (HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.CONFLICT)
-_NOT_STRICT = frozenset(
-    {
-        "$defs",
-        "default",
-        "examples",
-        "format",
-        "maxItems",
-        "maxLength",
-        "minItems",
-        "minLength",
-        "pattern",
-        "title",
-    },
-)
 
 
 class StrictSchema(BaseModel):
@@ -62,7 +47,7 @@ class StrictSchema(BaseModel):
     json_schema: dict[str, Any] = Field(serialization_alias="schema")
 
 
-def strict_schema(answer: type[BaseModel]) -> StrictSchema:  # noqa: C901
+def strict_schema(answer: type[BaseModel]) -> StrictSchema:
     schema = answer.model_json_schema()
     defs = schema.get("$defs", {})
 
@@ -79,14 +64,11 @@ def strict_schema(answer: type[BaseModel]) -> StrictSchema:  # noqa: C901
             node.update(target)
             walk(node)
             return
-        for key in [key for key in node if key in _NOT_STRICT]:
-            del node[key]
+        for key in tuple(node):
+            if key in llm_constants().not_strict:
+                del node[key]
         for key, value in node.items():
-            if key == "properties":
-                for sub in value.values():
-                    walk(sub)
-            else:
-                walk(value)
+            walk(list(value.values()) if key == "properties" else value)
         if node.get("type") == "object":
             node["required"] = list(node.get("properties", {}))
             node["additionalProperties"] = False
@@ -167,16 +149,16 @@ class ChatCompletionsLLM(LLMProvider):
         schema = strict_schema(answer)
         temperature = self._temperature(prompt)
         with tempfile.TemporaryDirectory(prefix="llm-img-") as work:
+            model_dump_results = []
+            for message in self._messages(
+                prompt,
+                schema.json_schema,
+                Path(work),
+            ):
+                model_dump_results.append(message.model_dump())
             body = {
                 "model": self.model,
-                "messages": [
-                    message.model_dump()
-                    for message in self._messages(
-                        prompt,
-                        schema.json_schema,
-                        Path(work),
-                    )
-                ],
+                "messages": model_dump_results,
                 **({} if temperature is None else {"temperature": temperature}),
                 "response_format": {
                     "type": "json_schema",
@@ -188,7 +170,7 @@ class ChatCompletionsLLM(LLMProvider):
             with self._client(timeout_s) as client:
                 response = client.post("/chat/completions", json=body)
         except httpx.HTTPError as exc:
-            msg = f"{self.label}: {type(exc).__name__}"
+            msg = f"{self.label}: no answer"
             raise LLMUnavailableError(msg, detail=str(exc)) from exc
         if response.is_error:
             raise self._mapped(response)
@@ -200,8 +182,12 @@ class ChatCompletionsLLM(LLMProvider):
         schema: dict[str, Any],
         work: Path,
     ) -> list[ChatMessage]:
-        content = [self._part(p, work) for p in prompt.parts]
-        shape = f"{_JSON_ONLY}\n{json.dumps(schema, separators=(',', ':'))}"
+        content = []
+        for part_item in prompt.parts:
+            content.append(self._part(part_item, work))
+        shape = (
+            f"{llm_constants().json_only}\n{json.dumps(schema, separators=(',', ':'))}"
+        )
         system = "\n\n".join(filter(None, (prompt.system, shape)))
         return [
             ChatMessage(role="system", content=system),
@@ -215,8 +201,8 @@ class ChatCompletionsLLM(LLMProvider):
     ) -> TextContent | ImageContent:
         if isinstance(part, TextPart):
             return TextContent(text=part.text)
-        s = settings.llm
-        limits = ImageLimits(max_bytes=s.image_max_bytes, max_side=s.image_max_side)
+        llm = settings.llm
+        limits = ImageLimits(max_bytes=llm.image_max_bytes, max_side=llm.image_max_side)
         try:
             image = fitted(part.path, work, limits)
             data = base64.b64encode(image.read_bytes()).decode()
@@ -254,7 +240,7 @@ class ChatCompletionsLLM(LLMProvider):
         detail = f"{code} {error_code}: {message}" + (
             f"\ngenerated: {generated[:2000]}" if generated else ""
         )
-        if error_code == _BAD_JSON:
+        if error_code == llm_constants().bad_json:
             return LLMOutputError(f"{self.label} answered in the wrong shape", detail)
         if code in _AUTH:
             return LLMAuthError(self.label, detail)

@@ -3,10 +3,8 @@
 from pydantic import BaseModel
 
 from ofmhelpers.config import settings
+from ofmhelpers.features.legal.constants import legal_constants
 from ofmhelpers.integrations.signin.google import DRIVE_SCOPES as SCOPES
-
-UPDATED = "8 November 2026"
-TELEGRAM = "https://t.me/ascendonboard"
 
 
 class PageView(BaseModel):
@@ -18,8 +16,8 @@ class PageView(BaseModel):
 
 def page_view() -> PageView:
     return PageView(
-        updated=UPDATED,
+        updated=legal_constants().updated,
         contact_email=settings.web.contact_email,
-        telegram=TELEGRAM,
+        telegram=legal_constants().telegram,
         drive_scopes=SCOPES,
     )

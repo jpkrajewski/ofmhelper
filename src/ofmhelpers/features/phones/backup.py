@@ -10,13 +10,10 @@ from ofmhelpers.db.encrypted import decrypt, encrypt
 from ofmhelpers.db.phone_revisions import store
 from ofmhelpers.db.phone_revisions.schema import DumpLoaded, DumpWritten, PhoneDump
 from ofmhelpers.features.assets.store import uploads_root
+from ofmhelpers.features.phones.constants import phones_constants
 from ofmhelpers.log import configure_logging
 
 logger = logging.getLogger(__name__)
-
-_PREFIX = "phones-"
-_SUFFIX = ".json.enc"
-_MARKER = "last-revision"
 
 
 def backups_dir() -> Path:
@@ -25,7 +22,7 @@ def backups_dir() -> Path:
 
 def _written(folder: Path) -> int:
     try:
-        return int((folder / _MARKER).read_text(encoding="ascii"))
+        return int((folder / phones_constants().marker).read_text(encoding="ascii"))
     except FileNotFoundError:
         logger.debug("phones backup: none written in %s yet", folder, exc_info=True)
         return -1
@@ -35,7 +32,9 @@ def _written(folder: Path) -> int:
 
 
 def _drop_old(folder: Path, keep: int) -> None:
-    files = sorted(folder.glob(f"{_PREFIX}*{_SUFFIX}"))
+    files = sorted(
+        folder.glob(f"{phones_constants().prefix}*{phones_constants().suffix}"),
+    )
     for old in files[: max(len(files) - keep, 0)]:
         old.unlink()
         logger.info("phones backup %s removed", old.name)
@@ -52,13 +51,17 @@ def dump(*, always: bool = False) -> DumpWritten:
         PhoneDump(taken_at=now, newest=newest, states=states).model_dump_json(),
     )
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{_PREFIX}{now.date().isoformat()}{_SUFFIX}"
+    naming = phones_constants()
+    path = folder / f"{naming.prefix}{now.date().isoformat()}{naming.suffix}"
     partial = path.with_suffix(".part")
     partial.write_text(sealed, encoding="ascii")
     partial.replace(path)
-    (folder / _MARKER).write_text(str(newest), encoding="ascii")
+    (folder / phones_constants().marker).write_text(str(newest), encoding="ascii")
     _drop_old(folder, settings.vault.backup_keep)
-    owners = len({state.user_id for state in states})
+    unique_user_ids = set()
+    for state in states:
+        unique_user_ids.add(state.user_id)
+    owners = len(unique_user_ids)
     logger.info(
         "phones backup %s written: %d revisions of %d owners",
         path.name,
@@ -73,8 +76,13 @@ def read(path: Path) -> PhoneDump:
 
 
 def load(path: Path) -> DumpLoaded:
-    added = [store.load(state) for state in read(path).states]
-    revisions = [revision for revision in added if revision is not None]
+    added = []
+    for state in read(path).states:
+        added.append(store.load(state))
+    revisions = []
+    for revision in added:
+        if revision is not None:
+            revisions.append(revision)
     logger.info("phones backup %s loaded: %d revisions", path.name, len(revisions))
     return DumpLoaded(revisions=revisions)
 

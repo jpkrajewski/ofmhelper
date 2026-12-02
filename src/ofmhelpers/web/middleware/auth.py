@@ -20,7 +20,7 @@ lazy from starlette.requests import HTTPConnection, Request
 
 from ofmhelpers.acting import Acting, Via, acting
 from ofmhelpers.config import settings
-from ofmhelpers.db.users.schema import Role, SessionUser, User
+from ofmhelpers.db.users.schema import Role, SessionUser, Standing, User
 from ofmhelpers.features.signin import state as signin_state
 from ofmhelpers.features.users import presence
 from ofmhelpers.features.users.viewing import (
@@ -32,20 +32,10 @@ from ofmhelpers.features.users.viewing import (
 )
 from ofmhelpers.monitoring.sentry import name_user
 from ofmhelpers.web.access import Action, Area, opens
+from ofmhelpers.web.middleware.constants import middleware_constants
 lazy from ofmhelpers.db.users.schema import Viewer
 
 logger = logging.getLogger(__name__)
-
-_KEYS = ("user_id", "email", "role")
-_STAMP = "stamp"
-_SEEN = "seen"
-_SINCE = "since"
-_SID = "sid"
-SESSION_PATH = "/session"
-_VIEWING = "viewing"
-_READS = frozenset({"GET", "HEAD", "OPTIONS"})
-STOP_VIEWING_PATH = "/viewing/delete"
-_WAYS_OUT = frozenset({STOP_VIEWING_PATH, "/logout", SESSION_PATH})
 
 
 def _request(
@@ -62,6 +52,34 @@ def _request(
         ref=f"{request.method} {request.url.path}",
         trace_id=trace_id,
     )
+
+
+def _account_refused(standing: Standing) -> str | None:
+    if not standing.active:
+        return "deactivated"
+    if standing.role == Role.VA and standing.employer_active is False:
+        return "employer deactivated"
+    return None
+
+
+def _session_refused(request: HTTPConnection, standing: Standing) -> str | None:
+    if (
+        request.session.get(middleware_constants().stamp, "")
+        != standing.credential_stamp
+    ):
+        return "password changed"
+    ended = standing.sessions_ended_at
+    if (
+        ended is not None
+        and request.session.get(middleware_constants().since, 0) <= ended
+    ):
+        return "logged out"
+    last = request.session.get(middleware_constants().seen) or request.session.get(
+        middleware_constants().since,
+    )
+    if last and time.time() - last > presence.idle_limit_s(standing.role):
+        return "idle"
+    return None
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -96,15 +114,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
             self.remember(request, user)
         if self._acted(request):
             now = time.time()
-            request.session[_SEEN] = int(now)
+            request.session[middleware_constants().seen] = int(now)
             await run_in_threadpool(presence.seen, user, now)
         viewer = await run_in_threadpool(
             viewer_for,
             user,
-            request.session.get(_VIEWING),
+            request.session.get(middleware_constants().viewing),
         )
         if viewer.by is None:
-            request.session.pop(_VIEWING, None)
+            request.session.pop(middleware_constants().viewing, None)
         request.state.viewer = viewer
         trace.get_current_span().set_attributes(
             {
@@ -117,8 +135,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         name_user(user.id)
         if (
             viewer.read_only
-            and request.method not in _READS
-            and request.url.path not in _WAYS_OUT
+            and request.method not in middleware_constants().reads
+            and request.url.path not in middleware_constants().ways_out
         ):
             return self._look_only(request, viewer)
         who = _request(
@@ -131,7 +149,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     @staticmethod
     def _acted(request: Request) -> bool:
-        if request.method not in _READS:
+        if request.method not in middleware_constants().reads:
             return True
         return request.headers.get("sec-fetch-mode") == "navigate"
 
@@ -144,7 +162,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         return PlainTextResponse(detail, status_code=403)
 
     @staticmethod
-    def _refused(  # noqa: PLR0911
+    def _refused(
         request: HTTPConnection,
         current: SessionUser | None,
         seated: Seated | None,
@@ -154,19 +172,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if seated is None:
             return "user gone"
         standing = seated.standing
-        if not standing.active:
-            return "deactivated"
-        if standing.role == Role.VA and standing.employer_active is False:
-            return "employer deactivated"
-        if request.session.get(_STAMP, "") != standing.credential_stamp:
-            return "password changed"
-        ended = standing.sessions_ended_at
-        if ended is not None and request.session.get(_SINCE, 0) <= ended:
-            return "logged out"
-        last = request.session.get(_SEEN) or request.session.get(_SINCE)
-        if last and time.time() - last > presence.idle_limit_s(standing.role):
-            return "idle"
-        return None
+        return _account_refused(standing) or _session_refused(request, standing)
 
     def _to_login(self, request: Request) -> Response:
         if self.is_fetch(request):
@@ -200,10 +206,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     @staticmethod
     def is_public(path: str) -> bool:
-        s = settings.web
-        if path in s.public_paths:
+        web = settings.web
+        if path in web.public_paths:
             return True
-        return any(path.startswith(p) for p in s.public_prefixes)
+        return any(path.startswith(p) for p in web.public_prefixes)
 
     @staticmethod
     def is_fetch(request: Request) -> bool:
@@ -222,7 +228,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 "user_id": user.id,
                 "email": user.email,
                 "role": str(user.role),
-                _STAMP: user.credential_stamp,
+                middleware_constants().stamp: user.credential_stamp,
             },
         )
 
@@ -230,24 +236,24 @@ class AuthMiddleware(BaseHTTPMiddleware):
     def sign_in(cls, request: Request, user: User) -> None:
         request.session.clear()
         cls.remember(request, user)
-        request.session[_SINCE] = time.time()
+        request.session[middleware_constants().since] = time.time()
 
     @staticmethod
     def session_id(request: HTTPConnection) -> str:
-        found = request.session.get(_SID)
+        found = request.session.get(middleware_constants().sid)
         if not found:
             found = secrets.token_urlsafe(16)
-            request.session[_SID] = found
+            request.session[middleware_constants().sid] = found
         return found
 
     @staticmethod
     def signed_in_at(request: Request) -> float | None:
-        return request.session.get(_SINCE)
+        return request.session.get(middleware_constants().since)
 
     @staticmethod
     def session_user(request: HTTPConnection) -> SessionUser | None:
         session = request.session
-        if not all(k in session for k in _KEYS):
+        if not all(k in session for k in middleware_constants().keys):
             return None
         return SessionUser(
             id=session["user_id"],
@@ -268,17 +274,17 @@ class AuthMiddleware(BaseHTTPMiddleware):
         user = cls.valid_user(connection)
         if user is None:
             return None
-        return viewer_for(user, connection.session.get(_VIEWING))
+        return viewer_for(user, connection.session.get(middleware_constants().viewing))
 
     @staticmethod
     def view_as(request: Request, user: User) -> None:
-        request.session[_VIEWING] = user.id
+        request.session[middleware_constants().viewing] = user.id
         admin = AuthMiddleware.session_user(request)
         viewing_started(admin.id if admin else None, user)
 
     @staticmethod
     def stop_viewing(request: Request) -> None:
-        viewed = request.session.pop(_VIEWING, None)
+        viewed = request.session.pop(middleware_constants().viewing, None)
         admin = AuthMiddleware.session_user(request)
         if viewed is not None:
             viewing_ended(admin.id if admin else None, viewed)

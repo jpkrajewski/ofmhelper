@@ -122,8 +122,13 @@ class UserRepository(CachedRepository):
     def list_all(self) -> list[User]:
         with session_scope() as s:
             rows = s.execute(select(UserRow)).scalars().all()
-            found = [_user(r) for r in rows]
-        return sorted(found, key=lambda u: (not u.is_admin, u.email))
+            found = []
+            for row_item in rows:
+                found.append(_user(row_item))
+        return sorted(
+            found,
+            key=lambda found_item: (not found_item.is_admin, found_item.email),
+        )
 
     @cached
     def password_account(self) -> User | None:
@@ -275,7 +280,10 @@ class UserRepository(CachedRepository):
                     ),
                 ),
             ).all()
-            return [_user(row) for row in rows]
+            _users: list[User] = []
+            for row in rows:
+                _users.append(_user(row))
+            return _users
 
     @invalidates_cache
     def signed_in(self, user_id: int, name: str, refresh_token: str | None) -> None:
@@ -318,11 +326,16 @@ class UserRepository(CachedRepository):
             rows = s.execute(
                 select(UserApiKeyRow).where(UserApiKeyRow.user_id == user_id),
             ).scalars()
+            keys = []
+            for row_item in rows:
+                keys.append(
+                    SavedKey(
+                        provider=row_item.provider,
+                        api_key=SecretStr(row_item.api_key),
+                    ),
+                )
             return SavedKeys(
-                keys=[
-                    SavedKey(provider=r.provider, api_key=SecretStr(r.api_key))
-                    for r in rows
-                ],
+                keys=keys,
             )
 
     def keys_in_slot(self, slot: str) -> list[str]:
@@ -334,7 +347,11 @@ class UserRepository(CachedRepository):
                 .where(key.provider == slot, user.active, user.role == Role.ADMIN.value)
                 .order_by(key.user_id),
             ).scalars()
-            return [r.api_key for r in rows if r.api_key]
+            api_keys_2: list[str] = []
+            for row_item in rows:
+                if row_item.api_key:
+                    api_keys_2.append(row_item.api_key)
+            return api_keys_2
 
     def set_api_key(self, user_id: int, provider: str, api_key: str) -> None:
         with session_scope() as s:
@@ -367,7 +384,10 @@ class UserRepository(CachedRepository):
                 .where(UserIdentityRow.user_id == user_id)
                 .order_by(UserIdentityRow.provider),
             ).scalars()
-            return [_linked_account(r) for r in rows]
+            _linked_accounts: list[LinkedAccount] = []
+            for row_item in rows:
+                _linked_accounts.append(_linked_account(row_item))
+            return _linked_accounts
 
     @invalidates_cache
     def link_identity(

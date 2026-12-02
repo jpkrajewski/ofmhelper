@@ -2,11 +2,8 @@
 
 import logging
 
-from ofmhelpers.media.repurpose.audio_check import (
-    BrokenAudioError,
-    levels,
-    verify_audio,
-)
+from ofmhelpers.media.repurpose.audio_check import levels, verify_audio
+from ofmhelpers.media.repurpose.errors import BrokenAudioError
 from ofmhelpers.media.repurpose.pipelines.models import Verdict
 lazy from ofmhelpers.media.repurpose.checker import check, check_sound_again
 lazy from ofmhelpers.media.repurpose.pipelines.models import PipelineSetup

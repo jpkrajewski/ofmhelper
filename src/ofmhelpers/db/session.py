@@ -12,16 +12,8 @@ lazy from sqlalchemy.engine.interfaces import DBAPICursor
 
 from ofmhelpers import acting
 from ofmhelpers.config import settings
+from ofmhelpers.db.constants import db_constants
 
-_ACTING_SQL = (
-    "SELECT set_config('ofm.actor_id', %(actor_id)s, true), "
-    "set_config('ofm.viewing_id', %(viewing_id)s, true), "
-    "set_config('ofm.via', %(via)s, true), "
-    "set_config('ofm.ref', %(ref)s, true), "
-    "set_config('ofm.trace_id', %(trace_id)s, true)"
-)
-_WRITES = ("INSERT", "UPDATE", "DELETE", "WITH")
-_STAMPED = "ofm_acting_stamped"
 _manager_lock = Lock()
 
 
@@ -72,7 +64,7 @@ def get_engine() -> Engine:
 
 
 def _new_transaction(conn: sqlalchemy.Connection) -> None:
-    conn.info.pop(_STAMPED, None)
+    conn.info.pop(db_constants().stamped, None)
 
 
 def _say_who_acts(
@@ -80,16 +72,21 @@ def _say_who_acts(
     cursor: DBAPICursor,
     statement: str,
 ) -> None:
-    if conn.info.get(_STAMPED) or not statement.lstrip()[:6].upper().startswith(
-        _WRITES,
+    if conn.info.get(db_constants().stamped) or not statement.lstrip()[
+        :6
+    ].upper().startswith(
+        db_constants().writes,
     ):
         return
-    conn.info[_STAMPED] = True
+    conn.info[db_constants().stamped] = True
     who = acting.current()
     if who is not None:
+        mapping = {}
+        for k, v in who.model_dump().items():
+            mapping[k] = "" if v is None else str(v)
         cursor.execute(
-            _ACTING_SQL,
-            {k: "" if v is None else str(v) for k, v in who.model_dump().items()},
+            db_constants().acting_sql,
+            mapping,
         )
 
 

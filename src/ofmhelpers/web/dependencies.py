@@ -1,10 +1,8 @@
 # Copyright (C) 2026 jpkrajewski
 
-from collections.abc import Callable
-from functools import partial
 from pathlib import Path
 from types import MappingProxyType
-from typing import Annotated, cast
+from typing import Annotated
 
 from fastapi import Cookie, Depends, Request, WebSocket, params
 from fastapi.exceptions import RequestValidationError
@@ -70,27 +68,33 @@ class Allowed:
         AuthMiddleware.require(request, self.what)
 
 
-def Access(area: Area) -> params.Depends:  # noqa: N802
-    return cast("params.Depends", Depends(Allowed(what=area)))
+class Access(params.Depends):
+    def __init__(self, area: Area) -> None:
+        super().__init__(dependency=Allowed(what=area))
 
 
-def Can(action: Action) -> params.Depends:  # noqa: N802
-    return cast("params.Depends", Depends(Allowed(what=action)))
+class Can(params.Depends):
+    def __init__(self, action: Action) -> None:
+        super().__init__(dependency=Allowed(what=action))
 
 
 def _assets_root(request: Request) -> Path:
     return assets_root_for_user(AuthMiddleware.user(request).id)
 
 
-def _reader(websocket: WebSocket) -> Reader | None:
-    viewer = AuthMiddleware.socket_viewer(websocket)
-    if viewer is None:
-        return None
-    return Reader(user_id=viewer.user.id, chats=opens(viewer, Area.CHATTING))
+class SocketReader:
+    def __init__(self, websocket: WebSocket) -> None:
+        self._websocket = websocket
+
+    def __call__(self) -> Reader | None:
+        viewer = AuthMiddleware.socket_viewer(self._websocket)
+        if viewer is None:
+            return None
+        return Reader(user_id=viewer.user.id, chats=opens(viewer, Area.CHATTING))
 
 
-def _signed_in(websocket: WebSocket) -> Callable[[], Reader | None]:
-    return partial(_reader, websocket)
+def _signed_in(websocket: WebSocket) -> SocketReader:
+    return SocketReader(websocket)
 
 
 def _api_keys(request: Request) -> MappingProxyType[str, str]:
@@ -99,7 +103,7 @@ def _api_keys(request: Request) -> MappingProxyType[str, str]:
 
 Viewing = Annotated[Viewer, Depends(_viewer)]
 CurrentUser = Annotated[SessionUser, Depends(_current_user)]
-SignedIn = Annotated[Callable[[], Reader | None], Depends(_signed_in)]
+SignedIn = Annotated[SocketReader, Depends(_signed_in)]
 SessionId = Annotated[str, Depends(_session_id)]
 Actor = Annotated[str, Depends(_actor)]
 Actors = Annotated[frozenset[str], Depends(_actors)]
@@ -211,3 +215,34 @@ class PaidFormReader:
 
 PaidFormFields = Annotated[PaidForm, Depends(PaidFormReader(offered=None))]
 ApiKeys = Annotated[MappingProxyType[str, str], Depends(_api_keys)]
+
+
+class PageCaller:
+    def __init__(
+        self,
+        actor: str,
+        viewer: Viewer,
+        api_keys: MappingProxyType[str, str],
+        assets_root: Path,
+    ) -> None:
+        self.actor = actor
+        self.viewer = viewer
+        self.api_keys = api_keys
+        self.assets_root = assets_root
+
+
+def _page_caller(
+    actor: Actor,
+    viewer: Viewing,
+    api_keys: ApiKeys,
+    assets_root: AssetsRoot,
+) -> PageCaller:
+    return PageCaller(
+        actor=actor,
+        viewer=viewer,
+        api_keys=api_keys,
+        assets_root=assets_root,
+    )
+
+
+Caller = Annotated[PageCaller, Depends(_page_caller)]

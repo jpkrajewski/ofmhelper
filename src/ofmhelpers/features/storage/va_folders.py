@@ -35,12 +35,15 @@ class StorageServiceVaFolders:
         return self.client
 
     def active(self) -> list[User]:
-        found = [va for va in users.vas_of(self.owner_id) if va.active]
-        return sorted(found, key=lambda va: va.label.lower())
+        found = []
+        for each_va in users.vas_of(self.owner_id):
+            if each_va.active:
+                found.append(each_va)
+        return sorted(found, key=lambda found_item: found_item.label.lower())
 
     def of_owner(self) -> list[VaFolder]:
         folders = store.va_folders(self.active(), any_root=self.read_live)
-        return sorted(folders, key=lambda f: f.name.lower())
+        return sorted(folders, key=lambda folder_item: folder_item.name.lower())
 
     def ensure(self, root: str, va: User, stored: VaFolder | None) -> VaFolder | None:
         drive = self._drive()
@@ -82,17 +85,23 @@ class StorageServiceVaFolders:
 
     def sync(self, root: str, report: SyncReport) -> None:
         vas = self.active()
-        stored = {f.user_id: f for f in store.va_folders(vas)}
-        for va in vas:
-            folder = stored.get(va.id)
-            if folder is not None and folder.name == va.label:
+        stored = {}
+        for va_folder in store.va_folders(vas):
+            stored[va_folder.user_id] = va_folder
+        for vas_item in vas:
+            folder = stored.get(vas_item.id)
+            if folder is not None and folder.name == vas_item.label:
                 continue
             try:
-                kept = self.ensure(root, va, folder)
+                kept = self.ensure(root, vas_item, folder)
             except (DriveError, SignInError) as exc:
-                logger.warning("drive: folder of VA %s failed", va.id, exc_info=True)
-                report.failed.append(f"{va.label}: {exc}")
+                logger.warning(
+                    "drive: folder of VA %s failed",
+                    vas_item.id,
+                    exc_info=True,
+                )
+                report.failed.append(f"{vas_item.label}: {exc}")
                 continue
             if kept is not None:
                 made = report.renamed if folder is not None else report.created
-                made.append(va.label)
+                made.append(vas_item.label)

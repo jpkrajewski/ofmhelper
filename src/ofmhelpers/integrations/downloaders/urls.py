@@ -1,19 +1,12 @@
 # Copyright (C) 2026 jpkrajewski
 
-import re
 import unicodedata
 from urllib.parse import urlsplit
 
+from ofmhelpers.integrations.downloaders.constants import downloaders_constants
+from ofmhelpers.integrations.downloaders.errors import NotALinkError
+
 _INVISIBLE: frozendict[str, str] = frozendict({"Cc": " ", "Cf": ""})
-_TRAILING = ",;"
-_TLD = re.compile(r"\.(?:[^\W\d_]{2,}|xn--[a-z0-9-]+)\.?$", re.IGNORECASE)
-_IPV4 = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}")
-_HOST_END = re.compile(r"[/?#]")
-
-
-class NotALinkError(ValueError):
-    def __init__(self) -> None:
-        super().__init__("Paste links only, separated by spaces or new lines")
 
 
 def _is_web_address(url: str) -> bool:
@@ -30,11 +23,13 @@ def read_links(pasted: str) -> list[str]:
         _INVISIBLE.get(unicodedata.category(char), char) for char in pasted
     )
     for token in visible.split():
-        link = token.rstrip(_TRAILING)
+        link = token.rstrip(downloaders_constants().trailing)
         if not link:
             continue
-        host = _HOST_END.split(link, maxsplit=1)[0]
-        named = _TLD.search(host) or _IPV4.fullmatch(host)
+        host = downloaders_constants().host_end.split(link, maxsplit=1)[0]
+        named = downloaders_constants().tld.search(
+            host,
+        ) or downloaders_constants().ipv4.fullmatch(host)
         if ":" not in host and "@" not in host and named:
             link = f"https://{link}"
         if not _is_web_address(link):

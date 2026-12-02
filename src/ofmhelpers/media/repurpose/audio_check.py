@@ -1,21 +1,12 @@
 # Copyright (C) 2026 jpkrajewski
 
-import re
 lazy from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.media.ffmpeg import run, run_log
-
-_MAX_DROP_DB = 10.0
-_MEAN_MAX_DB = -6.0
-_MIN_DYNAMICS_DB = 4.0
-_DYNAMICS_LOSS_DB = 3.0
-_MEAN = re.compile(r"mean_volume: (-?[\d.]+)")
-_MAX = re.compile(r"max_volume: (-?[\d.]+)")
-
-
-class BrokenAudioError(RuntimeError): ...
+from ofmhelpers.media.repurpose.constants import repurpose_constants
+from ofmhelpers.media.repurpose.errors import BrokenAudioError
 
 
 class AudioLevels(BaseModel):
@@ -32,7 +23,10 @@ def levels(path: Path) -> AudioLevels | None:
     detect = ["ffmpeg", "-nostats", "-loglevel", "info", "-i", str(path)]
     detect += ["-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-"]
     log = run_log(detect, 300)
-    mean, peak = _MEAN.search(log), _MAX.search(log)
+    mean, peak = (
+        repurpose_constants().mean.search(log),
+        repurpose_constants().max.search(log),
+    )
     if mean is None or peak is None:
         msg = f"{path.name}: volumedetect printed no levels"
         raise RuntimeError(msg)
@@ -44,18 +38,27 @@ def verify_audio(source: AudioLevels | None, dst: Path) -> None:
     if copy is None:
         msg = f"{dst.name}: no audio stream"
         raise BrokenAudioError(msg)
-    if source is not None and copy.mean_db < source.mean_db - _MAX_DROP_DB:
+    if (
+        source is not None
+        and copy.mean_db < source.mean_db - repurpose_constants().max_drop_db
+    ):
         msg = (
             f"{dst.name}: audio mean {copy.mean_db:.1f} "
             f"dB, source {source.mean_db:.1f} dB"
         )
         raise BrokenAudioError(msg)
-    if copy.mean_db > _MEAN_MAX_DB:
-        msg = f"{dst.name}: audio mean {copy.mean_db:.1f} dB over {_MEAN_MAX_DB}"
+    if copy.mean_db > repurpose_constants().mean_max_db:
+        msg = (
+            f"{dst.name}: audio mean {copy.mean_db:.1f} dB "
+            f"over {repurpose_constants().mean_max_db}"
+        )
         raise BrokenAudioError(msg)
-    floor = _MIN_DYNAMICS_DB
+    floor = repurpose_constants().min_dynamics_db
     if source is not None:
-        floor = min(floor, source.max_db - source.mean_db - _DYNAMICS_LOSS_DB)
+        floor = min(
+            floor,
+            source.max_db - source.mean_db - repurpose_constants().dynamics_loss_db,
+        )
     if copy.max_db - copy.mean_db < floor:
         msg = (
             f"{dst.name}: audio has no dynamics (max "

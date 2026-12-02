@@ -184,10 +184,14 @@ class QueueGroup:
     def run(self) -> None:
         _preload_jobs()
         fork = multiprocessing.get_context("fork")
-        pools = [
-            fork.Process(target=QueueWorkers(queue).run, name=f"pool {queue.value}")
-            for queue in self.queues
-        ]
+        pools = []
+        for queue in self.queues:
+            pools.append(
+                fork.Process(
+                    target=QueueWorkers(queue).run,
+                    name=f"pool {queue.value}",
+                ),
+            )
         for pool in pools:
             pool.start()
         asked = False
@@ -199,7 +203,10 @@ class QueueGroup:
 
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
-        wait([pool.sentinel for pool in pools])
+        sentinels = []
+        for each_pool in pools:
+            sentinels.append(each_pool.sentinel)
+        wait(sentinels)
         if not asked:
             logger.error("a worker pool ended by itself: stopping the others")
             _signal_all(pools, signal.SIGTERM)

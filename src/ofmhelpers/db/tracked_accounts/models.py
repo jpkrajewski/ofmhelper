@@ -48,7 +48,10 @@ class _HandleRule(BaseModel):
         value = text.strip()
         if any(host in value.lower() for host in self.hosts):
             path = urlsplit(value if "//" in value else f"https://{value}").path
-            parts = [p for p in path.split("/") if p and p.lower() != "add"]
+            parts = []
+            for part in path.split("/"):
+                if part and part.lower() != "add":
+                    parts.append(part)
             value = parts[0] if parts else ""
         value = value.lstrip("@").strip("/")
         if not self.pattern.fullmatch(value):
@@ -100,7 +103,10 @@ _NAMES: tuple[type[PlatformNames], ...] = (InstagramNames, SnapchatNames, XNames
 
 @lru_cache(maxsize=1)
 def platform_names() -> MappingProxyType[str, PlatformNames]:
-    return MappingProxyType({cls.key: cls() for cls in _NAMES})
+    mapping = {}
+    for cls in _NAMES:
+        mapping[cls.key] = cls()
+    return MappingProxyType(mapping)
 
 
 def names_of(key: str) -> PlatformNames:

@@ -6,12 +6,14 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import Response
 
 from ofmhelpers.db.users.schema import Role, User
+from ofmhelpers.features.forms import FormModel
 from ofmhelpers.features.users import service, viewing
 from ofmhelpers.features.users.service import Shown
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, CurrentUser
 from ofmhelpers.web.middleware import AuthMiddleware
 from ofmhelpers.web.responses import see_other
+from ofmhelpers.web.routers.admin.constants import admin_constants
 from ofmhelpers.web.templates_config import render
 
 router = APIRouter(
@@ -20,15 +22,11 @@ router = APIRouter(
     dependencies=[Access(Area.USERS)],
 )
 
-_PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
-
-RoleField = Annotated[Role, Form()]
-
 
 def _page(request: Request, me_id: int, shown: Shown) -> Response:
     view = service.page_view(me_id, shown)
     response = render(request, "users.html", dict(view), status_code=shown.status_code)
-    response.headers.update(_PRIVATE)
+    response.headers.update(admin_constants().private)
     return response
 
 
@@ -44,17 +42,28 @@ def users_page(request: Request, me: CurrentUser) -> Response:
     return _page(request, me.id, Shown())
 
 
+class NewUser(FormModel):
+    email: str
+    role: Role = Role.USER
+    name: str = ""
+    owner_id: int | None = None
+    password: str = ""
+
+
 @router.post("")
-def add(  # noqa: PLR0913, PLR0917
+def add(
     request: Request,
     me: CurrentUser,
-    email: Annotated[str, Form()],
-    role: RoleField = Role.USER,
-    name: Annotated[str, Form()] = "",
-    owner_id: Annotated[int | None, Form()] = None,
-    password: Annotated[str, Form()] = "",
+    new: Annotated[NewUser, Form()],
 ) -> Response:
-    shown = service.add(email, role, name, str(request.base_url), owner_id, password)
+    shown = service.add(
+        new.email,
+        new.role,
+        new.name,
+        str(request.base_url),
+        new.owner_id,
+        new.password,
+    )
     return _page(request, me.id, shown)
 
 

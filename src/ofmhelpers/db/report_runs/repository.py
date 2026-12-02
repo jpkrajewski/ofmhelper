@@ -6,27 +6,23 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from ofmhelpers.db.models import ReportRunRow
-from ofmhelpers.db.report_runs.schema import ReportMarks, ReportRun
+from ofmhelpers.db.record_mapping import record_from_row
+from ofmhelpers.db.report_runs.models import ReportRun
 from ofmhelpers.db.session import session_scope
+lazy from ofmhelpers.db.documents.report_runs import ReportMarks
 
 
 class ReportRunRepository:
     def last(self, name: str) -> ReportRun | None:
         with session_scope() as s:
-            row = s.execute(
-                select(ReportRunRow)
-                .where(ReportRunRow.name == name)
-                .order_by(ReportRunRow.day.desc())
-                .limit(1),
-            ).scalar_one_or_none()
-            if row is None:
-                return None
-            return ReportRun(
-                name=row.name,
-                day=row.day,
-                ran_at=row.ran_at,
-                sent=row.sent,
-                marks=ReportMarks.model_validate(row.marks),
+            return record_from_row(
+                ReportRun,
+                s.scalars(
+                    select(ReportRunRow)
+                    .where(ReportRunRow.name == name)
+                    .order_by(ReportRunRow.day.desc())
+                    .limit(1),
+                ).one_or_none(),
             )
 
     def claim(
@@ -46,7 +42,7 @@ class ReportRunRepository:
                     day=day,
                     ran_at=ran_at,
                     sent=sent,
-                    marks=marks.model_dump(mode="json"),
+                    marks=marks,
                 )
                 .on_conflict_do_nothing()
                 .returning(ReportRunRow.name),

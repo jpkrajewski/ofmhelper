@@ -5,8 +5,8 @@ lazy import random
 
 from pydantic import BaseModel, ConfigDict
 
+from ofmhelpers.media.repurpose.values import Value
 lazy from ofmhelpers.media.repurpose.transformations.constants import HandheldConstants
-lazy from ofmhelpers.media.repurpose.values import Value
 
 Range = tuple[float, float]
 
@@ -40,13 +40,24 @@ def _motion(
     seconds: float,
     c: HandheldConstants,
 ) -> list[Wave]:
-    waves = [
-        _wave(rng, shake * share * rng.uniform(0.8, 1.2), (lo, hi))
-        for lo, hi, share in c.shake_bands
-    ]
+    waves = []
+    for lo, hi, share in c.shake_bands:
+        waves.append(_wave(rng, shake * share * rng.uniform(0.8, 1.2), (lo, hi)))
     cycles = (c.drift_cycles[0] / seconds, c.drift_cycles[1] / seconds)
     waves.append(_wave(rng, drift, cycles))
-    return [w for w in waves if w.amp > 0]
+    items: list[Wave] = []
+    for wave in waves:
+        if wave.amp > 0:
+            items.append(wave)
+    return items
+
+
+class HandheldMotion(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    tilt: Value | None = None
+    perspective: Value | None = None
+    shake: Value | None = None
+    drift: Value | None = None
 
 
 class Handheld(BaseModel):
@@ -58,25 +69,22 @@ class Handheld(BaseModel):
     aspect: float = 1.0
 
     @classmethod
-    def sample(  # noqa: PLR0913
+    def sample(
         cls,
         rng: random.Random,
         *,
-        tilt: Value | None,
-        perspective: Value | None,
-        shake: Value | None,
-        drift: Value | None,
+        motion: HandheldMotion,
         seconds: float,
         aspect: float,
         constants: HandheldConstants,
     ) -> Handheld:
-        skew = _uniform(rng, perspective)
+        skew = _uniform(rng, motion.perspective)
         top, bottom, left, right = (rng.uniform(-skew, skew) for _ in range(4))
-        shake_amp = _uniform(rng, shake)
-        drift_amp = _uniform(rng, drift)
+        shake_amp = _uniform(rng, motion.shake)
+        drift_amp = _uniform(rng, motion.drift)
         seconds = max(seconds, constants.min_seconds)
         return cls(
-            tilt_deg=round(_uniform(rng, tilt), 3),
+            tilt_deg=round(_uniform(rng, motion.tilt), 3),
             corners=(top, bottom, left, right),
             x=tuple(_motion(rng, shake_amp, drift_amp, seconds, constants)),
             y=tuple(
@@ -99,8 +107,8 @@ class Handheld(BaseModel):
         return max(sum(w.amp for w in self.x), sum(w.amp for w in self.y))
 
     def overscan(self, c: HandheldConstants) -> float:
-        a = math.radians(abs(self.tilt_deg))
-        cover = math.cos(a) + self.aspect * math.sin(a)
+        radians = math.radians(abs(self.tilt_deg))
+        cover = math.cos(radians) + self.aspect * math.sin(radians)
         skew = 1 + 2 * max(map(abs, self.corners))
         return cover * skew + 2 * self.reach + c.overscan_spare
 
@@ -108,19 +116,21 @@ class Handheld(BaseModel):
         warped = self.warped(c)
         if not warped and not self.reach:
             return []
-        o = self.overscan(c)
-        chain = [f"scale=w=trunc(iw*{o:.5f}/2)*2:h=trunc(ih*{o:.5f}/2)*2"]
+        overscan_item = self.overscan(c)
+        chain = [
+            f"scale=w=trunc(iw*{overscan_item:.5f}/2)*2:h=trunc(ih*{overscan_item:.5f}/2)*2",
+        ]
         if warped:
             chain.append(self._perspective())
         chain.append(
-            f"crop=w=trunc(iw/{o:.5f}/2)*2:h=trunc(ih/{o:.5f}/2)*2"
+            f"crop=w=trunc(iw/{overscan_item:.5f}/2)*2:h=trunc(ih/{overscan_item:.5f}/2)*2"
             f":x={_window(self.x, 'iw', 'ow')}:y={_window(self.y, 'ih', 'oh')}",
         )
         return chain
 
     def _perspective(self) -> str:
-        a = math.radians(self.tilt_deg)
-        ca, sa = math.cos(a), math.sin(a)
+        radians = math.radians(self.tilt_deg)
+        cosine, sine = math.cos(radians), math.sin(radians)
         top, bottom, left, right = self.corners
         quad = (
             (top, left),
@@ -131,9 +141,9 @@ class Handheld(BaseModel):
         coords = []
         for i, (fx, fy) in enumerate(quad):
             dx, dy = fx - 0.5, fy - 0.5
-            x = f"{0.5 + dx * ca:.6f}*W{-dy * sa:+.6f}*H"
-            y = f"{dx * sa:.6f}*W{0.5 + dy * ca:+.6f}*H"
-            coords.append(f"x{i}={x}:y{i}={y}")
+            x_expression = f"{0.5 + dx * cosine:.6f}*W{-dy * sine:+.6f}*H"
+            y_expression = f"{dx * sine:.6f}*W{0.5 + dy * cosine:+.6f}*H"
+            coords.append(f"x{i}={x_expression}:y{i}={y_expression}")
         return f"perspective={':'.join(coords)}:sense=destination:interpolation=linear"
 
 

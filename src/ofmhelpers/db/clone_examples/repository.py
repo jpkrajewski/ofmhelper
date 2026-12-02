@@ -5,34 +5,26 @@ from sqlalchemy.dialects.postgresql import insert
 
 from ofmhelpers.db.clone_examples.schema import CloneExample
 from ofmhelpers.db.models import CloneExampleRow
+from ofmhelpers.db.record_mapping import record_from_row, records_from_rows
 from ofmhelpers.db.session import session_scope
-
-
-def _example(row: CloneExampleRow) -> CloneExample:
-    return CloneExample(
-        id=row.id,
-        title=row.title,
-        prompt=row.prompt,
-        position=row.position,
-        job_id=row.job_id,
-    )
 
 
 class CloneExampleRepository:
     def every(self) -> list[CloneExample]:
         with session_scope() as s:
-            rows = s.execute(
-                select(CloneExampleRow).order_by(
-                    CloneExampleRow.position,
-                    CloneExampleRow.id,
-                ),
-            ).scalars()
-            return [_example(r) for r in rows]
+            return records_from_rows(
+                CloneExample,
+                s.scalars(
+                    select(CloneExampleRow).order_by(
+                        CloneExampleRow.position,
+                        CloneExampleRow.id,
+                    ),
+                ).all(),
+            )
 
     def get(self, example_id: int) -> CloneExample | None:
         with session_scope() as s:
-            row = s.get(CloneExampleRow, example_id)
-            return _example(row) if row is not None else None
+            return record_from_row(CloneExample, s.get(CloneExampleRow, example_id))
 
     def add(self, job_id: str, title: str, prompt: str) -> CloneExample:
         last = select(CloneExampleRow.position).order_by(
@@ -40,16 +32,23 @@ class CloneExampleRepository:
         )
         with session_scope() as s:
             position = (s.execute(last.limit(1)).scalar_one_or_none() or 0) + 1
-            row = s.execute(
-                insert(CloneExampleRow)
-                .values(job_id=job_id, title=title, prompt=prompt, position=position)
-                .on_conflict_do_update(
-                    constraint="uq_clone_examples_job_id",
-                    set_={"title": title, "prompt": prompt},
-                )
-                .returning(CloneExampleRow),
-            ).scalar_one()
-            return _example(row)
+            return record_from_row(
+                CloneExample,
+                s.scalars(
+                    insert(CloneExampleRow)
+                    .values(
+                        job_id=job_id,
+                        title=title,
+                        prompt=prompt,
+                        position=position,
+                    )
+                    .on_conflict_do_update(
+                        constraint="uq_clone_examples_job_id",
+                        set_={"title": title, "prompt": prompt},
+                    )
+                    .returning(CloneExampleRow),
+                ).one(),
+            )
 
     def remove(self, example_id: int) -> bool:
         with session_scope() as s:

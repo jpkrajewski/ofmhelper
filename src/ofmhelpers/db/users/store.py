@@ -67,11 +67,11 @@ def set_owner(user_id: int, owner_id: int | None) -> User | None:
 
 
 def vas_of(owner_id: int) -> list[User]:
-    return [
-        user
-        for user in _repository().list_all()
-        if user.role == Role.VA and user.owner_id == owner_id
-    ]
+    users: list[User] = []
+    for user in _repository().list_all():
+        if user.role == Role.VA and user.owner_id == owner_id:
+            users.append(user)
+    return users
 
 
 def set_active(user_id: int, *, active: bool) -> User | None:

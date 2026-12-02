@@ -21,6 +21,7 @@ from ofmhelpers.db.models import (
     TrackedAccountRow,
 )
 from ofmhelpers.db.owner_scope import mine
+from ofmhelpers.db.record_mapping import records_from_rows
 from ofmhelpers.db.session import session_scope
 from ofmhelpers.db.short_links.catalog import DayStat, RemoteLink, Usage
 from ofmhelpers.db.short_links.constants import LinkProviderKey
@@ -88,10 +89,12 @@ def _days(s: Session, link_ids: list[int], since: date) -> list[_LinkDay]:
         .where(day.link_id.in_(link_ids), day.day >= since)
         .order_by(day.day),
     ).all()
-    return [
-        _LinkDay(link_id=link_id, stat=DayStat(day=d, views=views, clicks=clicks))
-        for link_id, d, views, clicks in rows
-    ]
+    __link_days: list[_LinkDay] = []
+    for link_id, d, views, clicks in rows:
+        __link_days.append(
+            _LinkDay(link_id=link_id, stat=DayStat(day=d, views=views, clicks=clicks)),
+        )
+    return __link_days
 
 
 def _taken(exc: IntegrityError) -> None:
@@ -121,12 +124,15 @@ class ShortLinkRepository(CachedRepository):
                 ),
             ).all()
             days: dict[int, list[DayStat]] = {}
-            for entry in _days(s, [r[0].id for r in rows], since):
+            items = []
+            for row_item in rows:
+                items.append(row_item[0].id)
+            for entry in _days(s, items, since):
                 days.setdefault(entry.link_id, []).append(entry.stat)
-            return [
-                _link(row, creator, handle, days.get(row.id))
-                for row, creator, handle in rows
-            ]
+            _links: list[ShortLink] = []
+            for row, creator, handle in rows:
+                _links.append(_link(row, creator, handle, days.get(row.id)))
+            return _links
 
     def by_ids(self, ids: list[int], owner: int | None = None) -> list[ShortLink]:
         with session_scope() as s:
@@ -136,7 +142,10 @@ class ShortLinkRepository(CachedRepository):
                     *mine(ShortLinkRow.user_id, owner),
                 ).order_by(ShortLinkRow.id),
             ).all()
-            return [_link(*r) for r in rows]
+            _links: list[ShortLink] = []
+            for row_item in rows:
+                _links.append(_link(*row_item))
+            return _links
 
     def active_self_link(self, host: str, slug: str) -> BridgeTarget | None:
         link, dom = ShortLinkRow, SelfLinkDomainRow
@@ -202,7 +211,10 @@ class ShortLinkRepository(CachedRepository):
                     ShortLinkRow.provider == provider,
                 ),
             ).all()
-            return [LinkAddress(domain=d, slug=slug) for d, slug in rows]
+            link_address_list: list[LinkAddress] = []
+            for d, slug in rows:
+                link_address_list.append(LinkAddress(domain=d, slug=slug))
+            return link_address_list
 
     def slugs_on_domain(self, provider: str, domain: str) -> list[str]:
         with session_scope() as s:
@@ -364,8 +376,13 @@ class ShortLinkRepository(CachedRepository):
                     ),
                 ).scalars(),
             )
-            by_remote = {r.remote_id: r for r in rows if r.remote_id}
-            by_address = {(r.domain, r.slug): r for r in rows}
+            by_remote = {}
+            for each_r in rows:
+                if each_r.remote_id:
+                    by_remote[each_r.remote_id] = each_r
+            by_address = {}
+            for each_r_2 in rows:
+                by_address[(each_r_2.domain, each_r_2.slug)] = each_r_2
             seen: set[int] = set()
             kept: list[tuple[ShortLinkRow, list[dict[str, Any]]]] = []
             for remote in remotes:
@@ -410,22 +427,44 @@ class ShortLinkRepository(CachedRepository):
                 kept.append((row, days.get(remote["remote_id"], [])))
             s.flush()
             seen.update(row.id for row, _ in kept)
-            self._replace_days(s, {row.id: link_days for row, link_days in kept})
-            for row in rows:
-                if row.id in seen:
-                    continue
-                if row.status in (*LIVE, LinkStatus.DELETING):
-                    if drop_unlisted:
-                        s.delete(row)
-                elif row.status == LinkStatus.CREATING and row.created_at < cutoff:
-                    row.status = LinkStatus.FAILED
-                    row.error = (
-                        "Interrupted while being made: remove it and generate again"
-                    )
+            mapping = {}
+            for each_row, link_days in kept:
+                mapping[each_row.id] = link_days
+            self._replace_days(s, mapping)
+            self._settle_unlisted(
+                s,
+                rows,
+                seen,
+                cutoff,
+                drop_unlisted=drop_unlisted,
+            )
+
+    def _settle_unlisted(
+        self,
+        session: Session,
+        rows: list[ShortLinkRow],
+        seen: set[int],
+        cutoff: datetime,
+        *,
+        drop_unlisted: bool,
+    ) -> None:
+        for row in rows:
+            if row.id in seen:
+                continue
+            if row.status in (*LIVE, LinkStatus.DELETING):
+                if drop_unlisted:
+                    session.delete(row)
+            elif row.status == LinkStatus.CREATING and row.created_at < cutoff:
+                row.status = LinkStatus.FAILED
+                row.error = "Interrupted while being made: remove it and generate again"
 
     @staticmethod
     def _replace_days(s: Session, days_of: dict[int, list[dict[str, Any]]]) -> None:
-        days_of = {link_id: days for link_id, days in days_of.items() if days}
+        mapping = {}
+        for each_link_id, each_days in days_of.items():
+            if each_days:
+                mapping[each_link_id] = each_days
+        days_of = mapping
         if not days_of:
             return
         s.execute(
@@ -442,39 +481,31 @@ class ShortLinkRepository(CachedRepository):
                 ),
             ),
         )
+        items = []
+        for each_link_id_2, each_days_2 in days_of.items():
+            for day in each_days_2:
+                items.append(
+                    {
+                        "link_id": each_link_id_2,
+                        "day": date.fromisoformat(day["day"]),
+                        "views": day["views"],
+                        "clicks": day["clicks"],
+                    },
+                )
         s.execute(
             insert(ShortLinkDayRow),
-            [
-                {
-                    "link_id": link_id,
-                    "day": date.fromisoformat(d["day"]),
-                    "views": d["views"],
-                    "clicks": d["clicks"],
-                }
-                for link_id, days in days_of.items()
-                for d in days
-            ],
+            items,
         )
 
     @cached
     def syncs(self, owner: int | None = None) -> list[LinkSync]:
         with session_scope() as s:
-            rows = s.execute(
-                select(LinkSyncRow).where(*mine(LinkSyncRow.user_id, owner)),
-            ).scalars()
-            return [
-                LinkSync.model_validate(
-                    {
-                        "user_id": r.user_id,
-                        "provider": r.provider,
-                        "synced_at": r.synced_at,
-                        "claimed_at": r.claimed_at,
-                        "error": r.error,
-                        "usage": r.usage or None,
-                    },
-                )
-                for r in rows
-            ]
+            return records_from_rows(
+                LinkSync,
+                s.scalars(
+                    select(LinkSyncRow).where(*mine(LinkSyncRow.user_id, owner)),
+                ).all(),
+            )
 
     @invalidates_cache
     def claim_due(
@@ -488,10 +519,11 @@ class ShortLinkRepository(CachedRepository):
         now = time.time()
         sync = LinkSyncRow
         with session_scope() as s:
+            items = []
+            for pair in pairs:
+                items.append({"user_id": pair.user_id, "provider": pair.provider})
             s.execute(
-                insert(sync)
-                .values([{"user_id": k.user_id, "provider": k.provider} for k in pairs])
-                .on_conflict_do_nothing(),
+                insert(sync).values(items).on_conflict_do_nothing(),
             )
             claimed = s.execute(
                 update(sync)
@@ -508,10 +540,10 @@ class ShortLinkRepository(CachedRepository):
                 .values(claimed_at=now)
                 .returning(sync.user_id, sync.provider),
             ).all()
-            return [
-                LinkSyncKey(user_id=u, provider=p)
-                for u, p in sorted((u, p) for u, p in claimed)
-            ]
+            link_sync_keys: list[LinkSyncKey] = []
+            for u, p in sorted((u, p) for u, p in claimed):
+                link_sync_keys.append(LinkSyncKey(user_id=u, provider=p))
+            return link_sync_keys
 
     @invalidates_cache
     def mark_due(self, user_id: int, provider: str | None = None) -> None:
@@ -529,7 +561,7 @@ class ShortLinkRepository(CachedRepository):
     @invalidates_cache
     def synced(self, user_id: int, provider: str, usage: Usage | None) -> None:
         synced_at = time.time()
-        stored_usage = null() if usage is None else usage.model_dump()
+        stored_usage = null() if usage is None else usage
         added = insert(LinkSyncRow).values(
             user_id=user_id,
             provider=provider,

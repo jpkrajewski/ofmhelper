@@ -19,7 +19,8 @@ from ofmhelpers.integrations.llm import (
 )
 from ofmhelpers.integrations.llm import base as llm_base
 from ofmhelpers.integrations.llm.gemini import provider as gemini_provider
-from ofmhelpers.integrations.llm.gemini.fake import FAKE_KEY, USAGE, fake_gemini, field
+from ofmhelpers.integrations.llm.gemini.constants import gemini_constants
+from ofmhelpers.integrations.llm.gemini.fake import fake_gemini, field
 from ofmhelpers.integrations.llm.gemini.provider import GeminiLLM
 from ofmhelpers.integrations.llm.registry import LLMFactory
 from ofmhelpers.media import fake_media
@@ -43,7 +44,7 @@ class _Clock:
 
 @pytest.fixture
 def clock(fake_externals, monkeypatch) -> _Clock:
-    monkeypatch.setenv("GEMINI_API_KEY", FAKE_KEY)
+    monkeypatch.setenv("GEMINI_API_KEY", gemini_constants().fake_key)
     found = _Clock()
     monkeypatch.setattr(llm_base, "time", found)
     monkeypatch.setattr(gemini_provider, "time", found)
@@ -115,9 +116,9 @@ def test_a_temperature_the_prompt_names_is_sent(waits):
 def test_the_answer_says_the_tokens_google_counted(waits):
     found = LLMFactory().create(LLMUse.VIDEO).answered(Prompt.of(["Check"]), Verdict)
     assert (found.input_tokens, found.thinking_tokens, found.output_tokens) == (
-        USAGE["promptTokenCount"],
-        USAGE["thoughtsTokenCount"],
-        USAGE["candidatesTokenCount"],
+        gemini_constants().usage["promptTokenCount"],
+        gemini_constants().usage["thoughtsTokenCount"],
+        gemini_constants().usage["candidatesTokenCount"],
     )
 
 
@@ -128,9 +129,9 @@ def test_an_answer_asked_again_counts_the_tokens_of_both(waits):
 
     assert found.attempts == 2
     assert (found.input_tokens, found.thinking_tokens, found.output_tokens) == (
-        2 * USAGE["promptTokenCount"],
-        2 * USAGE["thoughtsTokenCount"],
-        2 * USAGE["candidatesTokenCount"],
+        2 * gemini_constants().usage["promptTokenCount"],
+        2 * gemini_constants().usage["thoughtsTokenCount"],
+        2 * gemini_constants().usage["candidatesTokenCount"],
     )
 
 
@@ -266,7 +267,7 @@ def test_media_a_provider_does_not_read_is_refused_before_sending(waits, media):
         media = frozenset({MediaKind.AUDIO})
 
     with pytest.raises(LLMInputError, match="Gemini does not read image, video"):
-        TextOnly(FAKE_KEY, "gemini-3.8-flash").ask(
+        TextOnly(gemini_constants().fake_key, "gemini-3.8-flash").ask(
             Prompt.of(["Check", *media]),
             Verdict,
         )

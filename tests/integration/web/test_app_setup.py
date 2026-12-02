@@ -12,7 +12,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.routing import Mount, Route, WebSocketRoute
 
 from ofmhelpers.config import settings
-from ofmhelpers.web.exceptions import MESSAGE
+from ofmhelpers.web.constants import web_constants
 from ofmhelpers.web.main import create_app
 from ofmhelpers.web.middleware import (
     AuthMiddleware,
@@ -138,7 +138,7 @@ def test_a_crash_answers_the_plain_sentence_with_debug_off():
     response = client.get("/auth/crash-for-the-test")
 
     assert response.status_code == 500
-    assert MESSAGE in response.text
+    assert web_constants().message in response.text
     assert "RuntimeError" not in response.text
 
 

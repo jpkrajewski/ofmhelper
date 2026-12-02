@@ -13,7 +13,7 @@ from ofmhelpers.config import settings
 from ofmhelpers.features.assets.models import validate_file_upload
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.refusals import AssetRefusedError
-from ofmhelpers.media.metadata_cleaner import SUPPORTED_EXTENSIONS
+from ofmhelpers.media.constants import media_constants
 from ofmhelpers.web.main import app
 from ofmhelpers.web.routers.task_helpers import media_response, require_upload_kind
 
@@ -136,5 +136,5 @@ def test_clean_images_rejects_a_non_image_upload(va_client):
 
 
 def test_clean_images_accepts_every_extension_the_cleaner_supports(va_client, tmp_path):
-    for ext in SUPPORTED_EXTENSIONS:
+    for ext in media_constants().supported_extensions:
         assert FileKind.from_ext(f"x{ext}") == FileKind.IMAGE, ext

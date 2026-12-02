@@ -1,8 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-import random
-import re
+import secrets
 import time
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -10,6 +9,7 @@ lazy from pathlib import Path
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.ai_providers import tasks
+from ofmhelpers.integrations.ai_providers.constants import ai_providers_constants
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderError,
     ProviderRateLimitError,
@@ -25,10 +25,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_JITTER = 0.25
-CALLBACK_PATH = "/events/ai"
-_JOB_KEY = re.compile(r"^(?P<job>[A-Za-z0-9-]{1,64})(?::(?P<part>\d{1,4}))?$")
-
 
 def _sleep(seconds: float) -> None:
     time.sleep(seconds)
@@ -39,9 +35,9 @@ def job_key(job_id: str, part: int) -> str:
 
 
 def _submit(provider: Provider, spec: ModelSpec, payload: Payload, key: str) -> str:
-    s = settings.aigen
-    waits = iter(s.rate_limit_waits_s)
-    left = s.rate_limit_max_wait_s
+    aigen = settings.aigen
+    waits = iter(aigen.rate_limit_waits_s)
+    left = aigen.rate_limit_max_wait_s
     while True:
         try:
             return provider.submit(spec, payload, idempotency_key=key)
@@ -56,7 +52,10 @@ def _submit(provider: Provider, spec: ModelSpec, payload: Payload, key: str) -> 
                 exc.retry_after_s if isinstance(exc, ProviderRateLimitError) else None
             )
             if wait_s is None:
-                spread = random.uniform(1, 1 + _JITTER)  # noqa: S311
+                spread = secrets.SystemRandom().uniform(
+                    1,
+                    1 + ai_providers_constants().jitter,
+                )
                 wait_s = backoff * spread
             if wait_s > left:
                 raise
@@ -78,13 +77,15 @@ def _await_callback(
     kind: OutputKind,
     since: float,
 ) -> str | None:
-    s = settings.aigen
-    timeout_s = s.video_poll_timeout_s if kind == OutputKind.VIDEO else s.poll_timeout_s
+    aigen = settings.aigen
+    timeout_s = (
+        aigen.video_poll_timeout_s if kind == OutputKind.VIDEO else aigen.poll_timeout_s
+    )
     while time.time() < since + timeout_s:
         task = tasks.recall(job_id, part)
         if task is not None:
             return task.task_id
-        _sleep(s.poll_max_interval_s)
+        _sleep(aigen.poll_max_interval_s)
     return None
 
 
@@ -197,7 +198,9 @@ def callback_url(provider: str, key: str) -> str:
     base = settings.web.base_url
     if not base.startswith("https://"):
         return ""
-    return f"{base.rstrip('/')}{CALLBACK_PATH}/{provider}/{key}"
+    return (
+        f"{base.rstrip('/')}{ai_providers_constants().callback_path}/{provider}/{key}"
+    )
 
 
 def _ours(cls: type[Provider], api_key: str, task_id: str, key: str) -> bool:
@@ -231,7 +234,7 @@ def heard(provider: str, key: str, raw: bytes, headers: Mapping[str, str]) -> He
     task_id = cls.callback_task_id(raw, headers)
     if task_id is None:
         return Heard.REFUSED
-    match = _JOB_KEY.match(key)
+    match = ai_providers_constants().job_key.match(key)
     if match is None:
         return Heard.IGNORED
     job_id, part = match["job"], int(match["part"] or 0)

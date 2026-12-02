@@ -13,8 +13,8 @@ from ofmhelpers.features.handmade.service import TASK, run_handmade
 from ofmhelpers.features.jobs.schema import JobsQueued
 from ofmhelpers.web.access import Action, Area
 from ofmhelpers.web.dependencies import Access, Can, Storage, Viewing
-from ofmhelpers.web.gallery import Gallery, GalleryParams
-from ofmhelpers.web.routers.task_helpers import add_job_routes
+from ofmhelpers.web.gallery import DownloadPageSize, Gallery, GalleryParams
+from ofmhelpers.web.routers.task_helpers import FixedText, JobPage, add_job_routes
 from ofmhelpers.web.templates_config import render
 
 __all__ = ["TASK", "router", "run_handmade"]
@@ -25,7 +25,7 @@ router = APIRouter(
     dependencies=[Access(Area.HANDMADE)],
 )
 
-gallery = Gallery({TASK}, limit=lambda: settings.web.download_gallery_page)
+gallery = Gallery({TASK}, DownloadPageSize())
 
 
 @router.get("")
@@ -80,8 +80,10 @@ def run(
 
 add_job_routes(
     router,
-    service.LABEL,
-    lambda _job: "Saving…",
-    back_url=service.PREFIX,
-    back_label="upload more reels",
+    JobPage(
+        title=service.LABEL,
+        back_url=service.PREFIX,
+        back_label="upload more reels",
+    ),
+    FixedText("Saving…"),
 )

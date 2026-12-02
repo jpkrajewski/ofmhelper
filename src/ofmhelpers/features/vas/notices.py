@@ -5,16 +5,15 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import days, get_job
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, User
 from ofmhelpers.features.events import Event, emit
-from ofmhelpers.features.vas.service import REEL_TASKS
+from ofmhelpers.features.vas.constants import vas_constants
 lazy from ofmhelpers.db.jobs.schema import Job, UserDay
 
 logger = logging.getLogger(__name__)
-
-PAGE = "/vas"
 
 
 def _whose(va: User) -> str:
@@ -30,7 +29,7 @@ def logged_in(user: User) -> None:
             name="vas.login",
             title=f"{user.label} logged in",
             text=_whose(user),
-            url=PAGE,
+            url=vas_constants().page,
             owner_id=user.owner_id,
         ),
     )
@@ -40,7 +39,13 @@ def _today(va: User) -> UserDay | None:
     zone = ZoneInfo(settings.reports.timezone)
     start = datetime.now(zone).replace(hour=0, minute=0, second=0, microsecond=0)
     end = start + timedelta(days=1)
-    found = days([va.id], start.timestamp(), end.timestamp(), zone.key, REEL_TASKS)
+    found = days(
+        [va.id],
+        start.timestamp(),
+        end.timestamp(),
+        zone.key,
+        vas_constants().reel_tasks,
+    )
     return found[0] if found else None
 
 
@@ -53,7 +58,7 @@ def _reels(va: User, day: UserDay) -> Event | None:
         name="vas.reels",
         title=f"{va.label}: {reached} reels today",
         text=_whose(va),
-        url=PAGE,
+        url=vas_constants().page,
         key=f"vas.reels:{va.id}:{day.day}:{reached}",
         owner_id=va.owner_id,
     )
@@ -68,14 +73,14 @@ def _spend(va: User, day: UserDay) -> Event | None:
         name="vas.spend",
         title=f"{va.label}: over ${reached} spent today",
         text=f"{_whose(va)} · ${day.usd:,.2f} so far",
-        url=PAGE,
+        url=vas_constants().page,
         key=f"vas.spend:{va.id}:{day.day}:{reached}",
         owner_id=va.owner_id,
     )
 
 
 def _milestones(job: Job, va: User) -> list[Event]:
-    made_reel = job.task in REEL_TASKS and job.status == "done"
+    made_reel = job.task in vas_constants().reel_tasks and job.status is JobStatus.DONE
     if not made_reel and job.cost_usd is None:
         return []
     day = _today(va)
@@ -83,7 +88,11 @@ def _milestones(job: Job, va: User) -> list[Event]:
         return []
     found = [_reels(va, day) if made_reel else None]
     found.append(_spend(va, day) if job.cost_usd is not None else None)
-    return [event for event in found if event is not None]
+    events: list[Event] = []
+    for event in found:
+        if event is not None:
+            events.append(event)
+    return events
 
 
 def after_job(job_id: str) -> None:

@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-import random
+import secrets
 import time
 from typing import ClassVar, override
 lazy from collections.abc import Callable
@@ -9,6 +9,7 @@ lazy from collections.abc import Callable
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.outbound import ProxyPool
 from ofmhelpers.integrations.socials.errors import (
+    NetworkDownError,
     RateLimitedError,
     RetryableError,
     SocialError,
@@ -26,11 +27,12 @@ type Fetch = Callable[[str, str | None, str | None], AccountStats]
 logger = logging.getLogger(__name__)
 
 
-class _OfflineError(Exception): ...
-
-
 def _failure(answered: list[RetryableError], tries: int) -> str:
-    told = [f for f in answered if not isinstance(f, RateLimitedError)] or answered
+    items = []
+    for answered_item in answered:
+        if not isinstance(answered_item, RateLimitedError):
+            items.append(answered_item)
+    told = items or answered
     return f"{told[-1]} ({tries} tries) -- retried at the next rescan"
 
 
@@ -67,7 +69,7 @@ class ClientSource(AccountSource):
                     exc_info=True,
                 )
                 break
-            except _OfflineError:
+            except NetworkDownError:
                 logger.warning(
                     "%s: network down after %d of %d accounts; the rest go on",
                     self.key,
@@ -92,14 +94,18 @@ class ClientSource(AccountSource):
         failures: list[RetryableError] = []
         for attempt in range(tries):
             if attempt:
-                time.sleep(random.uniform(0, settings.accounts.retry_jitter_s))  # noqa: S311
+                jitter = secrets.SystemRandom().uniform(
+                    0,
+                    settings.accounts.retry_jitter_s,
+                )
+                time.sleep(jitter)
             proxy = pool.next()
             try:
                 return self._fetch(handle, proxy, cookies)
             except RetryableError as exc:
                 failures.append(exc)
                 if not exc.reached and proxy is None:
-                    raise _OfflineError from exc
+                    raise NetworkDownError from exc
                 if exc.dead_proxy:
                     pool.drop(proxy)
                 logger.warning(
@@ -119,9 +125,19 @@ class ClientSource(AccountSource):
                     exc_info=True,
                 )
                 return Refusal(message=str(exc))
+        return self._settled(handle, failures)
+
+    def _settled(
+        self,
+        handle: str,
+        failures: list[RetryableError],
+    ) -> Refusal | None:
         if all(isinstance(f, RateLimitedError) for f in failures):
             raise failures[-1]
-        answered = [f for f in failures if f.reached]
+        answered = []
+        for failure in failures:
+            if failure.reached:
+                answered.append(failure)
         if not answered:
             logger.warning("%s @%s: no try got through", self.key, handle)
             return None

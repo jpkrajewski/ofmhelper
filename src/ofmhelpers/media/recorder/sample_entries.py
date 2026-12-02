@@ -3,23 +3,12 @@
 import struct
 
 from ofmhelpers.media.mov_atoms import Atom, parse
+from ofmhelpers.media.recorder.constants import recorder_constants
 lazy from ofmhelpers.media.recorder.models import DeviceProfile
 
-_STSD_HEADER = 8
-_DATA_REFERENCE_INDEX = 1
-_VIDEO_FIXED = 78
 _VENDOR = slice(12, 16)
 _QUALITY = slice(16, 24)
-_KEPT_VIDEO_BOXES = (b"hvcC", b"colr")
 _ES_DESCR, _DECODER_CONFIG, _DECODER_SPECIFIC, _SL_CONFIG = 3, 4, 5, 6
-_OBJECT_TYPE_AAC = 0x40
-_STREAM_TYPE_AUDIO = 0x05
-_SL_PREDEFINED_MP4 = 2
-_AAC_SAMPLE_RATES = (96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050)
-_AAC_PROFILES = {"LC": 2}
-_COMPRESSION_ID_VBR = -2
-_AAC_FRAME_SAMPLES = 1024
-_SAMPLE_SIZE_BITS = 16
 
 
 def _descriptor(tag: int, body: bytes) -> bytes:
@@ -36,47 +25,58 @@ def _descriptor(tag: int, body: bytes) -> bytes:
 
 
 def audio_specific_config(profile: DeviceProfile) -> bytes:
-    a = profile.audio
+    audio = profile.audio
     value = (
-        _AAC_PROFILES[a.profile] << 11
-        | _AAC_SAMPLE_RATES.index(a.sample_rate) << 7
-        | a.channels << 3
+        recorder_constants().aac_profiles[audio.profile] << 11
+        | recorder_constants().aac_sample_rates.index(audio.sample_rate) << 7
+        | audio.channels << 3
     )
     return value.to_bytes(2, "big")
 
 
 def esds(profile: DeviceProfile) -> Atom:
-    a = profile.audio
+    audio = profile.audio
     decoder_config = (
-        bytes([_OBJECT_TYPE_AAC, _STREAM_TYPE_AUDIO << 2])
-        + a.buffer_size.to_bytes(3, "big")
-        + struct.pack(">II", a.max_bitrate, a.avg_bitrate)
+        bytes(
+            [
+                recorder_constants().object_type_aac,
+                recorder_constants().stream_type_audio << 2,
+            ],
+        )
+        + audio.buffer_size.to_bytes(3, "big")
+        + struct.pack(">II", audio.max_bitrate, audio.avg_bitrate)
         + _descriptor(_DECODER_SPECIFIC, audio_specific_config(profile))
     )
     es = (
         struct.pack(">HB", 0, 0)
         + _descriptor(_DECODER_CONFIG, decoder_config)
-        + _descriptor(_SL_CONFIG, bytes([_SL_PREDEFINED_MP4]))
+        + _descriptor(_SL_CONFIG, bytes([recorder_constants().sl_predefined_mp4]))
     )
     return Atom(type=b"esds", payload=bytes(4) + _descriptor(_ES_DESCR, es))
 
 
 def audio_entry(profile: DeviceProfile) -> Atom:
-    a = profile.audio
-    tag = a.codec_tag.encode()
+    audio = profile.audio
+    tag = audio.codec_tag.encode()
     fixed = (
         bytes(6)
-        + struct.pack(">H", _DATA_REFERENCE_INDEX)
+        + struct.pack(">H", recorder_constants().data_reference_index)
         + struct.pack(">HH", 1, 0)
         + bytes(4)
-        + struct.pack(">HHhH", a.channels, _SAMPLE_SIZE_BITS, _COMPRESSION_ID_VBR, 0)
-        + struct.pack(">I", a.sample_rate << 16)
+        + struct.pack(
+            ">HHhH",
+            audio.channels,
+            recorder_constants().sample_size_bits,
+            recorder_constants().compression_id_vbr,
+            0,
+        )
+        + struct.pack(">I", audio.sample_rate << 16)
         + struct.pack(
             ">IIII",
-            _AAC_FRAME_SAMPLES,
+            recorder_constants().aac_frame_samples,
             1,
-            a.channels,
-            _SAMPLE_SIZE_BITS // 8,
+            audio.channels,
+            recorder_constants().sample_size_bits // 8,
         )
     )
     wave = Atom(
@@ -92,18 +92,22 @@ def audio_entry(profile: DeviceProfile) -> Atom:
 
 
 def video_entry(entry: Atom, profile: DeviceProfile) -> Atom:
-    body = bytearray(entry.payload[:_VIDEO_FIXED])
+    body = bytearray(entry.payload[: recorder_constants().video_fixed])
     body[_VENDOR] = bytes(4)
-    q = profile.video.sample_quality
-    body[_QUALITY] = struct.pack(">II", q, q)
-    boxes = {b.type: b for b in parse(entry.payload[_VIDEO_FIXED:])}
-    kept = b"".join(boxes[t].to_bytes() for t in _KEPT_VIDEO_BOXES if t in boxes)
+    sample_quality = profile.video.sample_quality
+    body[_QUALITY] = struct.pack(">II", sample_quality, sample_quality)
+    boxes = {}
+    for box in parse(entry.payload[recorder_constants().video_fixed :]):
+        boxes[box.type] = box
+    kept = b"".join(
+        boxes[t].to_bytes() for t in recorder_constants().kept_video_boxes if t in boxes
+    )
     return Atom(type=entry.type, payload=bytes(body) + kept)
 
 
 def stsd(stsd_atom: Atom, kind: str, profile: DeviceProfile) -> Atom:
-    header = stsd_atom.payload[:_STSD_HEADER]
-    [entry] = parse(stsd_atom.payload[_STSD_HEADER:])
+    header = stsd_atom.payload[: recorder_constants().stsd_header]
+    [entry] = parse(stsd_atom.payload[recorder_constants().stsd_header :])
     if kind == "vide":
         entry = video_entry(entry, profile)
     elif kind == "soun":

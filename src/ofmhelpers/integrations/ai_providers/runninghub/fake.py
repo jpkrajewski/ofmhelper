@@ -10,6 +10,9 @@ lazy from collections.abc import Mapping
 from pydantic import BaseModel, Field
 lazy import requests
 
+from ofmhelpers.integrations.ai_providers.runninghub.constants import (
+    runninghub_constants,
+)
 from ofmhelpers.integrations.ai_providers.schema import OutputKind
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
@@ -17,9 +20,6 @@ from ofmhelpers.utils.sequence import IdSequence
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
 
 FAKE_KEY = "fake-runninghub-key"
-HOST = "www.runninghub.ai"
-FILES_HOST = "fake-files.runninghub.ai"
-_API = "/openapi/v2/"
 
 
 class TaskBody(BaseModel):
@@ -62,16 +62,23 @@ class FakeRunningHub:
     def handle(self, request: requests.PreparedRequest) -> FakeReply:
         path = urlsplit(request.url or "").path
         authorized = request.headers.get("Authorization") == f"Bearer {FAKE_KEY}"
-        if not authorized and path == f"{_API}media/upload/binary":
+        if (
+            not authorized
+            and path == f"{runninghub_constants().fake_api}media/upload/binary"
+        ):
             return FakeReply.json_body(
                 {"code": 1, "msg": "ApiKey verification failed: API Key not found"},
             )
         if not authorized:
             raw = request.body
             body = json.loads(raw if isinstance(raw, (str, bytes)) and raw else b"{}")
-            task_id = str(body.get("taskId", "")) if path == f"{_API}query" else ""
+            task_id = (
+                str(body.get("taskId", ""))
+                if path == f"{runninghub_constants().fake_api}query"
+                else ""
+            )
             return _refused(806, "APIKEY_USER_NOT_FOUND", task_id)
-        if path == f"{_API}media/upload/binary":
+        if path == f"{runninghub_constants().fake_api}media/upload/binary":
             number = self._ids.take()
             with self._lock:
                 self.uploads.append(str(number))
@@ -81,16 +88,17 @@ class FakeRunningHub:
                     "msg": "success",
                     "data": {
                         "type": "image",
-                        "download_url": f"https://{FILES_HOST}/input/{number}?q-sign=x",
+                        "download_url": f"https://{runninghub_constants().files_host}/"
+                        f"input/{number}?q-sign=x",
                         "filename": f"openapi/{number}",
                     },
                 },
             )
         raw = request.body
         body = json.loads(raw if isinstance(raw, (str, bytes)) and raw else b"{}")
-        if path == f"{_API}query":
+        if path == f"{runninghub_constants().fake_api}query":
             return self._query(str(body.get("taskId", "")))
-        return self._submit(path.removeprefix(_API), body)
+        return self._submit(path.removeprefix(runninghub_constants().fake_api), body)
 
     def _submit(self, model: str, body: dict[str, Any]) -> FakeReply:
         with self._lock:
@@ -121,7 +129,9 @@ class FakeRunningHub:
                 error_message=message,
             ).reply()
         suffix = "mp4" if _is_video(found["model"]) else "png"
-        result = {"url": f"https://{FILES_HOST}/output/{task_id}.{suffix}"}
+        result = {
+            "url": f"https://{runninghub_constants().files_host}/output/{task_id}.{suffix}",
+        }
         usage = {"consumeMoney": "0.42", "consumeCoins": "0", "taskCostTime": "12"}
         return TaskBody(
             task_id=task_id,
@@ -171,6 +181,9 @@ class RunningHubApiHandler(FakeHandler):
 
 def routes() -> list[FakeRoute]:
     return [
-        FakeRoute(host=HOST, handler=RunningHubApiHandler()),
-        FakeRoute(host=FILES_HOST, handler=RunningHubFilesHandler()),
+        FakeRoute(host=runninghub_constants().host, handler=RunningHubApiHandler()),
+        FakeRoute(
+            host=runninghub_constants().files_host,
+            handler=RunningHubFilesHandler(),
+        ),
     ]

@@ -5,6 +5,7 @@ import json
 import logging
 from abc import ABC, abstractmethod
 from functools import lru_cache
+from http import HTTPStatus
 from typing import Any, override
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
@@ -16,6 +17,7 @@ from requests.structures import CaseInsensitiveDict
 from urllib3.util.retry import Retry
 
 from ofmhelpers.config import settings
+from ofmhelpers.integrations.constants import integrations_constants
 lazy from ofmhelpers.config.settings import ProfilePageSettings
 
 logger = logging.getLogger(__name__)
@@ -76,7 +78,10 @@ def _fakes() -> _Fakes:
 
 
 def register_fakes(routes: list[FakeRoute]) -> None:
-    _fakes().handlers.update({route.host: route.handler for route in routes})
+    mapping = {}
+    for route in routes:
+        mapping[route.host] = route.handler
+    _fakes().handlers.update(mapping)
 
 
 class FakeAdapter(BaseAdapter):
@@ -103,7 +108,8 @@ class FakeAdapter(BaseAdapter):
         response.raw = io.BytesIO(reply.body)
         response.url = request.url or ""
         response.request = request
-        response.reason = "OK" if reply.status < 400 else "Fake error"  # noqa: PLR2004
+        refused = reply.status >= HTTPStatus.BAD_REQUEST
+        response.reason = "Fake error" if refused else "OK"
         response.encoding = "utf-8"
         return response
 
@@ -120,16 +126,13 @@ def mount(session: requests.Session) -> requests.Session:
     return session
 
 
-_RETRY_STATUSES = (500, 502, 503, 504)
-
-
 def page_session(page: ProfilePageSettings, proxy: str | None) -> requests.Session:
     session = requests.Session()
     retry = Retry(
         total=page.http_retries,
         backoff_factor=page.retry_backoff_s,
         backoff_jitter=page.retry_backoff_s,
-        status_forcelist=_RETRY_STATUSES,
+        status_forcelist=integrations_constants().retry_statuses,
         allowed_methods=None,
         raise_on_status=False,
         respect_retry_after_header=False,

@@ -13,19 +13,15 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from ofmhelpers.config import settings
 from ofmhelpers.db.users.schema import Identity
 from ofmhelpers.integrations.signin.base import (
+    CodeGrant,
     Provider,
-    SignInError,
     TokenReply,
     checked,
     claims,
     token_request,
 )
-
-ISSUER = "https://appleid.apple.com"
-AUTH_URL = f"{ISSUER}/auth/authorize"
-TOKEN_URL = f"{ISSUER}/auth/token"
-_SECRET_TTL_S = 300
-_ES256_PART = 32
+from ofmhelpers.integrations.signin.constants import signin_constants
+from ofmhelpers.integrations.signin.errors import SignInError
 
 
 def _b64(data: bytes) -> str:
@@ -33,11 +29,11 @@ def _b64(data: bytes) -> str:
 
 
 def client_secret(now: float | None = None) -> str:
-    s = settings.signin
-    if not s.apple_configured or s.apple_private_key is None:
+    signin = settings.signin
+    if not signin.apple_configured or signin.apple_private_key is None:
         msg = "Sign in with Apple is not set up"
         raise SignInError(msg)
-    pem = s.apple_private_key.get_secret_value().replace("\\n", "\n").encode()
+    pem = signin.apple_private_key.get_secret_value().replace("\\n", "\n").encode()
     try:
         key = serialization.load_pem_private_key(pem, password=None)
     except ValueError as exc:
@@ -47,20 +43,23 @@ def client_secret(now: float | None = None) -> str:
         msg = "OFM_APPLE_PRIVATE_KEY is not an EC (ES256) key"
         raise SignInError(msg)
     issued = int(now if now is not None else time.time())
-    header = {"alg": "ES256", "kid": s.apple_key_id}
+    header = {"alg": "ES256", "kid": signin.apple_key_id}
     payload = {
-        "iss": s.apple_team_id,
+        "iss": signin.apple_team_id,
         "iat": issued,
-        "exp": issued + _SECRET_TTL_S,
-        "aud": ISSUER,
-        "sub": s.apple_services_id,
+        "exp": issued + signin_constants().secret_ttl_s,
+        "aud": signin_constants().issuer,
+        "sub": signin.apple_services_id,
     }
     signing_input = (
         f"{_b64(json.dumps(header).encode())}.{_b64(json.dumps(payload).encode())}"
     )
     der = key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256()))
     r, s_value = decode_dss_signature(der)
-    raw = r.to_bytes(_ES256_PART, "big") + s_value.to_bytes(_ES256_PART, "big")
+    raw = r.to_bytes(signin_constants().es256_part, "big") + s_value.to_bytes(
+        signin_constants().es256_part,
+        "big",
+    )
     return f"{signing_input}.{_b64(raw)}"
 
 
@@ -95,7 +94,7 @@ class Apple(Provider):
             "state": state,
             "nonce": nonce,
         }
-        return f"{AUTH_URL}?{urlencode(query)}"
+        return f"{signin_constants().issuer}/auth/authorize?{urlencode(query)}"
 
     @override
     def exchange(
@@ -104,24 +103,21 @@ class Apple(Provider):
         redirect_uri: str,
         verifier: str,
     ) -> TokenReply:
-        return token_request(
-            TOKEN_URL,
-            {
-                "code": code,
-                "client_id": settings.signin.apple_services_id,
-                "client_secret": client_secret(),
-                "redirect_uri": redirect_uri,
-                "grant_type": "authorization_code",
-            },
-            self.label,
+        grant = CodeGrant(
+            code=code,
+            client_id=settings.signin.apple_services_id,
+            client_secret=client_secret(),
+            redirect_uri=redirect_uri,
         )
+        token_url = f"{signin_constants().issuer}/auth/token"
+        return token_request(token_url, grant, self.label)
 
     @override
     def identity(self, reply: TokenReply, nonce: str) -> Identity:
         found = checked(
             claims(reply.id_token),
             nonce,
-            issuers=(ISSUER,),
+            issuers=(signin_constants().issuer,),
             audience=settings.signin.apple_services_id,
         )
         return Identity(

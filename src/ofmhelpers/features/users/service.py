@@ -9,9 +9,9 @@ from ofmhelpers.db.users.schema import Role, User, UserForm
 from ofmhelpers.features.refusals import NotFoundError, RefusedError
 from ofmhelpers.features.storage import jobs as storage_jobs
 from ofmhelpers.features.users import credentials
+from ofmhelpers.features.users.constants import users_constants
+from ofmhelpers.features.users.errors import PasswordRejectedError
 from ofmhelpers.integrations.signin import Provider, configured
-
-NO_USER = "No such user"
 
 
 class Shown(BaseModel):
@@ -57,13 +57,20 @@ def page_view(me_id: int, shown: Shown) -> PageView:
 
 
 def owners() -> list[User]:
-    return [u for u in users.list_users() if u.active and not u.role.has_employer]
+    items: list[User] = []
+    for user in users.list_users():
+        if user.active and not user.role.has_employer:
+            items.append(user)
+    return items
 
 
 def _owner(owner_id: int | None) -> int | None:
     if owner_id is None:
         return None
-    if owner_id not in {u.id for u in owners()}:
+    unique_items = set()
+    for owner in owners():
+        unique_items.add(owner.id)
+    if owner_id not in unique_items:
         msg = "Pick an active user, not a VA or a manager, as the owner"
         raise RefusedError(msg)
     return owner_id
@@ -72,7 +79,7 @@ def _owner(owner_id: int | None) -> int | None:
 def _user(user_id: int) -> User:
     user = users.get_user(user_id)
     if user is None:
-        raise NotFoundError(NO_USER)
+        raise NotFoundError(users_constants().no_user)
     return user
 
 
@@ -121,7 +128,7 @@ def add(  # noqa: PLR0911, PLR0913, PLR0917
             return Shown(error="Pick the VA's employer", status_code=400)
         try:
             credentials.check_va_password(form.owner_id, password)
-        except credentials.PasswordRejectedError as exc:  # silent: shown on the page
+        except PasswordRejectedError as exc:  # silent: shown on the page
             return Shown(error=str(exc), status_code=400)
     if form.role == Role.MANAGER and form.owner_id is None:
         return Shown(error="Pick the manager's employer", status_code=400)
@@ -141,7 +148,7 @@ def set_va_password(user: User, password: str) -> Shown:
         raise RefusedError(msg)
     try:
         credentials.set_va_password(user.id, user.owner_id, password)
-    except credentials.PasswordRejectedError as exc:  # silent: shown on the page
+    except PasswordRejectedError as exc:  # silent: shown on the page
         return Shown(error=str(exc), status_code=400)
     return Shown(message=f"Password saved. {_va_signs_in(user)}")
 

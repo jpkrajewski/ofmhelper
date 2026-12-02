@@ -44,11 +44,13 @@ class AsAi(BaseModel):
     def translate(self, params: dict[str, Any]) -> AiParams:
         key = self.pick.key(self.model, params) if self.pick else self.model
         dropped = self.pick.variant_field if self.pick else None
+        values_2 = {}
+        for k, v in params.items():
+            if k != dropped:
+                values_2[self.renames.get(k, k)] = v
         return AiParams(
             model=key,
-            values={
-                self.renames.get(k, k): v for k, v in params.items() if k != dropped
-            },
+            values=values_2,
         )
 
 

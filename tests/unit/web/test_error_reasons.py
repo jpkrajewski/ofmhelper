@@ -3,12 +3,9 @@
 import pytest
 
 from ofmhelpers.features.clone_links.constants import clone_links_constants
+from ofmhelpers.features.jobs.constants import jobs_constants
 from ofmhelpers.features.jobs.models import JobStatusPayload
-from ofmhelpers.features.jobs.schema import (
-    FALLBACK,
-    download_reason,
-    error_reason,
-)
+from ofmhelpers.features.jobs.schema import download_reason, error_reason
 
 
 @pytest.mark.parametrize(
@@ -116,9 +113,12 @@ from ofmhelpers.features.jobs.schema import (
             "createTask rejected: {'code': 429, 'msg': 'Too many requests'}",
             "Rate limited",
         ),
-        ("Higgsfield failed this generation: Generation failed", FALLBACK),
-        (None, FALLBACK),
-        ("", FALLBACK),
+        (
+            "Higgsfield failed this generation: Generation failed",
+            jobs_constants().fallback,
+        ),
+        (None, jobs_constants().fallback),
+        ("", jobs_constants().fallback),
     ],
 )
 def test_error_maps_to_one_short_reason(error, reason):

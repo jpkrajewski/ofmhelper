@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from ofmhelpers.constants import ofmhelpers_constants
 from ofmhelpers.db.chats.schema import (
     ChatEvent,
     ChatPosition,
@@ -16,7 +17,6 @@ from ofmhelpers.db.chats.schema import (
 )
 from ofmhelpers.features.notifications.service import money
 from ofmhelpers.monitoring.log_records import RedactFilter
-from ofmhelpers.redact import MASK
 
 
 @pytest.mark.parametrize(
@@ -49,9 +49,12 @@ def _access_line(path):
     [
         (
             "/chatting/fanvue/callback?code=SECRET&state=abc",
-            f"code={MASK}&state={MASK}",
+            f"code={ofmhelpers_constants().mask}&state={ofmhelpers_constants().mask}",
         ),
-        ("/auth/google/callback?state=abc&code=SECRET", f"state={MASK}&code={MASK}"),
+        (
+            "/auth/google/callback?state=abc&code=SECRET",
+            f"state={ofmhelpers_constants().mask}&code={ofmhelpers_constants().mask}",
+        ),
         ("/home", "/home"),
         ("/generate?promo=code", "promo=code"),
     ],

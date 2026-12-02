@@ -3,7 +3,6 @@
 import hashlib
 import logging
 from abc import ABC, abstractmethod
-from functools import partial
 from types import MappingProxyType
 from typing import override
 
@@ -84,6 +83,24 @@ class _DropboxProvider(_Provider):
         )
 
 
+class _PersonConnection:
+    def __init__(self, provider: _Provider, token: str, *, interactive: bool) -> None:
+        self._provider = provider
+        self._token = token
+        self._interactive = interactive
+
+    def __call__(self) -> StorageClient:
+        return self._provider.connect(self._token, interactive=self._interactive)
+
+
+class _BotConnection:
+    def __init__(self, *, interactive: bool) -> None:
+        self._interactive = interactive
+
+    def __call__(self) -> StorageClient:
+        return connect(interactive=self._interactive)
+
+
 _providers = MappingProxyType(
     {
         StorageProvider.GDRIVE: _GoogleProvider(),
@@ -111,8 +128,8 @@ def storage_owner(user_id: int) -> int:
 
 
 def _bot_root(user_id: int) -> BotRoot | None:
-    s = settings.gdrive
-    if not (s.service_account and s.root_folder_id):
+    gdrive = settings.gdrive
+    if not (gdrive.service_account and gdrive.root_folder_id):
         return None
     if users.refresh_token(user_id):
         return None
@@ -123,7 +140,7 @@ def _bot_root(user_id: int) -> BotRoot | None:
     agency = users.get_user(user_id)
     if agency is None or not agency.is_password_account:
         return None
-    return BotRoot(folder_id=s.root_folder_id, email=email)
+    return BotRoot(folder_id=gdrive.root_folder_id, email=email)
 
 
 def access(user_id: int, *, interactive: bool) -> StorageAccess:
@@ -132,7 +149,9 @@ def access(user_id: int, *, interactive: bool) -> StorageAccess:
     live, constants = read_live(), entry.constants()
     token = entry.token(user_id)
     if token:
-        person = PerThreadDrive(partial(entry.connect, token, interactive=interactive))
+        person = PerThreadDrive(
+            _PersonConnection(entry, token, interactive=interactive),
+        )
         return StorageAccess(
             owner_id=user_id,
             client=person,
@@ -153,7 +172,7 @@ def access(user_id: int, *, interactive: bool) -> StorageAccess:
         users.set_drive_root(user_id, bot.folder_id)
     return StorageAccess(
         owner_id=user_id,
-        client=PerThreadDrive(partial(connect, interactive=interactive)),
+        client=PerThreadDrive(_BotConnection(interactive=interactive)),
         constants=constants,
         bot=bot,
         read_live=live,

@@ -226,10 +226,16 @@ class SelfLinkRepository(CachedRepository):
                 .group_by(bucket)
                 .order_by(bucket),
             ).all()
-        return [
-            SelfSeriesPoint(bucket=b.isoformat(), views=int(views), clicks=int(clicks))
-            for b, views, clicks in rows
-        ]
+        self_series_points: list[SelfSeriesPoint] = []
+        for b, views, clicks in rows:
+            self_series_points.append(
+                SelfSeriesPoint(
+                    bucket=b.isoformat(),
+                    views=int(views),
+                    clicks=int(clicks),
+                ),
+            )
+        return self_series_points
 
     def breakdown(
         self,
@@ -256,9 +262,12 @@ class SelfLinkRepository(CachedRepository):
                 .order_by(func.count().desc())
                 .limit(limit),
             ).all()
-        return [
-            SelfBreakdownRow(value=value, clicks=int(clicks)) for value, clicks in rows
-        ]
+        self_breakdown_rows: list[SelfBreakdownRow] = []
+        for value, clicks in rows:
+            self_breakdown_rows.append(
+                SelfBreakdownRow(value=value, clicks=int(clicks)),
+            )
+        return self_breakdown_rows
 
     def per_link(
         self,
@@ -279,7 +288,9 @@ class SelfLinkRepository(CachedRepository):
                 )
                 .group_by(click.link_id),
             ).all()
-        return [
-            SelfLinkCount(link_id=link_id, views=int(views), clicks=int(clicks))
-            for link_id, views, clicks in rows
-        ]
+        self_link_counts: list[SelfLinkCount] = []
+        for link_id, views, clicks in rows:
+            self_link_counts.append(
+                SelfLinkCount(link_id=link_id, views=int(views), clicks=int(clicks)),
+            )
+        return self_link_counts

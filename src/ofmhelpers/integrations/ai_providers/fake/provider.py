@@ -11,7 +11,7 @@ from typing import override
 from PIL import Image, ImageDraw
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import TaskStatus
+from ofmhelpers.db.documents.jobs import TaskStatus
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import (
@@ -19,11 +19,12 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderInputError,
     ProviderUnavailableError,
 )
-from ofmhelpers.integrations.ai_providers.fake.constants import ChaosFailure
+from ofmhelpers.integrations.ai_providers.fake.constants import (
+    ChaosFailure,
+    fake_constants,
+)
 from ofmhelpers.integrations.ai_providers.schema import OutputKind
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
-
-_SCHEME = "fake://"
 
 
 def _workdir() -> Path:
@@ -62,8 +63,8 @@ def _tinted(source: Path, seconds: float, mix: str, out: Path) -> None:
 
 def _reference_video(payload: Payload) -> Path | None:
     for url in payload.get("reference_video_urls") or []:  # type: ignore[union-attr]
-        found = Path(str(url).removeprefix(_SCHEME))
-        if str(url).startswith(_SCHEME) and found.is_file():
+        found = Path(str(url).removeprefix(fake_constants().scheme))
+        if str(url).startswith(fake_constants().scheme) and found.is_file():
             return found
     return None
 
@@ -101,7 +102,7 @@ class FakeProvider(Provider):
 
     @override
     def upload(self, path: Path, max_bytes: int | None = None) -> str:
-        return f"{_SCHEME}{path}"
+        return f"{fake_constants().scheme}{path}"
 
     @override
     def submit(self, spec: ModelSpec, payload: Payload, idempotency_key: str) -> str:
@@ -137,12 +138,15 @@ class FakeProvider(Provider):
         for suffix in (".mp4", ".png"):
             made = _workdir() / f"{task_id}{suffix}"
             if made.is_file():
-                return TaskState(state=TaskStatus.DONE, urls=[f"{_SCHEME}{made.name}"])
+                return TaskState(
+                    state=TaskStatus.DONE,
+                    urls=[f"{fake_constants().scheme}{made.name}"],
+                )
         return TaskState(state=TaskStatus.FAILED, error="Fake AI: result went missing")
 
     @override
     def download(self, url: str, dest: Path) -> Path:
-        (_workdir() / url.removeprefix(_SCHEME)).move(dest)
+        (_workdir() / url.removeprefix(fake_constants().scheme)).move(dest)
         return dest
 
 
@@ -200,7 +204,7 @@ class FakeChaosProvider(FakeProvider):
 
     @override
     def download(self, url: str, dest: Path) -> Path:
-        task_id = Path(url.removeprefix(_SCHEME)).stem
+        task_id = Path(url.removeprefix(fake_constants().scheme)).stem
         flaky = (_workdir() / f"{task_id}.{ChaosFailure.DOWNLOAD.value}").is_file()
         if flaky and _tries(ChaosFailure.DOWNLOAD.value, task_id) == 1:
             msg = "Fake AI: the download broke off"

@@ -12,12 +12,14 @@ from rq.timeouts import JobTimeoutException
 
 from ofmhelpers.acting import Acting, Via, acting
 from ofmhelpers.cache import QueueName, enqueue_to, running_job
+from ofmhelpers.db.documents.jobs import GenerationRecord, JobMeta
 from ofmhelpers.db.jobs import store
-from ofmhelpers.db.jobs.schema import DownloadResult, GenerationRecord, JobMeta
+from ofmhelpers.db.jobs.schema import DownloadResult
 from ofmhelpers.db.users import store as users
 from ofmhelpers.features.account.keys import keep_used, key_tail
 from ofmhelpers.features.clone_pricing.cost import cost_of
 from ofmhelpers.features.jobs import notices
+from ofmhelpers.features.jobs.constants import jobs_constants
 from ofmhelpers.features.notifications import service as notifications
 from ofmhelpers.features.previews.render import warm_previews
 from ofmhelpers.features.refusals import (
@@ -42,14 +44,12 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderInputError,
     ProviderRateLimitError,
 )
-from ofmhelpers.integrations.apify.client import ApifyCreditError
+from ofmhelpers.integrations.apify.errors import ApifyCreditError
 from ofmhelpers.integrations.llm.errors import LLMAuthError
 from ofmhelpers.monitoring.sentry import user_scope
 from ofmhelpers.redact import redact
 
 logger = logging.getLogger(__name__)
-
-DEACTIVATED = "Not run: the account was deactivated"
 
 
 class Requeued(BaseModel): ...
@@ -101,7 +101,7 @@ def run_job(job_id: str, fn: Callable[..., Any], kwargs: dict[str, Any]) -> None
             job_id,
             header.actor,
         )
-        store.record_failure(job_id, DEACTIVATED)
+        store.record_failure(job_id, jobs_constants().deactivated)
         tasks.forget(job_id)
         return
     attributes: dict[str, Any] = {
@@ -134,7 +134,7 @@ def run_job(job_id: str, fn: Callable[..., Any], kwargs: dict[str, Any]) -> None
             va_notices.after_job(job_id)
             _notifications_changed(header.actor)
         except Exception as exc:
-            error = str(exc) or exc.__class__.__name__
+            error = str(exc) or jobs_constants().fallback
             store.record_failure(job_id, redact(error))
             if (provider := notices.money_provider(exc)) is not None:
                 notices.out_of_money(job_id, provider, error)
@@ -192,19 +192,23 @@ def _record_outcome(
     result: JsonValue | BaseModel | list[BaseModel],
 ) -> None:
     items = result if isinstance(result, list) else []
-    failed = [
-        item for item in items if isinstance(item, DownloadResult) and not item.success
-    ]
+    failed = []
+    for each_item in items:
+        if isinstance(each_item, DownloadResult) and not each_item.success:
+            failed.append(each_item)
     if not failed:
         return
     span.set_attributes({"results": len(items), "results_failed": len(failed)})
     span.set_level("error" if len(failed) == len(items) else "warning")
+    errors = []
+    for failed_item in failed:
+        errors.append(failed_item.error)
     logger.warning(
         "job %s: %d of %d results failed: %s",
         job_id,
         len(failed),
         len(items),
-        [item.error for item in failed],
+        errors,
     )
 
 
@@ -245,16 +249,8 @@ def _keep_cost(job_id: str) -> bool:
     try:
         made: list[GenerationRecord] = []
         for task in tasks.of_job(job_id):
-            record = GenerationRecord(
-                part=task.part,
-                provider=task.provider,
-                model=task.model,
-                task_id=task.task_id,
-                state=task.state,
-                cost_usd=task.cost_usd,
-                seconds=task.seconds,
-                key_tail=key_tail(task.api_key),
-            )
+            record = GenerationRecord.model_validate(task, from_attributes=True)
+            record.key_tail = key_tail(task.api_key)
             made.append(record)
         job = store.get_job(job_id)
         if made and job is not None:

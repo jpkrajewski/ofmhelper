@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
+from ofmhelpers.db.drive_folders.constants import drive_folders_constants
 from ofmhelpers.db.drive_folders.schema import (
     AccountScan,
     PostedSeen,
@@ -22,11 +23,6 @@ from ofmhelpers.db.models import (
     DriveVaFolderRow,
 )
 from ofmhelpers.db.session import session_scope
-
-_SYNC_LOCK_KEY = 0x0D21_5E00
-
-_LOGIN_FK = ("drive_account_folders_login_id_fkey", "drive_posted_files_login_id_fkey")
-_VA_FK = ("drive_va_folders_user_id_fkey",)
 
 
 def _parent_gone(exc: IntegrityError, constraints: tuple[str, ...]) -> bool:
@@ -62,7 +58,10 @@ class DriveFolderRepository(CachedRepository):
                 .scalars()
                 .all()
             )
-            return [_stored(r) for r in rows]
+            _storeds: list[StoredFolder] = []
+            for row in rows:
+                _storeds.append(_stored(row))
+            return _storeds
 
     @cached
     def va_folders(self, user_ids: list[int]) -> list[VaFolder]:
@@ -76,15 +75,10 @@ class DriveFolderRepository(CachedRepository):
                 .scalars()
                 .all()
             )
-            return [
-                VaFolder(
-                    user_id=r.user_id,
-                    folder_id=r.folder_id,
-                    name=r.name,
-                    root_folder_id=r.root_folder_id,
-                )
-                for r in rows
-            ]
+            va_folders_2: list[VaFolder] = []
+            for row in rows:
+                va_folders_2.append(VaFolder.model_validate(row, from_attributes=True))
+            return va_folders_2
 
     @invalidates_cache
     def save_va_folder(self, folder: VaFolder) -> bool:
@@ -102,7 +96,7 @@ class DriveFolderRepository(CachedRepository):
                     .on_conflict_do_update(index_elements=["user_id"], set_=values),
                 )
         except IntegrityError as exc:  # silent: the VA is gone, the caller logs it
-            if not _parent_gone(exc, _VA_FK):
+            if not _parent_gone(exc, drive_folders_constants().va_fk):
                 raise
             return False
         return True
@@ -111,13 +105,25 @@ class DriveFolderRepository(CachedRepository):
     def sync_lock(self) -> Iterator[bool]:
         with session_scope() as s:
             held = bool(
-                s.execute(select(func.pg_try_advisory_lock(_SYNC_LOCK_KEY))).scalar(),
+                s.execute(
+                    select(
+                        func.pg_try_advisory_lock(
+                            drive_folders_constants().sync_lock_key,
+                        ),
+                    ),
+                ).scalar(),
             )
             try:
                 yield held
             finally:
                 if held:
-                    s.execute(select(func.pg_advisory_unlock(_SYNC_LOCK_KEY)))
+                    s.execute(
+                        select(
+                            func.pg_advisory_unlock(
+                                drive_folders_constants().sync_lock_key,
+                            ),
+                        ),
+                    )
 
     @invalidates_cache
     def save_account_folder(
@@ -149,7 +155,7 @@ class DriveFolderRepository(CachedRepository):
                     ),
                 )
         except IntegrityError as exc:  # silent: the login is gone, the caller logs it
-            if not _parent_gone(exc, _LOGIN_FK):
+            if not _parent_gone(exc, drive_folders_constants().login_fk):
                 raise
             return False
         return True
@@ -159,12 +165,12 @@ class DriveFolderRepository(CachedRepository):
         if not scans:
             return
         with session_scope() as s:
+            items = []
+            for login_id, scan in scans.items():
+                items.append({"login_id": login_id, "scan": scan, "scanned_at": at})
             s.execute(
                 update(DriveAccountFolderRow),
-                [
-                    {"login_id": login_id, "scan": scan, "scanned_at": at}
-                    for login_id, scan in scans.items()
-                ],
+                items,
             )
 
     @invalidates_cache
@@ -187,18 +193,19 @@ class DriveFolderRepository(CachedRepository):
 
     @invalidates_cache
     def record_posted(self, seen: list[PostedSeen], seen_at: float) -> int | None:
-        rows = [
-            {
-                "file_id": file.id,
-                "login_id": folder.login_id,
-                "folder_id": folder.folder_id,
-                "name": file.name[:512],
-                "kind": file.kind,
-                "first_seen_at": seen_at,
-            }
-            for folder in seen
-            for file in folder.files
-        ]
+        rows = []
+        for folder in seen:
+            for file in folder.files:
+                rows.append(
+                    {
+                        "file_id": file.id,
+                        "login_id": folder.login_id,
+                        "folder_id": folder.folder_id,
+                        "name": file.name[:512],
+                        "kind": file.kind,
+                        "first_seen_at": seen_at,
+                    },
+                )
         if not rows:
             return 0
         try:
@@ -210,7 +217,7 @@ class DriveFolderRepository(CachedRepository):
                     .returning(DrivePostedFileRow.file_id),
                 ).all()
         except IntegrityError as exc:  # silent: the login is gone, the caller logs it
-            if not _parent_gone(exc, _LOGIN_FK):
+            if not _parent_gone(exc, drive_folders_constants().login_fk):
                 raise
             return None
         return len(added)

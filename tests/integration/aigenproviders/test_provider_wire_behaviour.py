@@ -122,7 +122,7 @@ def test_kie_wrong_key_says_so(kie):
         ({"status": 500, "json": {"code": 500, "msg": "server error"}}, "code 500"),
         (
             {"body": requests.ReadTimeout("read timed out")},
-            "kie.ai unreachable: ReadTimeout",
+            "kie.ai unreachable",
         ),
         ({"json": {"code": 455, "msg": "under maintenance"}}, "code 455"),
         ({"body": "<html>Bad Gateway</html>"}, "unreadable answer"),

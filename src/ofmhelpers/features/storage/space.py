@@ -115,14 +115,14 @@ class StorageServiceSpace:
         free = found.storage.free if found.storage else None
         if free is None:
             return None
-        c = self.constants
-        floor = settings.clone_links.drive_min_free_mb * c.bytes_per_mb
+        constants_item = self.constants
+        floor = settings.clone_links.drive_min_free_mb * constants_item.bytes_per_mb
         return DriveSpace(
             free_text=self._readable(free),
-            free_mb=free // c.bytes_per_mb,
+            free_mb=free // constants_item.bytes_per_mb,
             low=free < floor,
             folder_url=self._folder(),
-            buy_url=c.buy_space_url,
+            buy_url=constants_item.buy_space_url,
         )
 
     def _folder(self) -> str:

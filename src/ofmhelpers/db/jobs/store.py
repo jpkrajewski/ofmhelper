@@ -20,7 +20,6 @@ from ofmhelpers.db.jobs.schema import (
     JobHeader,
     JobPage,
     JobParams,
-    JobPreview,
     JobStatus,
     Named,
     RecordedJob,
@@ -31,7 +30,8 @@ from ofmhelpers.db.jobs.schema import (
     UserDay,
 )
 from ofmhelpers.db.users.store import agency_id, get_user
-lazy from ofmhelpers.db.jobs.schema import JobCost, JobMeta
+lazy from ofmhelpers.db.documents.jobs import JobMeta, JobPreview
+lazy from ofmhelpers.db.jobs.schema import JobCost
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,11 @@ def _user_ids(actors: Readers) -> list[int] | None:
     if actors is None:
         return None
     named = [actors] if isinstance(actors, str) else actors
-    return sorted({int(a) for a in named if a.isdecimal()})
+    unique_ints = set()
+    for named_item in named:
+        if named_item.isdecimal():
+            unique_ints.add(int(named_item))
+    return sorted(unique_ints)
 
 
 def create_job(
@@ -150,7 +154,10 @@ def _stored(result: JsonValue | BaseModel | list[BaseModel]) -> JsonValue:
         return result.model_dump(mode="json")
     if not isinstance(result, list):
         return result
-    return [_stored_entry(item) for item in result]
+    _stored_entrys = []
+    for item in result:
+        _stored_entrys.append(_stored_entry(item))
+    return _stored_entrys
 
 
 def _stored_entry(item: JsonValue | BaseModel) -> JsonValue:
@@ -216,7 +223,11 @@ def list_jobs() -> list[Job]:
 
 
 def list_finished_jobs() -> list[Job]:
-    return [job for job in history() if job.status == "done"]
+    jobs_2: list[Job] = []
+    for job in history():
+        if job.status is JobStatus.DONE:
+            jobs_2.append(job)
+    return jobs_2
 
 
 def list_jobs_page(  # noqa: PLR0913
@@ -310,8 +321,11 @@ def gallery_page(  # noqa: PLR0913
         not_uploaded=not_uploaded,
     )
     next_offset = offset + limit
+    jobs_2 = []
+    for job in page.jobs:
+        jobs_2.append(_signed(job, reader))
     return GalleryJobs(
-        jobs=[_signed(job, reader) for job in page.jobs],
+        jobs=jobs_2,
         next_offset=next_offset if next_offset < page.total else None,
     )
 
@@ -422,7 +436,10 @@ def job_counts(tasks: set[str]) -> list[JobCount]:
 
 
 def _removed(jobs: list[Job]) -> list[RemovedFile]:
-    grouped = [job.id for job in jobs if job.status == "done" and job.is_grouped]
+    grouped = []
+    for job in jobs:
+        if job.status is JobStatus.DONE and job.is_grouped:
+            grouped.append(job.id)
     return downloads.removed_in(grouped)
 
 
@@ -464,11 +481,11 @@ def _heal(jobs: list[Job]) -> list[Job]:
 def _live_entries(job: Job, removed: list[RemovedFile]) -> list[JsonValue]:
     if not job.is_grouped:
         entries = job.result if isinstance(job.result, list) else []
-        return [
-            entry
-            for entry, f in zip(entries, job.result_files(), strict=True)
-            if f.path is None or Path(f.path).is_file()
-        ]
+        entrys: list[JsonValue] = []
+        for each_entry, f in zip(entries, job.result_files(), strict=True):
+            if f.path is None or Path(f.path).is_file():
+                entrys.append(each_entry)
+        return entrys
 
     kept = []
     position = 0
@@ -484,4 +501,7 @@ def _live_entries(job: Job, removed: list[RemovedFile]) -> list[JsonValue]:
             kept.append(entry)
         elif not entry.success:
             kept.append(entry)
-    return [e.model_dump(mode="json") for e in kept]
+    model_dump_results: list[JsonValue] = []
+    for kept_item in kept:
+        model_dump_results.append(kept_item.model_dump(mode="json"))
+    return model_dump_results

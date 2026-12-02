@@ -20,7 +20,6 @@ from ofmhelpers.db.short_links.catalog.schema import (
     LinkHours,
     RemoteLink,
     RemoteListing,
-    Usage,
 )
 from ofmhelpers.integrations.short_links.errors import (
     LinkError,
@@ -47,6 +46,7 @@ from ofmhelpers.integrations.short_links.providers.oopsie_wire import (
     OopsieThemed,
     OopsieUsage,
 )
+lazy from ofmhelpers.db.documents.short_links import Usage
 lazy from ofmhelpers.db.short_links.catalog.schema import NewLink
 
 logger = logging.getLogger(__name__)
@@ -207,38 +207,59 @@ class OopsieProvider(LinkProvider):
 
     @override
     def daily(self, remote_ids: list[str], start: date, end: date) -> list[LinkDays]:
-        days = [start + timedelta(d) for d in range((end - start).days + 1)]
-        by_label = {d.strftime("%m-%d"): d for d in days}
-        return [
-            LinkDays(
-                remote_id=found.slug,
-                days=[
-                    DayStat(day=by_label[p.label], views=p.views, clicks=p.clicks)
-                    for p in found.points
-                    if p.label in by_label and (p.views or p.clicks)
-                ],
+        days = []
+        for index in range((end - start).days + 1):
+            days.append(start + timedelta(index))
+        by_label = {}
+        for day in days:
+            by_label[day.strftime("%m-%d")] = day
+        link_days_list: list[LinkDays] = []
+        for found in self._activity(remote_ids, start, end):
+            days_2 = []
+            for point in found.points:
+                if point.label in by_label and (point.views or point.clicks):
+                    days_2.append(
+                        DayStat(
+                            day=by_label[point.label],
+                            views=point.views,
+                            clicks=point.clicks,
+                        ),
+                    )
+            link_days_list.append(
+                LinkDays(
+                    remote_id=found.slug,
+                    days=days_2,
+                ),
             )
-            for found in self._activity(remote_ids, start, end)
-        ]
+        return link_days_list
 
     @override
     def hourly(self, remote_ids: list[str], day: date) -> list[LinkHours]:
-        return [
-            LinkHours(
-                remote_id=found.slug,
-                hours=[
-                    HourStat(
-                        hour=datetime.combine(day, time(int(p.label[:2])), tzinfo=UTC),
-                        views=p.views,
-                        clicks=p.clicks,
+        link_hours_list: list[LinkHours] = []
+        for found in self._activity(remote_ids, day, day):
+            hours = []
+            for point in found.points:
+                if short_links_constants().oopsie_hour_label.fullmatch(
+                    point.label,
+                ) and (point.views or point.clicks):
+                    hours.append(
+                        HourStat(
+                            hour=datetime.combine(
+                                day,
+                                time(int(point.label[:2])),
+                                tzinfo=UTC,
+                            ),
+                            views=point.views,
+                            clicks=point.clicks,
+                        ),
                     )
-                    for p in found.points
-                    if short_links_constants().oopsie_hour_label.fullmatch(p.label)
-                    and (p.views or p.clicks)
-                ],
+            link_hours_list.append(
+                LinkHours(
+                    remote_id=found.slug,
+                    hours=hours,
+                ),
             )
-            for found in self._activity(remote_ids, day, day)
-        ]
+        return link_hours_list
 
     def _activity(
         self,
@@ -248,8 +269,8 @@ class OopsieProvider(LinkProvider):
     ) -> list[LinkActivity]:
         found: dict[str, list[ActivityPoint]] = {}
         batch = self.info().stats_batch
-        for i in range(0, len(remote_ids), batch):
-            slugs = remote_ids[i : i + batch]
+        for index_item in range(0, len(remote_ids), batch):
+            slugs = remote_ids[index_item : index_item + batch]
             data = self._data(
                 self._call(
                     "POST",
@@ -283,16 +304,21 @@ class OopsieProvider(LinkProvider):
                 if item.slug is None:
                     msg = "Oopsie sent analytics without a slug"
                     raise LinkError(msg)
-                found[item.slug] = [
-                    ActivityPoint(label=label, views=views, clicks=clicks)
-                    for label, views, clicks in zip(
-                        per.labels,
-                        item.views,
-                        item.clicks,
-                        strict=True,
+                activity_points = []
+                for label, views, clicks in zip(
+                    per.labels,
+                    item.views,
+                    item.clicks,
+                    strict=True,
+                ):
+                    activity_points.append(
+                        ActivityPoint(label=label, views=views, clicks=clicks),
                     )
-                ]
-        return [LinkActivity(slug=s, points=p) for s, p in found.items()]
+                found[item.slug] = activity_points
+        link_activitys: list[LinkActivity] = []
+        for s, p in found.items():
+            link_activitys.append(LinkActivity(slug=s, points=p))
+        return link_activitys
 
     @override
     def usage(self) -> Usage:

@@ -13,7 +13,9 @@ def _as_session(user: User) -> SessionUser:
 
 
 def _team(owner_id: int) -> frozenset[int]:
-    vas = [va.id for va in users.vas_of(owner_id)]
+    vas = []
+    for assistant in users.vas_of(owner_id):
+        vas.append(assistant.id)
     return frozenset([owner_id, *vas])
 
 
@@ -47,8 +49,11 @@ def makers(viewer: Viewer) -> list[Maker]:
     vas = sorted(users.vas_of(viewer.user.id), key=lambda va: va.label.lower())
     if not vas:
         return []
-    me = Maker(id=viewer.user.id, label="Me")
-    return [me, *[Maker(id=va.id, label=va.label) for va in vas]]
+    maker = Maker(id=viewer.user.id, label="Me")
+    makers_2 = []
+    for vas_item in vas:
+        makers_2.append(Maker(id=vas_item.id, label=vas_item.label))
+    return [maker, *makers_2]
 
 
 def _managing(manager: User) -> Viewer:

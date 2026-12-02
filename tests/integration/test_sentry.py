@@ -24,6 +24,7 @@ from starlette.applications import Starlette
 from ofmhelpers.background import alive
 from ofmhelpers.cache import get_redis
 from ofmhelpers.cache.queue import QueueLoad
+from ofmhelpers.constants import ofmhelpers_constants
 from ofmhelpers.db.jobs.store import create_job, get_job
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.refusals import RefusedError
@@ -31,13 +32,8 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderGenerationError,
     ProviderNoCreditsError,
 )
-from ofmhelpers.monitoring.sentry import (
-    HEARTBEAT_S,
-    configure_sentry,
-    heartbeat,
-    name_user,
-)
-from ofmhelpers.redact import MASK
+from ofmhelpers.monitoring.constants import monitoring_constants
+from ofmhelpers.monitoring.sentry import configure_sentry, heartbeat, name_user
 from ofmhelpers.web.exceptions import exception_handlers
 
 DSN = "https://public@sentry.invalid/1"
@@ -213,7 +209,7 @@ def test_a_key_in_the_error_text_is_masked(sent):
     _client().post("/crash")
 
     assert API_KEY not in str(sent[0])
-    assert MASK in sent[0]["exception"]["values"][-1]["value"]
+    assert ofmhelpers_constants().mask in sent[0]["exception"]["values"][-1]["value"]
 
 
 def test_an_event_holds_no_variables_body_or_cookies(sent):
@@ -317,7 +313,10 @@ def test_the_heartbeat_is_a_check_in_that_makes_its_monitor(sent):
     [checkin] = sent
     assert checkin["type"] == "check_in"
     assert (checkin["monitor_slug"], checkin["status"]) == ("sweeps", "ok")
-    assert checkin["monitor_config"]["schedule"]["value"] == HEARTBEAT_S // 60
+    assert (
+        checkin["monitor_config"]["schedule"]["value"]
+        == monitoring_constants().heartbeat_s // 60
+    )
     assert checkin["release"] == "abc1234"
 
 

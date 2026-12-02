@@ -3,13 +3,13 @@
 import math
 
 from ofmhelpers.features.clone_long.constants import clone_long_constants
-from ofmhelpers.features.clone_long.domain.exceptions import PlanningError
 from ofmhelpers.features.clone_long.domain.models import (
     PiecePlan,
     ProviderCapabilities,
     VideoPlan,
     VideoRequest,
 )
+from ofmhelpers.features.clone_long.errors import PlanningError
 lazy from ofmhelpers.features.clone_long.pricing import Rate
 
 

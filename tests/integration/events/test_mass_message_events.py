@@ -11,13 +11,17 @@ import ofmhelpers.features.events.dispatch as dispatch_module
 from ofmhelpers.db.chats import store as chats
 from ofmhelpers.db.chats.schema import ChatDelivery, ChatPlatform, DeliveryKind
 from ofmhelpers.features.reports import daily, mass
-from ofmhelpers.integrations.senders.telegram.fake import TOKEN, fake_telegram
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
+from ofmhelpers.integrations.senders.telegram.fake import fake_telegram
 from ofmhelpers.web.main import app
 
 
 @pytest.fixture(autouse=True)
 def _telegram(fake_externals, monkeypatch):
-    monkeypatch.setenv("OFM_TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv(
+        "OFM_TELEGRAM_BOT_TOKEN",
+        telegram_constants().fake_bot_credential,
+    )
     monkeypatch.setenv("OFM_TELEGRAM_CHAT_IDS", "111")
     monkeypatch.setattr(dispatch_module, "_sleep", lambda _s: None)
 

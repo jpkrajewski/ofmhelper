@@ -12,10 +12,12 @@ from rq.job import get_current_job
 
 from ofmhelpers.acting import Via, current
 from ofmhelpers.config import settings
-from ofmhelpers.redact import MASK, redact
+from ofmhelpers.constants import ofmhelpers_constants
+from ofmhelpers.redact import redact
 
 _sensitive_name = re.compile(
-    r"(?i)^(?:access_token|api[_-]?key|apikey|auth|authorization|code|credential|key|password|refresh_token|sessionid|sig|signature|state|token)$",
+    r"(?i)^(?:access_token|api[_-]?key|apikey|auth|authorization|code|credential|key|p"
+    r"assword|refresh_token|sessionid|sig|signature|state|token)$",
 )
 
 
@@ -27,15 +29,19 @@ class _LogRecord(logging.LogRecord):
     func: str
 
 
-def _redacted[T](value: T, *, name: str = "") -> T:
-    if name and _sensitive_name.fullmatch(name):
-        return cast("T", MASK)
+def _named_item[T](name: str, item: T) -> T | str:
+    if _sensitive_name.fullmatch(name):
+        return ofmhelpers_constants().mask
+    return _redacted(item)
+
+
+def _redacted[T](value: T) -> T:
     if isinstance(value, str):
         return cast("T", redact(value))
     if isinstance(value, dict):
         masked = {}
         for key, item in value.items():
-            masked[str(key)] = _redacted(item, name=str(key))
+            masked[str(key)] = _named_item(str(key), item)
         return cast("T", masked)
     if isinstance(value, list):
         return cast("T", list(map(_redacted, value)))

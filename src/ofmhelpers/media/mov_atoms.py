@@ -5,10 +5,7 @@ lazy from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-CONTAINERS = {b"moov", b"trak", b"mdia", b"minf", b"stbl", b"edts"}
-_HEADER = 8
-_LARGE_HEADER = 16
-_EPOCH_1904 = 2082844800
+from ofmhelpers.media.constants import media_constants
 
 
 class Atom(BaseModel):
@@ -20,7 +17,11 @@ class Atom(BaseModel):
         return next((c for c in self.children or [] if c.type == kind), None)
 
     def all(self, kind: bytes) -> list[Atom]:
-        return [c for c in self.children or [] if c.type == kind]
+        items: list[Atom] = []
+        for child in self.children or []:
+            if child.type == kind:
+                items.append(child)
+        return items
 
     def to_bytes(self) -> bytes:
         body = (
@@ -28,22 +29,24 @@ class Atom(BaseModel):
             if self.children is not None
             else self.payload
         )
-        return struct.pack(">I4s", _HEADER + len(body), self.type) + body
+        return (
+            struct.pack(">I4s", media_constants().header + len(body), self.type) + body
+        )
 
 
 def parse(data: bytes) -> list[Atom]:
     atoms: list[Atom] = []
     pos = 0
-    while pos + _HEADER <= len(data):
-        size, kind = struct.unpack(">I4s", data[pos : pos + _HEADER])
-        header = _HEADER
+    while pos + media_constants().header <= len(data):
+        size, kind = struct.unpack(">I4s", data[pos : pos + media_constants().header])
+        header = media_constants().header
         if size == 1:
             size = struct.unpack(">Q", data[pos + 8 : pos + 16])[0]
-            header = _LARGE_HEADER
+            header = media_constants().large_header
         elif size == 0:
             size = len(data) - pos
         body = data[pos + header : pos + size]
-        if kind in CONTAINERS:
+        if kind in media_constants().containers:
             atoms.append(Atom(type=kind, children=parse(body)))
         else:
             atoms.append(Atom(type=kind, payload=body))
@@ -67,8 +70,8 @@ def top_level(path: Path) -> list[AtomSpan]:
     found: list[AtomSpan] = []
     with path.open("rb") as f:
         offset = 0
-        while header := f.read(_HEADER):
-            if len(header) < _HEADER:
+        while header := f.read(media_constants().header):
+            if len(header) < media_constants().header:
                 break
             size, kind = struct.unpack(">I4s", header)
             if size == 1:
@@ -95,18 +98,23 @@ def read_moov(path: Path) -> Moov:
 def set_times(atom: Atom, unix_seconds: int) -> None:
     if atom.payload[0] != 0:
         return
-    stamp = struct.pack(">II", unix_seconds + _EPOCH_1904, unix_seconds + _EPOCH_1904)
+    stamp = struct.pack(
+        ">II",
+        unix_seconds + media_constants().epoch_1904,
+        unix_seconds + media_constants().epoch_1904,
+    )
     atom.payload = atom.payload[:4] + stamp + atom.payload[12:]
 
 
-_DURATION_OFFSET = {b"mvhd": 16, b"tkhd": 20}
-
-
 def duration(atom: Atom) -> int:
-    at = _DURATION_OFFSET[atom.type]
-    return int.from_bytes(atom.payload[at : at + 4], "big")
+    duration_offset = media_constants().duration_offset[atom.type]
+    return int.from_bytes(atom.payload[duration_offset : duration_offset + 4], "big")
 
 
 def set_duration(atom: Atom, value: int) -> None:
-    at = _DURATION_OFFSET.get(atom.type, 8)
-    atom.payload = atom.payload[:at] + value.to_bytes(4, "big") + atom.payload[at + 4 :]
+    duration_offset = media_constants().duration_offset.get(atom.type, 8)
+    atom.payload = (
+        atom.payload[:duration_offset]
+        + value.to_bytes(4, "big")
+        + atom.payload[duration_offset + 4 :]
+    )

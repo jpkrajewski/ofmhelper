@@ -10,11 +10,14 @@ from starlette.datastructures import FormData
 
 from ofmhelpers.cache import enqueue
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import Job, JobPreview, ResultFile
+from ofmhelpers.db.documents.jobs import JobPreview
+from ofmhelpers.db.jobs.schema import Job, ResultFile
 from ofmhelpers.db.jobs.store import create_job, set_job_preview
 from ofmhelpers.features.account.keys import Keys
 from ofmhelpers.features.assets.manifests import build_ordered_paths
 from ofmhelpers.features.assets.store import register_generated_asset
+from ofmhelpers.features.generate.constants import generate_constants
+from ofmhelpers.features.generate.errors import GenerateRefusedError
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.jobs.schema import JobsQueued
 from ofmhelpers.features.refusals import NotFoundError, input_refused
@@ -30,14 +33,6 @@ lazy from ofmhelpers.integrations.ai_providers.spec import Fields, ModelSpec
 logger = logging.getLogger(__name__)
 
 TASK = "ai"
-
-_PENDING_MESSAGE = {
-    "image": "Generating image…",
-    "video": "Generating video… this can take a few minutes.",
-}
-
-
-class GenerateRefusedError(Exception): ...
 
 
 class AiRunForm(BaseModel):
@@ -60,8 +55,12 @@ class PreparedRun(BaseModel):
 
 def _head(form: FormData) -> AiRunForm:
     try:
+        mapping = {}
+        for model_field in AiRunForm.model_fields:
+            if form.get(model_field) is not None:
+                mapping[model_field] = form.get(model_field)
         return AiRunForm.model_validate(
-            {k: form.get(k) for k in AiRunForm.model_fields if form.get(k) is not None},
+            mapping,
         )
     except ValidationError:
         msg = "Some settings have a value they cannot take"
@@ -118,10 +117,8 @@ def prepare_run(form: AiInput, assets_root: Path, user_id: int) -> PreparedRun:
         msg = "API key is required"
         raise GenerateRefusedError(msg)
     try:
-        values = {
-            **_settings(form.data, spec).model_dump(),
-            **_media(form, spec, assets_root, user_id).by_field,
-        }
+        values = _settings(form.data, spec).model_dump()
+        values.update(_media(form, spec, assets_root, user_id).by_field)
         spec.check(values)
     except InvalidInputError as exc:
         raise GenerateRefusedError(str(exc)) from None
@@ -162,18 +159,24 @@ def start_runs(
 
 
 def _hosted(urls: list[str]) -> list[str]:
-    return [u for u in urls if u.startswith(("https://", "http://"))]
+    items: list[str] = []
+    for url in urls:
+        if url.startswith(("https://", "http://")):
+            items.append(url)
+    return items
 
 
 def _hosted_results(remote: list[str], spec: ModelSpec) -> list[ResultFile]:
-    return [
-        ResultFile(
-            name=url.rsplit("/", 1)[-1].split("?")[0] or spec.kind,
-            path=None,
-            remote_url=url,
+    result_files: list[ResultFile] = []
+    for url in remote:
+        result_files.append(
+            ResultFile(
+                name=url.rsplit("/", 1)[-1].split("?")[0] or spec.kind,
+                path=None,
+                remote_url=url,
+            ),
         )
-        for url in remote
-    ]
+    return result_files
 
 
 def _saved_results(
@@ -183,14 +186,24 @@ def _saved_results(
 ) -> list[ResultFile]:
     for path in paths:
         register_generated_asset(path, assets_root)
-    return [
-        ResultFile(
-            name=path.name,
-            path=str(path),
-            remote_url=remote[i] if i < len(remote) else None,
+    result_files: list[ResultFile] = []
+    for i, each_path in enumerate(paths):
+        result_files.append(
+            ResultFile(
+                name=each_path.name,
+                path=str(each_path),
+                remote_url=remote[i] if i < len(remote) else None,
+            ),
         )
-        for i, path in enumerate(paths)
-    ]
+    return result_files
+
+
+class AiCall(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    provider: str
+    model: str
+    part: int = 0
+    values: dict[str, JsonValue]
 
 
 def run_ai(  # noqa: PLR0913, PLR0917
@@ -202,8 +215,20 @@ def run_ai(  # noqa: PLR0913, PLR0917
     part: int = 0,
     **values: JsonValue,
 ) -> list[ResultFile]:
-    spec = get_spec(model)
-    client = ProviderFactory().create(provider, api_key)
+    call = AiCall(provider=provider, model=model, part=part, values=values)
+    return generate_ai(job_id, api_key, assets_root, call)
+
+
+def generate_ai(
+    job_id: str,
+    api_key: str,
+    assets_root: str,
+    call: AiCall,
+) -> list[ResultFile]:
+    spec = get_spec(call.model)
+    client = ProviderFactory().create(call.provider, api_key)
+    values = call.values
+    part = call.part
     remote: list[str] = []
 
     def on_result_urls(urls: list[str]) -> None:
@@ -237,4 +262,4 @@ def describe(job: Job) -> str:
 
 def pending_message(job: Job) -> str:
     spec = catalog().get(str(job.params.get("model")))
-    return _PENDING_MESSAGE[spec.kind if spec else "image"]
+    return generate_constants().pending_message[spec.kind if spec else "image"]

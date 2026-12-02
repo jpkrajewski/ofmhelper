@@ -6,9 +6,8 @@ lazy from collections.abc import Mapping
 
 import httpx
 
+from ofmhelpers.integrations.llm.constants import llm_constants
 from ofmhelpers.integrations.llm.fakes import example
-
-USAGE = {"prompt_tokens": 900, "completion_tokens": 60, "total_tokens": 960}
 
 
 def _error(
@@ -89,7 +88,9 @@ class FakeChatCompletions:
 
     def filter_next(self) -> None:
         with self._lock:
-            self._replies.append(self._completion(None, "content_filter"))
+            self._replies.append(
+                self._completion(content=None, finish_reason="content_filter"),
+            )
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._answer)
@@ -159,6 +160,6 @@ class FakeChatCompletions:
                         "finish_reason": finish_reason,
                     },
                 ],
-                "usage": USAGE,
+                "usage": llm_constants().usage,
             },
         )

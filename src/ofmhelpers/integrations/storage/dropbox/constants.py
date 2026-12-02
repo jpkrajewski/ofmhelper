@@ -1,7 +1,9 @@
 # Copyright (C) 2026 jpkrajewski
 
 from functools import lru_cache
+from types import MappingProxyType
 
+from dropbox.files import ThumbnailSize
 from pydantic import BaseModel, ConfigDict
 
 
@@ -67,3 +69,20 @@ class DropboxConstants(BaseModel):
 @lru_cache(maxsize=1)
 def dropbox_constants() -> DropboxConstants:
     return DropboxConstants()
+
+
+@lru_cache(maxsize=1)
+def thumbnail_sizes() -> MappingProxyType[int, ThumbnailSize]:
+    return MappingProxyType(
+        {
+            32: ThumbnailSize.w32h32,
+            64: ThumbnailSize.w64h64,
+            128: ThumbnailSize.w128h128,
+            256: ThumbnailSize.w256h256,
+            480: ThumbnailSize.w480h320,
+            640: ThumbnailSize.w640h480,
+            960: ThumbnailSize.w960h640,
+            1024: ThumbnailSize.w1024h768,
+            2048: ThumbnailSize.w2048h1536,
+        },
+    )

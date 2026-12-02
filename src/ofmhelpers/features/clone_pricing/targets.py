@@ -18,8 +18,6 @@ from ofmhelpers.config.settings import WebSettings
 from ofmhelpers.integrations.ai_providers.catalog import get_spec
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec
 
-DEFAULT_RESOLUTION = "720P"
-
 
 class PriceRate(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")

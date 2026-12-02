@@ -42,7 +42,9 @@ def _linked(
 ) -> list[Device]:
     if accounts is None:
         accounts = list_accounts()
-    tracked = {(a.user_id, a.platform, a.handle): a for a in accounts}
+    tracked = {}
+    for account in accounts:
+        tracked[(account.user_id, account.platform, account.handle)] = account
     for device in devices:
         device.logins.sort(key=lambda login: _service_rank(login.service))
         for login in device.logins:
@@ -71,7 +73,9 @@ def _with_tracked(
 
 
 def phoneless_logins(owner: int) -> list[DeviceLogin]:
-    tracked = {(a.user_id, a.platform, a.handle): a for a in list_accounts(owner)}
+    tracked = {}
+    for account in list_accounts(owner):
+        tracked[(account.user_id, account.platform, account.handle)] = account
     logins = _repository().phoneless(owner)
     logins.sort(key=lambda login: _service_rank(login.service))
     for login in logins:
@@ -99,11 +103,16 @@ def phones_by_account(
     for device in _linked(_repository().list_all(owner), accounts):
         if device.retired:
             continue
-        ids = {x.tracked_account_id for x in device.logins}
+        ids = set()
+        for login in device.logins:
+            ids.add(login.tracked_account_id)
         for account_id in sorted(i for i in ids if i is not None):
             found.setdefault(account_id, []).append(device)
+    rows = []
+    for k, v in found.items():
+        rows.append(AccountPhones(account_id=k, phones=v))
     return PhonesByAccount(
-        rows=[AccountPhones(account_id=k, phones=v) for k, v in found.items()],
+        rows=rows,
     )
 
 

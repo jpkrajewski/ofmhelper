@@ -1,0 +1,16 @@
+# Copyright (C) 2026 jpkrajewski
+
+
+class InstagramError(Exception): ...
+
+
+class InstagramRateLimitedError(InstagramError): ...
+
+
+class ProfilePrivateError(InstagramError): ...
+
+
+class InstagramUnavailableError(InstagramError): ...
+
+
+class ProfileNotFoundError(InstagramError): ...

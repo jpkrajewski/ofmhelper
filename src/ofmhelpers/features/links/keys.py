@@ -39,16 +39,22 @@ def client(user_id: int, provider: str) -> LinkProvider | None:
 
 
 def keyed_providers(user_id: int) -> list[str]:
-    return [key for key in link_providers() if api_key(user_id, key)]
+    keys: list[str] = []
+    for key in link_providers():
+        if api_key(user_id, key):
+            keys.append(key)
+    return keys
 
 
 def keyed() -> list[KeyedProvider]:
-    return [
-        KeyedProvider(user_id=user.id, provider=provider)
-        for user in users.list_users()
-        if user.active
-        for provider in keyed_providers(user.id)
-    ]
+    keyed_providers_2: list[KeyedProvider] = []
+    for user in users.list_users():
+        if user.active:
+            for provider in keyed_providers(user.id):
+                keyed_providers_2.append(
+                    KeyedProvider(user_id=user.id, provider=provider),
+                )
+    return keyed_providers_2
 
 
 def provider_states(user_id: int) -> list[ProviderState]:

@@ -145,11 +145,11 @@ class ModelSpec(BaseModel):
     def properties(self) -> MappingProxyType[str, FieldSchema]:
         raw = self.input_schema.get("properties")
         schema = raw if isinstance(raw, dict) else {}
+        mapping = {}
+        for name, value in schema.items():
+            mapping[name] = FieldSchema.model_validate(value).concrete
         return MappingProxyType(
-            {
-                name: FieldSchema.model_validate(value).concrete
-                for name, value in schema.items()
-            },
+            mapping,
         )
 
     @cached_property
@@ -180,7 +180,9 @@ class ModelSpec(BaseModel):
 
     @cached_property
     def form_fields(self) -> list[FormField]:
-        media = {f.name for f in self.media_fields}
+        media = set()
+        for media_field in self.media_fields:
+            media.add(media_field.name)
         fields = []
         for name, field in self.properties.items():
             kind = field.base_type
@@ -203,14 +205,19 @@ class ModelSpec(BaseModel):
 
     @cached_property
     def _form_model(self) -> type[BaseModel]:
-        fields: dict[str, Any] = {
-            f.name: (_SCALAR_TYPES[f.type] | None, None) for f in self.form_fields
-        }
+        fields: dict[str, Any] = {}
+        for form_field in self.form_fields:
+            fields[form_field.name] = (_SCALAR_TYPES[form_field.type] | None, None)
         return create_model(f"Form_{self.key}", **fields)
 
     def parse_form(self, values: Mapping[str, str]) -> Fields:
-        names = {f.name for f in self.form_fields}
-        present = {k: v for k, v in values.items() if k in names and v != ""}
+        names = set()
+        for form_field in self.form_fields:
+            names.add(form_field.name)
+        present = {}
+        for k, v in values.items():
+            if k in names and v != "":
+                present[k] = v
         try:
             parsed = self._form_model.model_validate(present)
         except ValueError as exc:
@@ -237,7 +244,9 @@ class ModelSpec(BaseModel):
 
     def _body(self, values: Mapping[str, Any], upload: Callable[[Path], str]) -> Fields:
         body: dict[str, Any] = {}
-        media = {f.name: f for f in self.media_fields}
+        media = {}
+        for media_field in self.media_fields:
+            media[media_field.name] = media_field
         for name, value in values.items():
             if name not in self.properties:
                 continue
@@ -245,7 +254,10 @@ class ModelSpec(BaseModel):
                 body[name] = value
                 continue
             paths = value if isinstance(value, list) else [value]
-            urls: list[JsonValue] = [upload(Path(p)) for p in paths if p]
+            urls: list[JsonValue] = []
+            for path in paths:
+                if path:
+                    urls.append(upload(Path(path)))
             if urls:
                 body[name] = urls if media[name].multiple else urls[0]
         return Fields(values=body)

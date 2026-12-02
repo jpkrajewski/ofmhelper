@@ -6,18 +6,17 @@ from pydantic import Field
 
 from ofmhelpers.config import settings
 from ofmhelpers.config.types import ImageLimits
+from ofmhelpers.integrations.ai_providers.apiyi.constants import apiyi_constants
+from ofmhelpers.integrations.ai_providers.apiyi.families.constants import (
+    families_constants,
+)
 from ofmhelpers.integrations.ai_providers.apiyi.families.dashscope import with_defaults
 from ofmhelpers.integrations.ai_providers.apiyi.families.sync import Made, SyncImages
-from ofmhelpers.integrations.ai_providers.apiyi.models import PROVIDER, Text
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
 from ofmhelpers.integrations.ai_providers.http import Lenient, parsed
 lazy from ofmhelpers.integrations.ai_providers.apiyi.client import ApiyiClient
+lazy from ofmhelpers.integrations.ai_providers.apiyi.models import Text
 lazy from ofmhelpers.integrations.ai_providers.spec import Fields, ModelSpec, Payload
-
-GENERATIONS = "/v1/images/generations"
-EDITS = "/v1/images/edits"
-IMAGES = "image_urls"
-_OURS = frozenset({IMAGES, "aspect_ratio"})
 
 
 class ImageDatum(Lenient):
@@ -29,25 +28,39 @@ class ImagesAnswer(Lenient):
     data: list[ImageDatum] = Field(default_factory=list)
 
     def made(self) -> Made:
-        urls = [d.url for d in self.data if d.url and not d.b64_json]
-        images = [("image/png", d.b64_json) for d in self.data if d.b64_json]
+        urls = []
+        for data_item in self.data:
+            if data_item.url and not data_item.b64_json:
+                urls.append(data_item.url)
+        images = []
+        for each_d in self.data:
+            if each_d.b64_json:
+                images.append(("image/png", each_d.b64_json))
         if not urls and not images:
-            msg = f"{PROVIDER}: the image answer held no image"
+            msg = f"{apiyi_constants().provider}: the image answer held no image"
             raise ProviderUnavailableError(msg, maybe_made=False)
         return Made(urls=urls, images=images)
 
 
 def _refs(payload: Payload) -> list[str]:
-    refs = payload.get(IMAGES) or []
-    return [str(r) for r in (refs if isinstance(refs, list) else [refs]) if r]
+    refs = payload.get(families_constants().images) or []
+    strs: list[str] = []
+    for ref in refs if isinstance(refs, list) else [refs]:
+        if ref:
+            strs.append(str(ref))
+    return strs
 
 
 def _api_fields(spec: ModelSpec, payload: Payload) -> Fields:
     values = with_defaults(spec, payload)
+    mapping = {}
+    for k, v in values.values.items():
+        if k not in families_constants().ours:
+            mapping[k] = v
     return Fields(
         values={
             "model": spec.model_id,
-            **{k: v for k, v in values.values.items() if k not in _OURS},
+            **mapping,
         },
     )
 
@@ -65,19 +78,36 @@ class GptImage(SyncImages):
         timeout = settings.apiyi.image_timeout_s
         refs = _refs(payload)
         if not refs:
-            response = client.submit(GENERATIONS, json=fields, timeout=timeout)
-            return parsed(response, ImagesAnswer, PROVIDER).made()
+            response = client.submit(
+                families_constants().generations,
+                json=fields,
+                timeout=timeout,
+            )
+            return parsed(response, ImagesAnswer, apiyi_constants().provider).made()
         name = "image[]" if official else "image"
-        paths = [client.image_file(r, self._LIMITS) for r in refs]
-        handles = [p.open("rb") for p in paths]
+        paths = []
+        for ref in refs:
+            paths.append(client.image_file(ref, self._LIMITS))
+        handles = []
+        for path in paths:
+            handles.append(path.open("rb"))
         try:
-            files = [(name, (p.name, h)) for p, h in zip(paths, handles, strict=True)]
-            data = {k: str(v) for k, v in fields.items()}
-            response = client.submit(EDITS, data=data, files=files, timeout=timeout)
+            files = []
+            for each_p, h in zip(paths, handles, strict=True):
+                files.append((name, (each_p.name, h)))
+            data = {}
+            for k, v in fields.items():
+                data[k] = str(v)
+            response = client.submit(
+                families_constants().edits,
+                data=data,
+                files=files,
+                timeout=timeout,
+            )
         finally:
             for handle in handles:
                 handle.close()
-        return parsed(response, ImagesAnswer, PROVIDER).made()
+        return parsed(response, ImagesAnswer, apiyi_constants().provider).made()
 
 
 class Seedream(SyncImages):
@@ -95,13 +125,16 @@ class Seedream(SyncImages):
         if refs:
             each = max(self._TOTAL_BYTES // len(refs), 500_000)
             limits = ImageLimits(max_bytes=each, max_side=4096)
-            body["image"] = [client.data_url(r, limits) for r in refs]
+            data_url_results = []
+            for ref in refs:
+                data_url_results.append(client.data_url(ref, limits))
+            body["image"] = data_url_results
         response = client.submit(
-            GENERATIONS,
+            families_constants().generations,
             json=body,
             timeout=settings.apiyi.image_timeout_s,
         )
-        return parsed(response, ImagesAnswer, PROVIDER).made()
+        return parsed(response, ImagesAnswer, apiyi_constants().provider).made()
 
 
 class Flux(SyncImages):
@@ -121,8 +154,8 @@ class Flux(SyncImages):
                 key = "input_image" if n == 1 else f"input_image_{n}"
                 fields[key] = client.data_url(ref, self._LIMITS)
         response = client.submit(
-            GENERATIONS,
+            families_constants().generations,
             json=fields,
             timeout=settings.apiyi.image_timeout_s,
         )
-        return parsed(response, ImagesAnswer, PROVIDER).made()
+        return parsed(response, ImagesAnswer, apiyi_constants().provider).made()

@@ -23,6 +23,7 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
+from ofmhelpers.config.constants import config_constants
 from ofmhelpers.config.types import (
     AccountFolder,
     GeoPoint,
@@ -30,9 +31,6 @@ from ofmhelpers.config.types import (
     Place,
     StackedKey,
 )
-
-_SCAN_TIMES_MSG = "OFM_ACCOUNTS_SCAN_TIMES must be HH:MM, comma-separated"
-_STACKED_KEY_PREFIX = "stacked_api_key_"
 
 
 class QueueName(StrEnum):
@@ -66,9 +64,6 @@ class QueueConfig(BaseModel):
     priority: QueuePriority
 
 
-SESSION_SECRET_MIN_LENGTH = 32
-
-
 class SessionSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -82,10 +77,11 @@ class SessionSettings(BaseSettings):
 
     @model_validator(mode="after")
     def _a_real_secret_in_production(self) -> SessionSettings:
-        short = len(self.session_secret) < SESSION_SECRET_MIN_LENGTH
+        minimum = config_constants().session_secret_min_length
+        short = len(self.session_secret) < minimum
         if self.environment == Environment.PRODUCTION and short:
             msg = (
-                f"SESSION_SECRET is shorter than {SESSION_SECRET_MIN_LENGTH}"
+                f"SESSION_SECRET is shorter than {minimum}"
                 " characters: refused with OFM_ENV=production"
                 " (openssl rand -hex 32)"
             )
@@ -907,11 +903,11 @@ class InstagramSettings(ProxiedSiteSettings):
     @property
     @override
     def proxy_urls(self) -> list[str]:
-        return [
-            p if "://" in p else f"http://{p}"
-            for p in (part.strip() for part in self.proxies.split(","))
-            if p
-        ]
+        items: list[str] = []
+        for proxy in (part.strip() for part in self.proxies.split(",")):
+            if proxy:
+                items.append(proxy if "://" in proxy else f"http://{proxy}")
+        return items
 
     max_age_days: float = Field(
         default=14,
@@ -972,11 +968,11 @@ class ProfilePageSettings(BaseSettings):
 
     @property
     def proxy_urls(self) -> list[str]:
-        return [
-            p if "://" in p else f"http://{p}"
-            for p in (part.strip() for part in self.proxies.split(","))
-            if p
-        ]
+        items: list[str] = []
+        for proxy in (part.strip() for part in self.proxies.split(",")):
+            if proxy:
+                items.append(proxy if "://" in proxy else f"http://{proxy}")
+        return items
 
 
 class SnapchatSettings(ProfilePageSettings):
@@ -1042,14 +1038,16 @@ class AccountsSettings(BaseSettings):
                 hour, minute = (int(n) for n in part.split(":"))
                 dt.time(hour, minute)
             except ValueError:
-                raise ValueError(_SCAN_TIMES_MSG) from None
+                raise ValueError(config_constants().scan_times_msg) from None
             found.append(f"{hour:02d}:{minute:02d}")
         return ",".join(found)
 
     def scan_time_list(self) -> list[dt.time]:
-        return [
-            dt.time(int(t[:2]), int(t[3:])) for t in self.scan_times.split(",") if t
-        ]
+        time_results: list[dt.time] = []
+        for part_item in self.scan_times.split(","):
+            if part_item:
+                time_results.append(dt.time(int(part_item[:2]), int(part_item[3:])))
+        return time_results
 
     sources: str = Field(
         default="api,proxy,login",
@@ -1057,7 +1055,11 @@ class AccountsSettings(BaseSettings):
     )
 
     def source_list(self) -> list[str]:
-        return [s.strip() for s in self.sources.split(",") if s.strip()]
+        strip_results: list[str] = []
+        for part_item in self.sources.split(","):
+            if part_item.strip():
+                strip_results.append(part_item.strip())
+        return strip_results
 
     apify_days: int = Field(default=7, ge=1, validation_alias="OFM_ACCOUNTS_APIFY_DAYS")
     apify_profile_actor: str = Field(
@@ -1348,7 +1350,11 @@ class LinksSettings(BaseSettings):
 
     def tunnel_suffixes(self) -> list[str]:
         parts = (p.strip().lower() for p in self.tunnel_host_suffixes.split(","))
-        return [p if p.startswith(".") else f".{p}" for p in parts if p]
+        items: list[str] = []
+        for part in parts:
+            if part:
+                items.append(part if part.startswith(".") else f".{part}")
+        return items
 
     @property
     def history_days(self) -> int:
@@ -1396,7 +1402,11 @@ class VaultSettings(BaseSettings):
     def key_list(self) -> list[str]:
         if self.keys is None:
             return []
-        return [k.strip() for k in self.keys.get_secret_value().split(",") if k.strip()]
+        strip_results: list[str] = []
+        for part in self.keys.get_secret_value().split(","):
+            if part.strip():
+                strip_results.append(part.strip())
+        return strip_results
 
 
 class ExportSettings(BaseSettings):
@@ -1964,7 +1974,11 @@ class ViralSettings(BaseSettings):
 
     @property
     def api_keys(self) -> list[str]:
-        return [k.strip() for k in self.apify_api_keys.split(",") if k.strip()]
+        strip_results: list[str] = []
+        for part in self.apify_api_keys.split(","):
+            if part.strip():
+                strip_results.append(part.strip())
+        return strip_results
 
     @property
     def max_usd(self) -> float:
@@ -2005,7 +2019,11 @@ class ChattingSettings(BaseSettings):
     )
 
     def events_off(self) -> set[str]:
-        return {p.strip() for p in self.events_platforms_off.split(",") if p.strip()}
+        unique_strip_results: set[str] = set()
+        for part in self.events_platforms_off.split(","):
+            if part.strip():
+                unique_strip_results.add(part.strip())
+        return unique_strip_results
 
     webhook_base_url: str = Field(
         default="",
@@ -2220,15 +2238,24 @@ class StackedSettings(BaseSettings):
             **DotEnvSettingsSource(type(self)).env_vars,
             **EnvSettingsSource(type(self)).env_vars,
         }
-        return [
-            StackedKey(name=name.removeprefix(_STACKED_KEY_PREFIX), key=key)
-            for name, key in sorted(found.items())
-            if name.startswith(_STACKED_KEY_PREFIX) and key
-        ]
+        stacked_keys: list[StackedKey] = []
+        for name, key in sorted(found.items()):
+            if name.startswith(config_constants().stacked_key_prefix) and key:
+                stacked_keys.append(
+                    StackedKey(
+                        name=name.removeprefix(config_constants().stacked_key_prefix),
+                        key=key,
+                    ),
+                )
+        return stacked_keys
 
 
 def _names(value: str) -> list[str]:
-    return [part.strip() for part in value.split(",") if part.strip()]
+    strip_results: list[str] = []
+    for part in value.split(","):
+        if part.strip():
+            strip_results.append(part.strip())
+    return strip_results
 
 
 class ReportsSettings(BaseSettings):

@@ -4,7 +4,8 @@ from functools import lru_cache
 lazy from datetime import date
 
 from ofmhelpers.db.report_runs.repository import ReportRunRepository
-lazy from ofmhelpers.db.report_runs.schema import ReportMarks, ReportRun
+lazy from ofmhelpers.db.documents.report_runs import ReportMarks
+lazy from ofmhelpers.db.report_runs.models import ReportRun
 
 
 @lru_cache(maxsize=1)

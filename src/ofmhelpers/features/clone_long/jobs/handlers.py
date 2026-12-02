@@ -21,15 +21,15 @@ from ofmhelpers.features.clone_long.application.workflow import (
 )
 from ofmhelpers.features.clone_long.constants import clone_long_constants
 from ofmhelpers.features.clone_long.domain.enums import JobState
-from ofmhelpers.features.clone_long.domain.exceptions import (
+from ofmhelpers.features.clone_long.domain.planner import VideoPlanner
+from ofmhelpers.features.clone_long.domain.retry_policy import RetryDecider, RetryPolicy
+from ofmhelpers.features.clone_long.errors import (
     AssemblyError,
     ProviderNotOfferedError,
     RegistrationError,
     TransientGenerationError,
     TransitionError,
 )
-from ofmhelpers.features.clone_long.domain.planner import VideoPlanner
-from ofmhelpers.features.clone_long.domain.retry_policy import RetryDecider, RetryPolicy
 from ofmhelpers.features.clone_long.infrastructure.asset_registry import AssetRegistry
 from ofmhelpers.features.clone_long.infrastructure.ffmpeg import VideoTools
 from ofmhelpers.features.clone_long.infrastructure.provider_gateway import (
@@ -220,7 +220,7 @@ def _carry_on(repository: WorkflowRepository, job_id: str, now: float) -> bool:
         return False
     if job.lease_until is not None and job.lease_until > now:
         return False
-    api_key = key_for(job, row.user_id, None)
+    api_key = key_for(job, row.user_id, typed=None)
     repository.requeued(job, now + settings.clone_long.idle_s)
     if not api_key and _upcoming(job).needs_provider_key:
         _fail_for_key(repository, job)

@@ -16,15 +16,9 @@ from ofmhelpers.media.mov_atoms import (
     top_level,
 )
 from ofmhelpers.media.recorder import atoms, sample_entries, sample_tables
+from ofmhelpers.media.recorder.constants import recorder_constants
 from ofmhelpers.media.size import Size
 lazy from ofmhelpers.media.recorder.models import DeviceProfile, Recording, TimingPlan
-
-_MAXRATE_FACTOR = 1.5
-_BUFSIZE_FACTOR = 2
-_AAC_FRAME = 1024
-_LEVEL_IDC_PER_LEVEL = 30
-_FTYP_MINOR_OFFSET = 12
-_MDHD_LANG_OFFSET = 20
 
 
 def frame_size(profile: DeviceProfile, src: SourceInfo) -> Size:
@@ -51,24 +45,27 @@ def _video_filter(
     *,
     mirror: bool,
 ) -> str:
-    v = profile.video
+    video = profile.video
     size = frame_size(profile, src)
     w, h = size.width, size.height
     return (
         ("hflip," if mirror else "")
         + f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
-        f"fps={v.fps},"
+        f"fps={video.fps},"
         + _timing_filters(profile, plan)
         + "zscale=tin=bt709:pin=bt709:min=bt709:"
-        f"t={v.color_transfer}:p={v.color_primaries}:m={v.color_space}:r={v.color_range}:"
-        f"npl={v.sdr_white_nits},"
-        f"format={v.pix_fmt}"
+        f"t={video.color_transfer}:p={video.color_primaries}:m={video.color_space}:r={video.color_range}:"
+        f"npl={video.sdr_white_nits},"
+        f"format={video.pix_fmt}"
     )
 
 
 def _audio_filter(profile: DeviceProfile, src: SourceInfo) -> str:
     rate = profile.audio.sample_rate
-    total = math.ceil(src.duration * rate / _AAC_FRAME) * _AAC_FRAME
+    total = (
+        math.ceil(src.duration * rate / recorder_constants().aac_frame)
+        * recorder_constants().aac_frame
+    )
     return f"aresample={rate},apad=whole_len={total},atrim=end_sample={total}"
 
 
@@ -80,7 +77,7 @@ def encode_args(
     mirror: bool = False,
 ) -> list[str]:
     v, a = profile.video, profile.audio
-    level = v.level / _LEVEL_IDC_PER_LEVEL
+    level = v.level / recorder_constants().level_idc_per_level
     x265 = (
         f"info=0:fps={v.fps}:level-idc={level:g}:bframes={v.b_frames}:"
         f"keyint={v.gop_size}:open-gop=0:high-tier=0:"
@@ -100,9 +97,9 @@ def encode_args(
         "-b:v",
         f"{v.bitrate_kbps}k",
         "-maxrate:v",
-        f"{int(v.bitrate_kbps * _MAXRATE_FACTOR)}k",
+        f"{int(v.bitrate_kbps * recorder_constants().maxrate_factor)}k",
         "-bufsize:v",
-        f"{v.bitrate_kbps * _BUFSIZE_FACTOR}k",
+        f"{v.bitrate_kbps * recorder_constants().bufsize_factor}k",
         "-x265-params",
         x265,
         "-bsf:v",
@@ -206,21 +203,24 @@ class _Retagger:
         return Atom(type=b"trak", children=children)
 
     def mdia(self, mdia: Atom, kind: str) -> Atom:
+        children_2 = []
+        for child in mdia.children or []:
+            children_2.append(self.mdia_child(child, kind))
         return Atom(
             type=b"mdia",
-            children=[self.mdia_child(a, kind) for a in mdia.children or []],
+            children=children_2,
         )
 
     def mdia_child(self, atom: Atom, kind: str) -> Atom:
         if atom.type == b"mdhd":
             set_times(atom, self.end)
-            p = atom.payload
+            payload = atom.payload
             lang = atoms.pack_language(self.profile.handlers.media_language)
             return Atom(
                 type=b"mdhd",
-                payload=p[:_MDHD_LANG_OFFSET]
+                payload=payload[: recorder_constants().mdhd_lang_offset]
                 + lang.to_bytes(2, "big")
-                + p[_MDHD_LANG_OFFSET + 2 :],
+                + payload[recorder_constants().mdhd_lang_offset + 2 :],
             )
         if atom.type == b"hdlr" and kind in self.handler_names:
             return atoms.media_handler(self.profile, kind, self.handler_names[kind])
@@ -230,20 +230,27 @@ class _Retagger:
                 b"hdlr": atoms.data_handler(self.profile),
                 b"dinf": atoms.data_information(self.profile),
             }
+            children_2 = []
+            for child in atom.children or []:
+                children_2.append(
+                    self.stbl(child, kind)
+                    if child.type == b"stbl"
+                    else swaps.get(child.type, child),
+                )
             return Atom(
                 type=b"minf",
-                children=[
-                    self.stbl(c, kind) if c.type == b"stbl" else swaps.get(c.type, c)
-                    for c in atom.children or []
-                ],
+                children=children_2,
             )
         return atom
 
     def stbl(self, stbl: Atom, kind: str) -> Atom:
-        children = [
-            sample_entries.stsd(a, kind, self.profile) if a.type == b"stsd" else a
-            for a in stbl.children or []
-        ]
+        children = []
+        for child in stbl.children or []:
+            children.append(
+                sample_entries.stsd(child, kind, self.profile)
+                if child.type == b"stsd"
+                else child,
+            )
         if kind == "vide":
             tables = sample_tables.SampleTables.from_stbl(stbl)
             children += [
@@ -266,7 +273,7 @@ def record(
     info = probe(src, timeout_s)
     recording.duration_s = info.duration
     frames = math.ceil(info.duration * profile.video.fps)
-    plan = profile.video.timing.plan(random.Random(recording.seed), frames)  # noqa: S311 - not cryptography
+    plan = profile.video.timing.plan(random.Random(recording.seed), frames)
     run(
         [
             binary("ffmpeg"),
@@ -297,4 +304,5 @@ def record(
         f.truncate()
     with dst.open("r+b") as f, mmap.mmap(f.fileno(), 0) as m:
         minor = profile.container.minor_version.to_bytes(4, "big")
-        m[_FTYP_MINOR_OFFSET : _FTYP_MINOR_OFFSET + 4] = minor
+        start = recorder_constants().ftyp_minor_offset
+        m[start : start + 4] = minor

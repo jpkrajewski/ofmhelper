@@ -12,7 +12,12 @@ from ofmhelpers.features.uniqify.models import UniqifySubmission
 from ofmhelpers.features.uniqify.service import run_uniqify as _run_uniqify
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, Actor
-from ofmhelpers.web.routers.task_helpers import add_job_routes, uploads_root
+from ofmhelpers.web.routers.task_helpers import (
+    JobPage,
+    ParamValue,
+    add_job_routes,
+    uploads_root,
+)
 from ofmhelpers.web.templates_config import render
 
 router = APIRouter(
@@ -44,8 +49,6 @@ def run(form: Annotated[UniqifySubmission, Form()], actor: Actor) -> JobQueued:
 
 add_job_routes(
     router,
-    "Uniqify",
-    lambda job: f"Rendering {job.params['copies']} copies…",
-    back_url="/uniqify",
-    back_label="uniqify another video",
+    JobPage(title="Uniqify", back_url="/uniqify", back_label="uniqify another video"),
+    ParamValue("Rendering {} copies…", "copies"),
 )

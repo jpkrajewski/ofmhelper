@@ -4,15 +4,8 @@ import struct
 lazy from pathlib import Path
 
 from ofmhelpers.media.ffmpeg import binary, run_bytes
+from ofmhelpers.media.repurpose.checker.constants import checker_constants
 from ofmhelpers.media.repurpose.checker.schema import AudioScore
-
-_BITS = 32
-_ITEM_S = 4096 / 3 / 11025
-_MAX_OFFSET_ITEMS = 80
-_MIN_OVERLAP = 16
-SAME_AUDIO = 0.7
-_WINDOW = 16
-_DRIFT_ITEMS = 16
 
 
 def fingerprint(path: Path, timeout_s: int) -> list[int]:
@@ -40,43 +33,57 @@ def fingerprint(path: Path, timeout_s: int) -> list[int]:
 
 def _agreement(a: list[int], b: list[int], offset: int) -> float | None:
     pairs = list(zip(a[max(0, offset) :], b[max(0, -offset) :], strict=False))
-    if len(pairs) < _MIN_OVERLAP:
+    if len(pairs) < checker_constants().min_overlap:
         return None
     differing = sum((x ^ y).bit_count() for x, y in pairs)
-    return 1 - differing / (_BITS * len(pairs))
+    return 1 - differing / (checker_constants().bits * len(pairs))
 
 
 def _window_matches(source: list[int], window: list[int], at: int) -> bool:
-    for start in range(at - _DRIFT_ITEMS, at + _DRIFT_ITEMS + 1):
+    for start in range(
+        at - checker_constants().drift_items,
+        at + checker_constants().drift_items + 1,
+    ):
         if start < 0 or start + len(window) > len(source):
             continue
         differing = sum(
             (x ^ y).bit_count() for x, y in zip(source[start:], window, strict=False)
         )
-        if 1 - differing / (_BITS * len(window)) >= SAME_AUDIO:
+        if (
+            1 - differing / (checker_constants().bits * len(window))
+            >= checker_constants().same_audio
+        ):
             return True
     return False
 
 
 def _matched_share(source: list[int], copy: list[int], offset: int) -> float:
-    starts = range(0, len(copy) - _WINDOW + 1, _WINDOW)
+    starts = range(
+        0,
+        len(copy) - checker_constants().window + 1,
+        checker_constants().window,
+    )
     if not starts:
         return 0.0
     hits = sum(
-        _window_matches(source, copy[s : s + _WINDOW], s + offset) for s in starts
+        _window_matches(source, copy[s : s + checker_constants().window], s + offset)
+        for s in starts
     )
     return round(hits / len(starts), 3)
 
 
 def compare(source: list[int], copy: list[int]) -> AudioScore:
     best, best_offset = 0.0, 0
-    for offset in range(-_MAX_OFFSET_ITEMS, _MAX_OFFSET_ITEMS + 1):
+    for offset in range(
+        -checker_constants().max_offset_items,
+        checker_constants().max_offset_items + 1,
+    ):
         agreement = _agreement(source, copy, offset)
         if agreement is not None and agreement > best:
             best, best_offset = agreement, offset
     return AudioScore(
         similarity=round(best, 4),
-        offset_s=round(best_offset * _ITEM_S, 2),
-        threshold=SAME_AUDIO,
+        offset_s=round(best_offset * checker_constants().item_s, 2),
+        threshold=checker_constants().same_audio,
         matched_share=_matched_share(source, copy, best_offset),
     )

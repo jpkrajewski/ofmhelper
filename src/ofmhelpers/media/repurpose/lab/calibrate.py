@@ -5,11 +5,8 @@ lazy from pathlib import Path
 from pydantic import BaseModel
 
 from ofmhelpers.media.repurpose.checker import frames, sscd, tmk
-from ofmhelpers.media.repurpose.checker.check import CAUGHT_SHARE
-
-_TIMEOUT_S = 900
-_COPY_FPS = 1.0
-_SOURCE_FPS = 10.0
+from ofmhelpers.media.repurpose.checker.constants import checker_constants
+from ofmhelpers.media.repurpose.lab.constants import lab_constants
 
 
 class Pair(BaseModel):
@@ -28,7 +25,11 @@ class Calibration(BaseModel):
 
     @property
     def sscd_flagged(self) -> int:
-        return sum(1 for p in self.pairs if (p.sscd_share or 0) >= CAUGHT_SHARE)
+        return sum(
+            1
+            for p in self.pairs
+            if (p.sscd_share or 0) >= checker_constants().caught_share
+        )
 
     @property
     def tmk_flagged(self) -> int:
@@ -42,11 +43,17 @@ class Calibration(BaseModel):
 def _pair(a: Path, b: Path) -> Pair:
     pair = Pair(source=a.stem, copy_name=b.stem)
     if sscd.available():
-        sampled = frames.sample(b, _COPY_FPS, _TIMEOUT_S)
-        found = sscd.score(a, _SOURCE_FPS, sampled, 1 / _COPY_FPS, _TIMEOUT_S)
+        sampled = frames.sample(b, lab_constants().copy_fps, lab_constants().timeout_s)
+        found = sscd.score(
+            a,
+            lab_constants().source_fps,
+            sampled,
+            1 / lab_constants().copy_fps,
+            lab_constants().timeout_s,
+        )
         pair.sscd_share, pair.sscd_median_cos = found.sequence.share, found.median
     if tmk.available():
-        whole = tmk.compare(a, b, _TIMEOUT_S)
+        whole = tmk.compare(a, b, lab_constants().timeout_s)
         pair.tmk_level1, pair.tmk_level2 = whole.level1, whole.level2
     return pair
 

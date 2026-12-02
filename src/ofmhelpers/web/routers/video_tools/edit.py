@@ -12,14 +12,8 @@ from ofmhelpers.features.assets.models import VideoUpload
 from ofmhelpers.features.clone_pricing.targets import clone_targets
 from ofmhelpers.features.edit import service
 from ofmhelpers.features.edit.clips import Clip
-from ofmhelpers.features.edit.options import (
-    SPEEDS,
-    Aspect,
-    Framing,
-    PreparedKind,
-    Size,
-    Speed,
-)
+from ofmhelpers.features.edit.constants import edit_constants
+from ofmhelpers.features.edit.options import Aspect, Framing, PreparedKind, Size, Speed
 from ofmhelpers.features.edit.service import (
     PREFIX,
     CutState,
@@ -31,11 +25,10 @@ from ofmhelpers.features.edit.service import (
 from ofmhelpers.features.jobs.schema import JobQueued
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, Actor, AssetsRoot
+from ofmhelpers.web.routers.video_tools.constants import video_tools_constants
 from ofmhelpers.web.templates_config import render
 
 router = APIRouter(prefix=PREFIX, tags=["edit"], dependencies=[Access(Area.EDIT)])
-
-_PREPARED_CACHE = {"Cache-Control": "private, max-age=86400"}
 
 
 class CutRequest(Framing):
@@ -83,7 +76,7 @@ def page(
             "max_part_s": settings.web.edit_max_part_s,
             "max_clips": settings.web.edit_max_clips,
             "aspects": list(Aspect),
-            "speeds": SPEEDS,
+            "speeds": edit_constants().speeds,
             "sizes": list(Size),
             "default_size": Framing().size,
         },
@@ -124,7 +117,11 @@ def proxy(assets_root: AssetsRoot, video: Annotated[str, Query()]) -> Response:
     path = service.prepared_file(video, assets_root, PreparedKind.PROXY)
     if path is None:
         return Response(status_code=404)
-    return FileResponse(path, media_type="video/mp4", headers=_PREPARED_CACHE)
+    return FileResponse(
+        path,
+        media_type="video/mp4",
+        headers=video_tools_constants().prepared_cache,
+    )
 
 
 @router.get("/frames")
@@ -132,7 +129,11 @@ def frames(assets_root: AssetsRoot, video: Annotated[str, Query()]) -> Response:
     path = service.prepared_file(video, assets_root, PreparedKind.FRAMES)
     if path is None:
         return Response(status_code=404)
-    return FileResponse(path, media_type="application/json", headers=_PREPARED_CACHE)
+    return FileResponse(
+        path,
+        media_type="application/json",
+        headers=video_tools_constants().prepared_cache,
+    )
 
 
 @router.get("/strip")
@@ -140,7 +141,11 @@ def strip_image(assets_root: AssetsRoot, video: Annotated[str, Query()]) -> Resp
     path = service.prepared_file(video, assets_root, PreparedKind.STRIP)
     if path is None:
         return Response(status_code=404)
-    return FileResponse(path, media_type="image/jpeg", headers=_PREPARED_CACHE)
+    return FileResponse(
+        path,
+        media_type="image/jpeg",
+        headers=video_tools_constants().prepared_cache,
+    )
 
 
 @router.get("/frame")

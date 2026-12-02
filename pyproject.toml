@@ -151,6 +151,9 @@ platform = "linux"
 # accept at runtime, and several deps ship none at all; neither is a defect in
 # this code.
 ignore_missing_imports = true
+# google-auth leaves its credential and session constructors unannotated; the
+# call sites are typed by the variables they assign.
+untyped_calls_exclude = ["google"]
 # The pre-commit hook checks staged files only (see .pre-commit-config.yaml).
 files = ["src/ofmhelpers"]
 
@@ -234,6 +237,11 @@ ignore-variadic-names = true
 # Browser-driver scripts embed minified JS in triple-quoted page templates.
 "tests/e2e/test_backlog_pages.py" = ["E501"]
 "tests/e2e/test_notifications_menu.py" = ["E501"]
+# Seeded random.Random draws make a spoof reproducible from its seed; they are
+# not secrets.
+"src/ofmhelpers/media/**" = ["S311"]
+# The one ffmpeg/ffprobe runner: argv is a fixed binary plus our own paths.
+"src/ofmhelpers/media/ffmpeg.py" = ["S603"]
 "src/ofmhelpers/web/dependencies.py" = ["TC001", "TC002"]
 "src/ofmhelpers/web/forms.py" = ["TC001", "TC002"]
 # Same: a once-per-process "already configured" flag.

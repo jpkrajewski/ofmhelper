@@ -80,7 +80,10 @@ class WatchedProfileRepository(CachedRepository):
                 .scalars()
                 .all()
             )
-            return [_profile(r) for r in rows]
+            _profiles: list[WatchedProfile] = []
+            for row_item in rows:
+                _profiles.append(_profile(row_item))
+            return _profiles
 
     @invalidates_cache
     def create_group(self, name: str, user_id: int) -> None:

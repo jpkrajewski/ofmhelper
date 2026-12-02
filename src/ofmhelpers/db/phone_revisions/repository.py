@@ -134,7 +134,12 @@ class PhoneRevisionRepository(CachedRepository):
     def page(self, owner: int, limit: int) -> list[PhoneRevision]:
         with session_scope() as s:
             rows = s.execute(_LIST, {"owner": owner, "limit": limit}).mappings()
-            return [PhoneRevision.model_validate(dict(r)) for r in rows]
+            model_validate_results: list[PhoneRevision] = []
+            for row_item in rows:
+                model_validate_results.append(
+                    PhoneRevision.model_validate(dict(row_item)),
+                )
+            return model_validate_results
 
     def phones(self, revision_id: int, owner: int) -> RevisionPhones | None:
         return self._phones(revision_id, owner, _SNAPSHOT_LOGINS)
@@ -201,7 +206,10 @@ class PhoneRevisionRepository(CachedRepository):
     def history(self) -> list[PhoneState]:
         with session_scope() as s:
             rows = s.execute(_HISTORY).mappings()
-            return [PhoneState.model_validate(dict(r)) for r in rows]
+            model_validate_results: list[PhoneState] = []
+            for row_item in rows:
+                model_validate_results.append(PhoneState.model_validate(dict(row_item)))
+            return model_validate_results
 
     def newest_id(self) -> int:
         with session_scope() as s:

@@ -7,7 +7,9 @@ from pathlib import Path
 from ofmhelpers.db.jobs.schema import ResultFile
 from ofmhelpers.features.clone_long.constants import clone_long_constants
 from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
-from ofmhelpers.features.clone_long.domain.exceptions import (
+from ofmhelpers.features.clone_long.domain.models import JobRecord, PieceRecord
+from ofmhelpers.features.clone_long.domain.transitions import transitions
+from ofmhelpers.features.clone_long.errors import (
     GenerationError,
     GenerationRefusedError,
     LeaseLostError,
@@ -15,8 +17,6 @@ from ofmhelpers.features.clone_long.domain.exceptions import (
     SubmitMaybeMadeError,
     TransitionError,
 )
-from ofmhelpers.features.clone_long.domain.models import JobRecord, PieceRecord
-from ofmhelpers.features.clone_long.domain.transitions import transitions
 from ofmhelpers.features.jobs.runner import Deferred
 lazy from ofmhelpers.features.clone_long.application.piece_generator import (
     PieceGenerator,
@@ -88,7 +88,7 @@ class LongVideoWorkflow:
             self._stop(job, JobState.REFUSED, PieceState.REFUSED, error)
             raise
         except PlanningError as error:
-            self._stop(job, JobState.FAILED, None, error)
+            self._stop(job, JobState.FAILED, piece_state=None, error=error)
             raise
         except Exception as error:
             job.attempts += 1

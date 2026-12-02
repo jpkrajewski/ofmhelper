@@ -14,29 +14,6 @@ lazy from ofmhelpers.integrations.storage.models import (
 )
 
 
-class DriveError(Exception): ...
-
-
-class FolderGoneError(DriveError): ...
-
-
-class FolderTrashedError(FolderGoneError): ...
-
-
-RECONNECT = "Reconnect Google Drive on your Account page"
-
-
-class DriveAuthError(DriveError):
-    def __init__(self, message: str = RECONNECT) -> None:
-        super().__init__(message)
-
-
-class DriveFullError(DriveError): ...
-
-
-class DriveNotSetUpError(DriveError): ...
-
-
 class StorageClient(ABC):
     @abstractmethod
     def folder(self, folder_id: str) -> DriveFolder: ...

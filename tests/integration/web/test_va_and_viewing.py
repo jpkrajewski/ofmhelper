@@ -13,7 +13,8 @@ from ofmhelpers.db.devices.models import DeviceFields, LoginFields
 from ofmhelpers.db.jobs.store import create_job, get_job
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role
-from ofmhelpers.features.account.keys import SAVED_KEY, Keys, keep_used
+from ofmhelpers.features.account.constants import account_constants
+from ofmhelpers.features.account.keys import Keys, keep_used
 from ofmhelpers.features.assets.store import assets_root_for_user
 from ofmhelpers.features.chatting.recent import recent_models
 from ofmhelpers.features.users import service
@@ -205,13 +206,19 @@ def test_a_vas_run_goes_out_on_the_owners_key_which_the_va_never_sees():
     assert Keys.of(va.id).for_run("kie", KIE, "") == "owner-kie-key-1234"
     page = _client(VA, Role.VA).get("/generate").text
     assert "owner-kie-key-1234" not in page
-    assert SAVED_KEY not in page
+    assert account_constants().saved_key not in page
     assert "data-server-key" in page
     owner_page = _client(OWNER).get("/generate").text
-    assert SAVED_KEY in owner_page
+    assert account_constants().saved_key in owner_page
     assert "owner-kie-key-1234" not in owner_page
-    assert Keys.of(owner.id).for_run("kie", KIE, SAVED_KEY) == "owner-kie-key-1234"
-    assert Keys.of(va.id).for_run("kie", KIE, SAVED_KEY) == "owner-kie-key-1234"
+    assert (
+        Keys.of(owner.id).for_run("kie", KIE, account_constants().saved_key)
+        == "owner-kie-key-1234"
+    )
+    assert (
+        Keys.of(va.id).for_run("kie", KIE, account_constants().saved_key)
+        == "owner-kie-key-1234"
+    )
 
 
 def test_a_va_without_an_owner_has_no_key_and_never_an_env_one(monkeypatch):

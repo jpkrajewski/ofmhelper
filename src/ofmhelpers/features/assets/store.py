@@ -15,14 +15,13 @@ from PIL import Image
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.users.store import get_user
-from ofmhelpers.features.kinds import HEIC_EXTENSIONS, FileKind
+from ofmhelpers.features.constants import features_constants
 from ofmhelpers.features.refusals import AssetRefusedError
 lazy from ofmhelpers.features.assets.models import MediaUpload
+lazy from ofmhelpers.features.kinds import FileKind
 lazy from ofmhelpers.integrations.downloaders.models import DownloadResult
 
 logger = logging.getLogger(__name__)
-
-EDIT_STAGING = ".edit"
 
 
 def uploads_root() -> Path:
@@ -94,7 +93,7 @@ def validate_image(file: BinaryIO) -> BinaryIO:
 def jpeg_from_heic_or_current(
     src: BinaryIO,
     path: Path,
-    heic_ext: frozenset[str] = HEIC_EXTENSIONS,
+    heic_ext: frozenset[str] = features_constants().heic_extensions,
 ) -> BinaryIO:
     if path.suffix.lower() not in heic_ext:
         return src

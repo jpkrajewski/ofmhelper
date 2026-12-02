@@ -3,21 +3,11 @@
 import hashlib
 lazy from pathlib import Path
 
+from ofmhelpers.integrations.downloaders.constants import downloaders_constants
 from ofmhelpers.integrations.downloaders.models import DownloadResult, VideoInfo
 from ofmhelpers.integrations.downloaders.sites import images_first
 from ofmhelpers.media import fake_media
 lazy from ofmhelpers.integrations.instagram.fake import CDN
-
-_FAIL = "fake-fail"
-_LONG = "fake-long"
-_LOGIN = "fake-login"
-_THUMB = "fake-thumb"
-LONG_SECONDS = 20.0
-NO_VIDEO = "No video at this link (a photo post?)"
-LOGIN_REQUIRED = (
-    "ERROR: [Instagram] fake-login: login required. "
-    "Use --cookies-from-browser or --cookies for the authentication"
-)
 
 
 def _stem(url: str) -> str:
@@ -25,16 +15,18 @@ def _stem(url: str) -> str:
 
 
 def info(url: str) -> VideoInfo:
-    if _FAIL in url:
+    if downloaders_constants().fail in url:
         return VideoInfo(url=url, error="ERROR: Video unavailable")
-    if _LOGIN in url:
-        return VideoInfo(url=url, error=LOGIN_REQUIRED)
+    if downloaders_constants().login in url:
+        return VideoInfo(url=url, error=downloaders_constants().login_required)
     if images_first(url):
-        return VideoInfo(url=url, error=NO_VIDEO)
+        return VideoInfo(url=url, error=downloaders_constants().no_video)
     return VideoInfo(
         url=url,
-        seconds=LONG_SECONDS if _LONG in url else float(fake_media.MP4_SECONDS),
-        thumbnail=_thumbnail(url) if _THUMB in url else None,
+        seconds=downloaders_constants().long_seconds
+        if downloaders_constants().long in url
+        else float(fake_media.MP4_SECONDS),
+        thumbnail=_thumbnail(url) if downloaders_constants().thumb in url else None,
     )
 
 
@@ -43,7 +35,7 @@ def _thumbnail(url: str) -> str:
 
 
 def video(url: str, output_dir: Path) -> DownloadResult:
-    if _FAIL in url:
+    if downloaders_constants().fail in url:
         return DownloadResult(url=url, success=False, error="ERROR: Video unavailable")
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / f"{_stem(url)}.mp4"
@@ -52,7 +44,7 @@ def video(url: str, output_dir: Path) -> DownloadResult:
 
 
 def images(url: str, output_dir: Path) -> DownloadResult:
-    if _FAIL in url:
+    if downloaders_constants().fail in url:
         return DownloadResult(url=url, success=False, error="gallery-dl: 404 Not Found")
     output_dir.mkdir(parents=True, exist_ok=True)
     paths = []

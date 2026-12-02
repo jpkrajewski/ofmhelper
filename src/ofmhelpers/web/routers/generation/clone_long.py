@@ -13,17 +13,15 @@ from ofmhelpers.features.forms import FormModel, Stripped
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import (
     Access,
-    Actor,
-    ApiKeys,
-    AssetsRoot,
+    Caller,
     LongClones,
     PaidFormFields,
     Viewing,
 )
-from ofmhelpers.web.gallery import Gallery, GalleryParams
+from ofmhelpers.web.gallery import Gallery, GalleryPageSize, GalleryParams
 from ofmhelpers.web.idempotency import Idempotent, IdempotentRoute
 from ofmhelpers.web.responses import NO_STORE
-from ofmhelpers.web.routers.task_helpers import add_job_routes
+from ofmhelpers.web.routers.task_helpers import FixedText, JobPage, add_job_routes
 from ofmhelpers.web.templates_config import render
 
 __all__ = ["router"]
@@ -35,7 +33,7 @@ router = APIRouter(
     route_class=IdempotentRoute,
 )
 
-gallery = Gallery({CloneLongTask.RUN})
+gallery = Gallery({CloneLongTask.RUN}, GalleryPageSize())
 
 JobId = Annotated[str, Path(pattern=r"^[0-9a-f]{8,32}$")]
 
@@ -61,24 +59,23 @@ class LongCloneQueued(BaseModel):
 
 
 @router.get("")
-def page(  # noqa: PLR0913, PLR0917
+def page(
     request: Request,
-    actor: Actor,
-    viewer: Viewing,
-    api_keys: ApiKeys,
-    assets_root: AssetsRoot,
+    caller: Caller,
     video: Annotated[list[str] | None, Query()] = None,
 ) -> Response:
-    first = gallery.page(viewer)
+    first = gallery.page(caller.viewer)
     response = render(
         request,
         "clone_long.html",
         {
             "gallery": clone_long.cards(first.jobs),
             "next_offset": first.next_offset,
-            "hidden_count": gallery.hidden_count(viewer),
-            "api_keys": api_keys,
-            **dict(clone_long.form_view(actor, assets_root, video or [])),
+            "hidden_count": gallery.hidden_count(caller.viewer),
+            "api_keys": caller.api_keys,
+            **dict(
+                clone_long.form_view(caller.actor, caller.assets_root, video or []),
+            ),
         },
     )
     response.headers.update(NO_STORE)
@@ -124,9 +121,11 @@ def next_piece(
 
 add_job_routes(
     router,
-    clone_long_constants().label,
-    lambda _job: clone_long_constants().generating_next,
-    back_url=clone_long_constants().prefix,
-    back_label="clone another",
-    show_inputs=True,
+    JobPage(
+        title=clone_long_constants().label,
+        back_url=clone_long_constants().prefix,
+        back_label="clone another",
+        show_inputs=True,
+    ),
+    FixedText(clone_long_constants().generating_next),
 )
