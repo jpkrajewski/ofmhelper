@@ -23,7 +23,7 @@ rules:
     pattern-regex: '\.model_copy\((?:[^()]|\([^()]*\))*?\bupdate\s*='
 
   - id: no-object-type
-    languages: [generic]
+    languages: [python]
     paths:
       include: ["*.py"]
     severity: ERROR
@@ -41,7 +41,26 @@ rules:
       typed_equivalent: the concrete type (no top type)
       references:
         - https://mypy.readthedocs.io/en/stable/dynamic_typing.html#object-vs-any
-    pattern-regex: '(?::|->)[ \t]*object\b'
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: "def $F(..., $P: $TYPE, ...): ..."
+              - pattern: "def $F(..., *$P: $TYPE, ...): ..."
+              - pattern: "def $F(..., **$P: $TYPE, ...): ..."
+          - metavariable-regex:
+              metavariable: $TYPE
+              regex: ^object\b
+          - focus-metavariable: $TYPE
+      - patterns:
+          - pattern: "def $F(...) -> $TYPE: ..."
+          - metavariable-regex:
+              metavariable: $TYPE
+              regex: ^object\b
+          - focus-metavariable: $TYPE
+      - pattern: "$X: object"
+      - pattern: "$X: object = $V"
+      - pattern: "$X: object | $OTHER"
+      - pattern: "$X: object | $OTHER = $V"
 
   - id: no-protocol
     languages: [generic]
@@ -740,3 +759,50 @@ rules:
       - pattern: os.putenv(...)
       - pattern: os.unsetenv(...)
       - pattern: os.environb
+
+  - id: enum-member-uppercase
+    languages: [python]
+    paths:
+      include: ["src/**/*.py", "tests/**/*.py"]
+    severity: ERROR
+    message: |
+      An enum member not written in UPPER_CASE: members are constants, and the name `JobStatus.running` reads like an attribute of an instance.
+      Why: enum members are constants (PEP 8: constants are UPPER_CASE; the Python Enum HOWTO writes them that way); Java and Rust name enum constants the same way.
+      Typed-language standard: Java `enum Status { RUNNING }`; in Rust `Status::Running` is a variant, a different thing from its value.
+      Do instead: UPPER_CASE member name, the value stays as it is (stored rows and JSON depend on the value).
+      Bad:  class JobStatus(StrEnum): running = "running"
+      Good: class JobStatus(StrEnum): RUNNING = "running"
+    metadata:
+      category: readability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: enum constants in UPPER_CASE (Java enum constants)
+      references:
+        - https://peps.python.org/pep-0008/#constants
+        - https://docs.python.org/3/howto/enum.html
+        - https://google.github.io/styleguide/javaguide.html#s5.2.4-constant-names
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              class $C(Enum):
+                  ...
+          - pattern-inside: |
+              class $C(StrEnum):
+                  ...
+          - pattern-inside: |
+              class $C(IntEnum):
+                  ...
+          - pattern-inside: |
+              class $C(enum.Enum):
+                  ...
+          - pattern-inside: |
+              class $C(enum.StrEnum):
+                  ...
+      - pattern-not-inside: |
+          def $F(...):
+              ...
+      - pattern: $M = $V
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(?![A-Z][A-Z0-9_]*$)(?!_)[A-Za-z][A-Za-z0-9_]*$
+      - focus-metavariable: $M

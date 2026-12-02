@@ -23,6 +23,27 @@ def handle_event(payload: WebhookEvent) -> Handled:
     return Handled()
 
 
+# ruleid: no-object-type
+def answer(payload: WebhookEvent) -> object:
+    return payload
+
+
+# ruleid: no-object-type
+def maybe(payload: object | None) -> Handled:
+    return Handled()
+
+
+# ruleid: no-object-type
+def logged(*args: object) -> None:
+    # ruleid: no-object-type
+    seen: object = args
+    # ok: no-object-type
+    hint = "a value typed : object is banned"
+    # ok: no-object-type
+    note = "-> object"
+    return seen, hint, note
+
+
 # ruleid: no-protocol
 class Storage(Protocol):
     def save(self, path: Path) -> Saved: ...
@@ -427,3 +448,24 @@ def read_imported():
 def save_typed(form: Annotated[KeysSubmission, Form()], service: Account) -> Response:
     # ok: request-body-read-in-route
     return service.save_typed(form)
+
+
+class JobState(StrEnum):
+    # ruleid: enum-member-uppercase
+    running = "running"
+    # ruleid: enum-member-uppercase
+    needsReview = "needs_review"
+    # ok: enum-member-uppercase
+    DONE = "done"
+    # ok: enum-member-uppercase
+    TWO_STEP = "two_step"
+
+    def label(self):
+        # ok: enum-member-uppercase
+        text = self.value
+        return text
+
+
+class Settings(BaseModel):
+    # ok: enum-member-uppercase
+    retries = 3

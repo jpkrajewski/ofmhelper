@@ -43,6 +43,34 @@ def upsert_writes(session: Session, writes: list[TrackedPostWrite]) -> None:
     return None
 
 
+# ok: dict-bag-parameter
+def get(url: str, headers: dict[str, str], params: dict[str, str]) -> Answer:
+    return Answer()
+
+
+# ok: dict-bag-parameter
+def signed_in(cookies: dict[str, str] | None) -> Answer:
+    return Answer()
+
+
+# ruleid: dict-bag-parameter
+def post(url: str, headers: dict[str, Any]) -> Answer:
+    return Answer()
+
+
+# ruleid: dict-bag-parameter
+def save(settings: dict[str, str]) -> None:
+    return None
+
+
+def sent(
+    headers: dict[str, str],
+    # ruleid: dict-bag-parameter
+    fields: dict[str, Any],
+) -> None:
+    return None
+
+
 def none_at_the_call(repo, store, payload, found):
     # ruleid: none-passed-positionally
     repo.finish(job_id, None)
@@ -109,6 +137,28 @@ def write_with(dest: Path, writer: FileWriter) -> Path:
 def bound(fetch):
     # ruleid: callback-parameter
     return partial(fetch, 3)
+
+
+# ok: callback-parameter
+def traced(function: Callable[P, R]) -> Callable[P, R]:
+    @wraps(function)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        return function(*args, **kwargs)
+
+    return wrapper
+
+
+# ok: callback-parameter
+def newest_first(rows: list[Row], key: Callable[[Row], float]) -> list[Row]:
+    return sorted(rows, key=key, reverse=True)
+
+
+# ruleid: callback-parameter
+def retried(times: int, attempt: Callable[[], Answer]) -> Answer:
+    def wrapper() -> Answer:
+        return attempt()
+
+    return wrapper()
 
 
 @lru_cache(maxsize=1)
@@ -277,7 +327,11 @@ def parsing(response, data):
     # ruleid: hand-parsed-json
     created = data.get("lastMessage", {}).get("createdAt")
     # ruleid: hand-parsed-json
-    first = data["output"][0]["url"]
+    first = data["output"]["first"]["url"]
     # ok: hand-parsed-json
     answer = TaskAnswer.model_validate(response.json())
-    return url, created, first, answer
+    # ok: hand-parsed-json
+    pixel = frame[0][1][2]
+    # ok: hand-parsed-json
+    channel = frame[row][column][channel_index]
+    return url, created, first, answer, pixel, channel

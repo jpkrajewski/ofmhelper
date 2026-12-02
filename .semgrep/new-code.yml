@@ -61,6 +61,19 @@ rules:
               @override
               def $F(...): ...
           - focus-metavariable: $P
+          - pattern-not-inside: "def $G(..., $P: dict[str, str], ...): ..."
+          - pattern-not-inside: "def $G(..., $P: dict[str, str] | None, ...): ..."
+      - patterns:
+          - pattern-either:
+              - pattern: "def $F(..., $P: dict[str, str], ...): ..."
+              - pattern: "def $F(..., $P: dict[str, str] | None, ...): ..."
+          - metavariable-regex:
+              metavariable: $P
+              regex: ^(?!(headers|params|cookies)$)
+          - pattern-not: |
+              @override
+              def $F(...): ...
+          - focus-metavariable: $P
       - patterns:
           - pattern: "def $F(...) -> list[dict[str, $T]]: ..."
           - pattern-not: |
@@ -200,6 +213,15 @@ rules:
           - pattern-not: |
               @override
               def $F(...): ...
+          - pattern-not: |
+              def $F(...):
+                  ...
+                  def $W(...): ...
+                  ...
+                  return $W
+          - metavariable-regex:
+              metavariable: $P
+              regex: ^(?!key$)
           - focus-metavariable: $P
       - pattern: functools.partial(...)
       - pattern: partial(...)
@@ -410,7 +432,7 @@ rules:
         - https://docs.pydantic.dev/latest/concepts/models/#validating-data
     pattern-either:
       - pattern: $X.get($K, ...).get(...)
-      - pattern: $X[$A][$B][$C]
+      - pattern: $X["$A"]["$B"]["$C"]
       - pattern: $X.json()[$K]
       - pattern: $X.json().get(...)
 
