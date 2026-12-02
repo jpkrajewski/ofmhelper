@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, delete, func, null, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 lazy from sqlalchemy.orm import Session
@@ -22,11 +22,12 @@ from ofmhelpers.db.models import (
 )
 from ofmhelpers.db.owner_scope import mine
 from ofmhelpers.db.session import session_scope
-from ofmhelpers.db.short_links.catalog import DayStat
+from ofmhelpers.db.short_links.catalog import DayStat, RemoteLink, Usage
 from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.models import LinkSync, SelfLink, ShortLink
 from ofmhelpers.db.short_links.schema import (
     BridgeTarget,
+    CreatedLink,
     LinkAddress,
     LinkStatus,
     LinkSyncKey,
@@ -252,20 +253,14 @@ class ShortLinkRepository(CachedRepository):
                 ids.append(row.id)
             return ids
 
-    def created(self, link_id: int, remote: dict[str, Any]) -> None:
+    def created(self, link_id: int, remote: RemoteLink) -> None:
         with session_scope() as s:
             s.execute(
                 update(ShortLinkRow)
                 .where(ShortLinkRow.id == link_id)
+                .values(CreatedLink.model_validate(remote).model_dump())
                 .values(
-                    remote_id=remote["remote_id"],
-                    slug=remote["slug"],
-                    domain=remote["domain"],
-                    url=remote["url"],
-                    status=(
-                        LinkStatus.ACTIVE if remote["active"] else LinkStatus.INACTIVE
-                    ),
-                    adult=remote["adult"],
+                    status=LinkStatus.ACTIVE if remote.active else LinkStatus.INACTIVE,
                     error=None,
                 ),
             )
@@ -532,26 +527,45 @@ class ShortLinkRepository(CachedRepository):
             )
 
     @invalidates_cache
-    def finish_sync(
-        self,
-        user_id: int,
-        provider: str,
-        usage: dict[str, Any] | None,
-        error: str | None,
-    ) -> None:
-        values: dict[str, Any] = {
-            "synced_at": time.time(),
-            "claimed_at": None,
-            "error": error,
-        }
-        if usage is not None:
-            values["usage"] = usage
+    def synced(self, user_id: int, provider: str, usage: Usage | None) -> None:
+        synced_at = time.time()
+        stored_usage = null() if usage is None else usage.model_dump()
+        added = insert(LinkSyncRow).values(
+            user_id=user_id,
+            provider=provider,
+            synced_at=synced_at,
+            claimed_at=None,
+            error=None,
+            usage=stored_usage,
+        )
+        with session_scope() as s:
+            s.execute(
+                added.on_conflict_do_update(
+                    index_elements=["user_id", "provider"],
+                    set_={
+                        "synced_at": synced_at,
+                        "claimed_at": None,
+                        "error": None,
+                        "usage": func.coalesce(added.excluded.usage, LinkSyncRow.usage),
+                    },
+                ),
+            )
+
+    @invalidates_cache
+    def sync_failed(self, user_id: int, provider: str, error: str) -> None:
+        synced_at = time.time()
         with session_scope() as s:
             s.execute(
                 insert(LinkSyncRow)
-                .values(user_id=user_id, provider=provider, **values)
+                .values(
+                    user_id=user_id,
+                    provider=provider,
+                    synced_at=synced_at,
+                    claimed_at=None,
+                    error=error,
+                )
                 .on_conflict_do_update(
                     index_elements=["user_id", "provider"],
-                    set_=values,
+                    set_={"synced_at": synced_at, "claimed_at": None, "error": error},
                 ),
             )

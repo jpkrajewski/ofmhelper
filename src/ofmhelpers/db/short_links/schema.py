@@ -52,6 +52,16 @@ class PlannedLink(BaseModel):
     creator: str = ""
 
 
+class CreatedLink(BaseModel):
+    model_config = ConfigDict(frozen=True, from_attributes=True)
+
+    remote_id: str
+    slug: str
+    domain: str
+    url: str
+    adult: bool | None
+
+
 class LinkAddress(BaseModel):
     model_config = ConfigDict(frozen=True)
 

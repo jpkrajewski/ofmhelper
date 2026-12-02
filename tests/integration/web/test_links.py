@@ -351,6 +351,18 @@ def test_a_provider_error_is_kept_on_the_sync(client, admin, monkeypatch):
     assert "Bouncy: Bouncy refused the API key" in client.get("/links").text
 
 
+def test_a_failed_sync_keeps_the_usage_of_the_last_good_one(client, admin):
+    fake_oopsie().add_page("danywalking", "https://onlyfans.com/x")
+    link_sync.sync_now(admin.id)
+
+    short_links.sync_failed(admin.id, "oopsie", "Sync failed: try again later")
+
+    state = _oopsie_state(admin.id)
+    assert state.error == "Sync failed: try again later"
+    assert state.usage is not None
+    assert (state.usage.used, state.usage.limit) == (1, 50)
+
+
 def test_two_sweeps_never_claim_the_same_sync(admin):
     pairs = [LinkSyncKey(user_id=admin.id, provider="oopsie")]
     assert short_links.claim_due(pairs) == pairs

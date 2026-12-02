@@ -162,7 +162,7 @@ def add_creating(user_id: int, provider: str, links: list[PlannedLink]) -> list[
 
 
 def created(link_id: int, remote: RemoteLink) -> None:
-    _repository().created(link_id, remote.model_dump())
+    _repository().created(link_id, remote)
 
 
 def failed(link_ids: list[int], error: str) -> None:
@@ -248,18 +248,12 @@ def mark_due(user_id: int, provider: str | None = None) -> None:
     _repository().mark_due(user_id, provider)
 
 
-def finish_sync(
-    user_id: int,
-    provider: str,
-    usage: Usage | None,
-    error: str | None,
-) -> None:
-    _repository().finish_sync(
-        user_id,
-        provider,
-        usage.model_dump() if usage else None,
-        error,
-    )
+def synced(user_id: int, provider: str, usage: Usage | None) -> None:
+    _repository().synced(user_id, provider, usage)
+
+
+def sync_failed(user_id: int, provider: str, error: str) -> None:
+    _repository().sync_failed(user_id, provider, error)
 
 
 def source_accounts(accounts: list[TrackedAccount]) -> list[TrackedAccount]:

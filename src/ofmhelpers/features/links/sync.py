@@ -51,7 +51,7 @@ def _regate(found: LinkProvider, user_id: int, provider: str) -> None:
 def sync_links(user_id: int, provider: str) -> None:
     found = keys.client(user_id, provider)
     if found is None:
-        store.finish_sync(user_id, provider, None, "No API key")
+        store.sync_failed(user_id, provider, "No API key")
         return
     end = utc_today()
     days = min(settings.links.history_days, provider_infos()[provider].max_history_days)
@@ -77,13 +77,13 @@ def sync_links(user_id: int, provider: str) -> None:
             exc,
             exc_info=True,
         )
-        store.finish_sync(user_id, provider, None, str(exc))
+        store.sync_failed(user_id, provider, str(exc))
         return
     except Exception:
         logger.exception("%s sync of user %s failed", provider, user_id)
-        store.finish_sync(user_id, provider, None, "Sync failed: try again later")
+        store.sync_failed(user_id, provider, "Sync failed: try again later")
         return
-    store.finish_sync(user_id, provider, usage, None)
+    store.synced(user_id, provider, usage)
     logger.info(
         "%s: synced %d link(s) of user %s",
         provider,
