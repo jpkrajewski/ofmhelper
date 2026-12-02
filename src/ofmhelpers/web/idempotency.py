@@ -152,7 +152,10 @@ def _refused(exc: BaseException) -> bool:
         return True
     if isinstance(exc, StarletteHTTPException):
         return exc.status_code < HTTPStatus.INTERNAL_SERVER_ERROR
-    return any(isinstance(exc, kind) for kind in REFUSALS)
+    for kind, status in REFUSALS.items():
+        if isinstance(exc, kind):
+            return status != HTTPStatus.INTERNAL_SERVER_ERROR
+    return False
 
 
 async def _settle_crash(held: Held, exc: BaseException) -> None:

@@ -30,6 +30,7 @@ from ofmhelpers.features.assets import store as asset_store
 from ofmhelpers.features.downloads import links as download_links
 from ofmhelpers.features.downloads.links import LinkDownloads
 from ofmhelpers.features.idempotency import service as idempotency
+from ofmhelpers.features.phones.service import SecretsUnreadableError
 from ofmhelpers.features.refusals import UnavailableError
 from ofmhelpers.web.idempotency import (
     CRASHED,
@@ -236,6 +237,24 @@ def test_an_outside_service_down_frees_the_key_to_try_again(
     monkeypatch.setattr(LinkDownloads, "start", started)
     assert _run(client, A, key).status_code == 202
     assert downloads.fetched == [A]
+
+
+def test_a_mapped_server_error_keeps_the_key_as_a_crash(
+    client,
+    downloads,
+    monkeypatch,
+):
+    def vault_gone(*_args, **_kwargs):
+        msg = "OFM_VAULT_KEY is not set"
+        raise SecretsUnreadableError(msg)
+
+    monkeypatch.setattr(LinkDownloads, "start", vault_gone)
+    key = keyed()
+    first = _run(client, A, key)
+    again = _run(client, A, key)
+
+    assert (first.status_code, again.status_code) == (500, 500)
+    assert again.headers["Idempotent-Replayed"] == "true"
 
 
 def test_an_answer_for_another_claim_of_the_key_is_not_kept(client):

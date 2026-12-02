@@ -272,6 +272,13 @@ async def save_keys(request: Request, service: Account) -> Response:
     return service.save(form, data)
 
 
+@router.get("/status")
+def status(client: StatusClient) -> Status:
+    answer = client.get("/status")
+    # ok: request-body-read-in-route
+    return Status.model_validate(answer.json())
+
+
 async def _keys_form(request: Request) -> ApiKeysForm:
     # ok: request-body-read-in-route
     return service.keys_form(await request.form())
@@ -294,6 +301,14 @@ def vault_reason() -> Iterator[None]:
         raise HTTPException(500, detail=repr(error)) from error
 
 
+def answered(request: Request) -> Response:
+    try:
+        return run(request)
+    except ProviderError as failure:
+        # ruleid: exception-text-in-response
+        return JSONResponse({"detail": str(failure)}, status_code=502)
+
+
 def limit(value: int) -> int:
     if value > settings.web.max_ref_limit:
         # ok: exception-text-in-response
@@ -308,12 +323,14 @@ def unlinked(session, owner):
     # ruleid: not-in-subquery
     stale = select(JobRow).where(JobRow.id.notin_(select(RunRow.job_id).scalar_subquery()))
     # ruleid: not-in-subquery
+    owned = select(DeviceRow).where(DeviceRow.id.not_in(select(LinkRow.device_id).where(LinkRow.user_id == owner)))
+    # ruleid: not-in-subquery
     raw = text("SELECT id FROM devices WHERE id NOT IN (SELECT device_id FROM device_logins)")
     # ok: not-in-subquery
     kept = select(JobRow).where(JobRow.task.not_in(["edit_cut", "edit_prepare"]))
     # ok: not-in-subquery
     free = select(DeviceRow).where(~exists().where(LinkRow.device_id == DeviceRow.id))
-    return gone, stale, raw, kept, free
+    return gone, stale, owned, raw, kept, free
 
 
 class PriceRow(Base):
@@ -329,6 +346,10 @@ class PriceRow(Base):
     price_usd: Mapped[Decimal] = mapped_column(Numeric(12, 4))
     # ok: column-type
     sent_at: Mapped[float] = mapped_column(Float, nullable=False)
+    # ok: column-type
+    feed_rate: Mapped[float] = mapped_column(Float, nullable=False)
+    # ruleid: column-type
+    total_fee: Mapped[float] = mapped_column(Float, nullable=False)
 
 
 def upgrade():
@@ -372,6 +393,10 @@ def queue_work(queue, job, upload, source):
     queue.put(run_cut, str(Path(upload)))
     # ok: job-argument-not-json-safe
     enqueue(run_job, job.model_dump(mode="json"), job_id)
+    # ruleid: job-argument-not-json-safe
+    enqueue(run_job, job.model_dump(exclude={"key"}), job_id)
+    # ok: job-argument-not-json-safe
+    queue.put(run_cut, request=job.model_dump(mode="json", exclude={"key"}))
     # ok: job-argument-not-json-safe
     start_job(TASK, {"source": str(source)}, run_cut, {"video": str(source)}, actor=actor)
 
@@ -386,6 +411,16 @@ def read_config():
     # ok: environ-outside-config
     timeout = settings.telemetry.flush_timeout_s
     return token, region, debug, timeout
+
+
+def read_imported():
+    from os import environ, getenv
+
+    # ruleid: environ-outside-config
+    home = environ["HOME"]
+    # ruleid: environ-outside-config
+    shell = getenv("SHELL")
+    return home, shell
 
 
 @router.post("/keys/typed")

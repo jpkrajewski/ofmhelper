@@ -138,6 +138,9 @@ logger = logging.getLogger(__name__)
 # ok: uppercase-module-constant
 router = APIRouter(prefix="/refs")
 
+# ok: uppercase-module-constant
+T = TypeVar("T")
+
 
 class Limits(BaseModel):
     # ok: uppercase-module-constant

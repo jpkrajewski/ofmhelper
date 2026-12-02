@@ -510,11 +510,11 @@ rules:
       - pattern-either:
           - pattern-inside: |
               @$R.$V(...)
-              def $F(...):
+              def $F(..., $REQ: Request, ...):
                   ...
           - pattern-inside: |
               @$R.$V(...)
-              async def $F(...):
+              async def $F(..., $REQ: Request, ...):
                   ...
       - metavariable-regex:
           metavariable: $V
@@ -530,7 +530,7 @@ rules:
       include: ["src/ofmhelpers/web/**/*.py"]
     severity: ERROR
     message: |
-      A caught exception's own text is sent to the browser (HTTPException(detail=str(exc)), an f-string of it): whatever a library, a provider or the vault wrote (paths, hosts, key names, SQL) reaches the person, and each route translates errors by hand (routers.md: "Never detail=str(exc)"; rest-api [177]: no raw exception text in a response).
+      A caught exception's own text is sent to the browser (HTTPException(detail=str(exc)), an f-string of it, a JSONResponse built from it): whatever a library, a provider or the vault wrote (paths, hosts, key names, SQL) reaches the person, and each route translates errors by hand (routers.md: "Never `detail=str(exc)` of an outside service's error" and "A feature's refusal: one row in web/exceptions.py REFUSALS, no try/except per route"; rest-api [177]: no raw exception text in a response).
       Why: CWE-209 "Generation of Error Message Containing Sensitive Information"; OWASP Improper Error Handling / Top 10 2025 A10: log the detail on the server, answer a fixed sentence.
       Typed-language standard: ASP.NET ProblemDetails / Spring @ControllerAdvice: one handler maps typed exceptions to answers; controllers never format exception text.
       Do instead: a feature error worded for the person, mapped once in web/exceptions.py REFUSALS (status per class); anything else lets it raise to exceptions.unhandled, which logs it with the trace and answers "Something went wrong".
@@ -559,6 +559,8 @@ rules:
               - pattern: HTTPException($S, f"...{$E}...", ...)
               - pattern: HTTPException(..., detail=repr($E), ...)
               - pattern: HTTPException(..., detail=$E.args[0], ...)
+              - pattern: 'JSONResponse({..., "detail": str($E), ...}, ...)'
+              - pattern: 'JSONResponse({..., "detail": repr($E), ...}, ...)'
 
   - id: not-in-subquery
     languages: [python]
@@ -581,13 +583,13 @@ rules:
         - https://wiki.postgresql.org/wiki/Don%27t_Do_This#Don.27t_use_NOT_IN
         - https://docs.sqlalchemy.org/en/20/core/sqlelement.html#sqlalchemy.sql.expression.exists
     pattern-either:
-      - pattern: $C.not_in(select(...))
-      - pattern: $C.notin_(select(...))
+      - pattern: $C.not_in(<... select(...) ...>)
+      - pattern: $C.notin_(<... select(...) ...>)
       - pattern: $C.not_in($Q.subquery(...))
       - pattern: $C.notin_($Q.subquery(...))
       - pattern: $C.not_in($Q.scalar_subquery(...))
       - pattern: $C.notin_($Q.scalar_subquery(...))
-      - pattern: ~$C.in_(select(...))
+      - pattern: ~$C.in_(<... select(...) ...>)
       - patterns:
           - pattern-either:
               - pattern: text($S, ...)
@@ -637,7 +639,7 @@ rules:
               - pattern: Column("$C", Float(...), ...)
           - metavariable-regex:
               metavariable: $C
-              regex: (?i).*(cost|price|usd|eur|amount|balance|credit|money|fee|spend|revenue|payout).*
+              regex: (?i)^(.*_)?(cost|costs|price|prices|usd|eur|amount|balance|credit|credits|money|fee|fees|spend|revenue|payout)(_.*)?$
 
   - id: foreign-key-without-ondelete
     languages: [python]
@@ -696,16 +698,20 @@ rules:
           - pattern: $Q.$M(..., Path(...), ...)
           - pattern: $Q.$M(..., $K=Path(...), ...)
           - pattern: "$Q.$M(..., {..., $D: Path(...), ...}, ...)"
-          - pattern: $Q.$M(..., $X.model_dump(), ...)
-          - pattern: $Q.$M(..., $K=$X.model_dump(), ...)
+          - pattern: $Q.$M(..., $X.model_dump(...), ...)
+          - pattern: $Q.$M(..., $K=$X.model_dump(...), ...)
           - pattern: $M(..., Path(...), ...)
           - pattern: $M(..., $K=Path(...), ...)
           - pattern: "$M(..., {..., $D: Path(...), ...}, ...)"
-          - pattern: $M(..., $X.model_dump(), ...)
-          - pattern: $M(..., $K=$X.model_dump(), ...)
+          - pattern: $M(..., $X.model_dump(...), ...)
+          - pattern: $M(..., $K=$X.model_dump(...), ...)
       - metavariable-regex:
           metavariable: $M
           regex: ^(enqueue|enqueue_to|enqueue_call|enqueue_at|enqueue_in|put|put_once|start_job)$
+      - pattern-not: $Q.$M(..., $X.model_dump(..., mode="json", ...), ...)
+      - pattern-not: $M(..., $X.model_dump(..., mode="json", ...), ...)
+      - pattern-not: $Q.$M(..., $K=$X.model_dump(..., mode="json", ...), ...)
+      - pattern-not: $M(..., $K=$X.model_dump(..., mode="json", ...), ...)
 
   - id: environ-outside-config
     languages: [python]
