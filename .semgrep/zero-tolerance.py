@@ -316,6 +316,33 @@ def unlinked(session, owner):
     return gone, stale, raw, kept, free
 
 
+class PriceRow(Base):
+    # ruleid: column-type
+    seen_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    # ruleid: column-type
+    paid_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    # ruleid: column-type
+    cost_usd: Mapped[float] = mapped_column(Float, nullable=False)
+    # ok: column-type
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # ok: column-type
+    price_usd: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    # ok: column-type
+    sent_at: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+def upgrade():
+    op.add_column(
+        "jobs",
+        # ruleid: column-type
+        sa.Column("finished_at", sa.DateTime(), nullable=True),
+    )
+    # ruleid: column-type
+    op.add_column("jobs", sa.Column("amount", sa.Float(), nullable=True))
+    # ok: column-type
+    op.add_column("jobs", sa.Column("started_at", sa.DateTime(timezone=True)))
+
+
 @router.post("/keys/typed")
 def save_typed(form: Annotated[KeysSubmission, Form()], service: Account) -> Response:
     # ok: request-body-read-in-route

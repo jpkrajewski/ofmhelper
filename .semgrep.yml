@@ -595,3 +595,46 @@ rules:
           - metavariable-regex:
               metavariable: $S
               regex: (?is).*\bnot\s+in\s*\(\s*select\b.*
+
+  - id: column-type
+    languages: [python]
+    paths:
+      include: ["src/ofmhelpers/db/**/*.py", "alembic/**/*.py"]
+    severity: ERROR
+    message: |
+      A column type PostgreSQL warns against: a DateTime without timezone=True (timestamp without time zone) or a Float for money (cost, price, usd, amount, balance, credit) (database.md "Types": timestamptz, numeric for money, never float).
+      Why: PostgreSQL wiki "Don't Do This": "Don't use timestamp (without time zone)": it stores a wall-clock reading with no zone, so the same value means different moments on dev, prod and in Python's datetime; "Don't use float for money": binary floats cannot hold 0.10, sums drift by cents.
+      Typed-language standard: Java Instant / OffsetDateTime and BigDecimal; C# DateTimeOffset and decimal; Rust chrono DateTime<Utc> and rust_decimal.
+      Do instead: mapped_column(DateTime(timezone=True)) with Mapped[datetime] (aware, UTC); money as mapped_column(Numeric(12, 4)) with Mapped[Decimal] (jobs.cost_usd).
+      Bad:  seen_at: Mapped[datetime] = mapped_column(DateTime)   /   cost_usd: Mapped[float] = mapped_column(Float)
+      Good: seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))   /   cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: Instant/DateTimeOffset and BigDecimal/decimal
+      references:
+        - https://wiki.postgresql.org/wiki/Don%27t_Do_This#Don.27t_use_timestamp_.28without_time_zone.29
+        - https://wiki.postgresql.org/wiki/Don%27t_Do_This#Don.27t_use_money
+        - https://docs.sqlalchemy.org/en/20/core/type_basics.html#sqlalchemy.types.DateTime
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: DateTime(...)
+              - pattern: $M.DateTime(...)
+              - pattern: mapped_column(..., DateTime, ...)
+              - pattern: Column(..., DateTime, ...)
+              - pattern: $X.Column(..., $M.DateTime, ...)
+          - pattern-not: DateTime(..., timezone=True, ...)
+          - pattern-not: $M.DateTime(..., timezone=True, ...)
+      - patterns:
+          - pattern-either:
+              - pattern: "$C: $T = mapped_column(..., Float, ...)"
+              - pattern: "$C: $T = mapped_column(..., Float(...), ...)"
+              - pattern: $X.Column("$C", $M.Float, ...)
+              - pattern: $X.Column("$C", $M.Float(...), ...)
+              - pattern: Column("$C", Float, ...)
+              - pattern: Column("$C", Float(...), ...)
+          - metavariable-regex:
+              metavariable: $C
+              regex: (?i).*(cost|price|usd|eur|amount|balance|credit|money|fee|spend|revenue|payout).*
