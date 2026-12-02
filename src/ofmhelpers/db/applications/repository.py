@@ -2,11 +2,10 @@
 
 import time
 import uuid
-from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import insert, select
 
-from ofmhelpers.db.applications.schema import Application
+from ofmhelpers.db.applications.schema import Application, ApplicationFields
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
 from ofmhelpers.db.models import ApplicationRow
 from ofmhelpers.db.session import session_scope
@@ -32,11 +31,14 @@ class ApplicationRepository(CachedRepository):
     cache_namespace = "application"
 
     @invalidates_cache
-    def add(self, fields: dict[str, Any]) -> Application:
-        row = ApplicationRow(id=uuid.uuid4().hex[:8], created_at=time.time(), **fields)
+    def add(self, fields: ApplicationFields) -> Application:
         with session_scope() as s:
-            s.add(row)
-            s.flush()
+            row = s.execute(
+                insert(ApplicationRow)
+                .values(fields.model_dump())
+                .values(id=uuid.uuid4().hex[:8], created_at=time.time())
+                .returning(ApplicationRow),
+            ).scalar_one()
             return _application(row)
 
     @cached
