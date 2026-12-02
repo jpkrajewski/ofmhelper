@@ -210,3 +210,32 @@ links = clone_links_constants()
 def thumb(job):
     # ok: constant-rebound
     return job.files[clone_links_constants().thumb_key]
+
+
+# ruleid: import-time-call
+mimetypes.add_type("image/webp", ".webp")
+
+# ruleid: import-time-call
+configure_logging()
+
+# ruleid: import-time-call
+store.register_runner(run_job)
+
+# ok: import-time-call
+logger = logging.getLogger(__name__)
+
+# ok: import-time-call
+app = create_app()
+
+# ok: import-time-call
+add_job_routes(
+    router,
+    "Clean image",
+)
+
+# ok: import-time-call
+router.add_api_route("/health", health)
+
+if __name__ == "__main__":
+    # ok: import-time-call
+    main()

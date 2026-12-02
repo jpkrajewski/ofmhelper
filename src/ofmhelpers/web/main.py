@@ -23,12 +23,11 @@ from ofmhelpers.web.middleware import (
 )
 from ofmhelpers.web.routers import ROUTERS
 
-configure_telemetry("ascend-web")
-configure_sentry("ascend-web")
-configure_logging()
-
 
 def create_app() -> FastAPI:
+    configure_telemetry("ascend-web")
+    configure_sentry("ascend-web")
+    configure_logging()
     install_fakes()
     infra = settings.infra
     app = FastAPI(

@@ -63,7 +63,6 @@ UPLOAD_TYPES = frozenset(
         "video/mp4",
     },
 )
-mimetypes.add_type("image/webp", ".webp")
 _KEY_REFUSED = 401
 _KEY_DISABLED = 403
 _NO_BALANCE = frozenset({402, 403})

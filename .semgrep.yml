@@ -416,3 +416,27 @@ rules:
       - metavariable-regex:
           metavariable: $F
           regex: (?i).*constants$
+
+  - id: import-time-call
+    languages: [generic]
+    paths:
+      include: ["src/**/*.py"]
+      exclude: ["**/constants.py"]
+    severity: ERROR
+    message: |
+      A call runs when the module is imported (a bare statement at module level): importing the module now changes the process (logging configured, a registry filled, a global table patched), so what the program does depends on which modules happened to be imported, and in what order (code-rules: "import-time side effects ... are forbidden").
+      Why: Python has no difference between loading a module and running it (Ben Kuhn, "Don't run code at import time"); Instagram's strict modules forbid import side effects so any module can be imported anywhere, in tests too, without changing anything.
+      Typed-language standard: Java/C#/Go/Rust run nothing on import; work starts in main() or the composition root (ASP.NET Program.cs, Spring @Configuration).
+      Do instead: do it where the process starts: the composition root (web/main.py create_app(), background/worker.py main()) or a constructor that is called there; a module only defines names. A route's own router being filled (@router.get, add_job_routes(router, ...)) is declaration and stays.
+      Bad:  configure_logging()   /   mimetypes.add_type("image/webp", ".webp")   /   store.register_runner(run_job)
+      Good: def create_app() -> FastAPI:  configure_logging(); app = FastAPI(...); return app
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: nothing runs on import; work starts in main / the composition root
+      references:
+        - https://www.benkuhn.net/importtime/
+        - https://instagram-engineering.com/python-at-scale-strict-modules-c0bb9245c834
+        - https://fastapi.tiangolo.com/advanced/events/
+    pattern-regex: '(?m)^(?!(?:if|elif|while|for|with|assert|return|del|raise|not|await|yield|lambda|match|case|type|router\.)\b)[A-Za-z_][\w.]*\((?!\s*router\b)'
