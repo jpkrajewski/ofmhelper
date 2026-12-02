@@ -1,7 +1,44 @@
 # Copyright (C) 2026 jpkrajewski
 
 from ofmhelpers.db.clone_ai_checks import store as clone_ai_checks
-from ofmhelpers.features.clone_links.ai_check import CloneAiCheck, Verdict, unanswered
+from ofmhelpers.db.clone_ai_checks.schema import GlitchSeverity
+from ofmhelpers.features.clone_links.ai_check import (
+    CloneAiCheck,
+    Glitch,
+    Verdict,
+    unanswered,
+)
+
+
+def test_a_glitchy_check_keeps_every_field_it_was_saved_with(tmp_path):
+    check = CloneAiCheck(
+        video=str(tmp_path / "reel.mp4"),
+        video_seconds=12.5,
+        stills_at=[0.5, 6.0, 11.5],
+        frame_px=480,
+        verdict=Verdict.GLITCHY,
+        glitch_percent=40,
+        glitches=[
+            Glitch(at_s=6.0, what="no belly button", severity=GlitchSeverity.BLOCKING),
+        ],
+        reasoning="the belly is smooth",
+        provider="Gemini",
+        model="gemini-3.8-flash",
+        prompt_system="rules",
+        prompt_text="text",
+        raw_answer="{}",
+        attempts=2,
+        sheet_s=1.5,
+        llm_s=4.25,
+    )
+
+    saved = clone_ai_checks.save(check, file_index=3)
+    found = clone_ai_checks.get(saved.id)
+
+    assert found is not None
+    stored_only = {"id", "user_id", "job_id", "file_index", "created_at"}
+    assert found.model_dump(exclude=stored_only) == check.model_dump()
+    assert (found.user_id, found.job_id, found.file_index) == (None, None, 3)
 
 
 def test_a_failed_check_keeps_its_kind_and_raw_detail(tmp_path):
