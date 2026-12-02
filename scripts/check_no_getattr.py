@@ -6,9 +6,9 @@ from pathlib import Path
 
 ROOTS = ("src", "tests", "scripts", "alembic", ".claude")
 SKIPPED = ("tests/fixtures/",)
-BANNED = frozenset(
-    {"getattr", "attrgetter", "__getattribute__", "getattr_static", "vars", "__dict__"},
-)
+BANNED = frozenset({"getattr", "attrgetter", "__getattribute__", "getattr_static"})
+VARS_CALL = "vars"
+DUNDER_DICT = "__dict__"
 WRITERS = frozenset({"setattr", "delattr"})
 DUNDER_WRITERS = frozenset({"__setattr__", "__delattr__"})
 WRITERS_ALLOWED_IN = ("tests/",)
@@ -46,6 +46,19 @@ def writer_name(node: ast.AST) -> str | None:
     return None
 
 
+def namespace_reader(node: ast.AST) -> str | None:
+    match node:
+        case ast.Call(func=ast.Name(id=name)) if name == VARS_CALL:
+            return name
+        case ast.Call(
+            func=ast.Attribute(value=ast.Name(id="builtins"), attr=name),
+        ) if name == VARS_CALL:
+            return name
+        case ast.Attribute(attr=name) if name == DUNDER_DICT:
+            return name
+    return None
+
+
 def banned_spots(relative: str, source: str) -> list[str]:
     if relative.startswith(SKIPPED):
         return []
@@ -62,6 +75,9 @@ def banned_spots(relative: str, source: str) -> list[str]:
                 | ast.keyword(arg=name)
             ) if name in BANNED:
                 found.append((node.lineno, name))
+        read = namespace_reader(node)
+        if read is not None:
+            found.append((node.lineno, read))
         written = writer_name(node)
         if written is not None and not relative.startswith(WRITERS_ALLOWED_IN):
             found.append((node.lineno, written))
@@ -98,7 +114,8 @@ def problems(root: Path, relatives: list[str]) -> list[str]:
 
 
 def main(arguments: list[str]) -> int:
-    found = problems(Path.cwd(), arguments)
+    root = Path.cwd()
+    found = problems(root, arguments or every_file(root))
     for spot in found:
         print(spot)
     return 1 if found else 0
