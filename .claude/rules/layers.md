@@ -35,5 +35,5 @@ Before a new file or class: say in one line which layer it is and which existing
 - Dependencies come in through `__init__` (constructor injection, built in `web/dependencies.py` or the job entry), never a module-level instance or a zero-argument cached accessor (semgrep `cached-singleton-accessor`).
 
 ## Failures
-- Nothing fails silently: no bare `except`, no swallowed error, no default returned in place of an error. Log with `exc_info=True`; the error shows on the span of its request or job.
+- Nothing fails silently (swallowed errors: semgrep `swallowed-exception`, ruff BLE001/S110). Log with `exc_info=True`; the error shows on the span of its request or job.
 - An outside call that can fail has a timeout, a typed error and, where it costs money, protection against running twice.
