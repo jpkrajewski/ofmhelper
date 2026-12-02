@@ -261,3 +261,23 @@ async def run(form: Annotated[RunSubmission, Form()]) -> Started:
 def _encodes() -> JobQueue:
     # ok: queue-call-in-route
     return JobQueue(name=QueueName.MEDIA)
+
+
+@router.post("/keys")
+async def save_keys(request: Request, service: Account) -> Response:
+    # ruleid: request-body-read-in-route
+    form = await request.form()
+    # ruleid: request-body-read-in-route
+    data = await request.json()
+    return service.save(form, data)
+
+
+async def _keys_form(request: Request) -> ApiKeysForm:
+    # ok: request-body-read-in-route
+    return service.keys_form(await request.form())
+
+
+@router.post("/keys/typed")
+def save_typed(form: Annotated[KeysSubmission, Form()], service: Account) -> Response:
+    # ok: request-body-read-in-route
+    return service.save_typed(form)

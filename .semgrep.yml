@@ -484,3 +484,42 @@ rules:
           - pattern: enqueue_to(...)
           - pattern: JobQueue(...)
       - pattern-not: $R.$V(...)
+
+  - id: request-body-read-in-route
+    languages: [python]
+    paths:
+      include: ["src/ofmhelpers/web/**/*.py"]
+      exclude: ["src/ofmhelpers/web/routers/webhooks.py"]
+    severity: ERROR
+    message: |
+      A route reads the raw request body itself (await request.form() / .json() / .body()): FastAPI does not validate, convert or document what it reads, so junk input reaches the code as a bare dict and the OpenAPI spec says the route takes nothing (routers.md: "Never request.form() / request.json() in a route body").
+      Why: FastAPI's docs ("Using the Request Directly"): data read from the Request is not validated, converted or documented; the typed parameter is the contract. "Parse, don't validate": the edge turns input into a type once.
+      Typed-language standard: ASP.NET [FromForm]/[FromBody] model binding, Spring @RequestBody with a DTO: the controller receives a typed object, never the raw stream.
+      Do instead: a typed parameter: Annotated[XSubmission, Form()] or a body model; a form whose fields come from data (/ai/run) is read in a dependency function, never in the route; a webhook that checks a signature over the raw bytes lives in web/routers/webhooks.py.
+      Bad:  @router.post("/keys")  async def save(request: Request) -> Response: form = await request.form()
+      Good: @router.post("/keys")  def save(form: Annotated[KeysSubmission, Form()], service: Account) -> Response: return service.save(form)
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: model binding to a typed DTO (ASP.NET [FromBody], Spring @RequestBody)
+      references:
+        - https://fastapi.tiangolo.com/advanced/using-request-directly/
+        - https://fastapi.tiangolo.com/tutorial/request-form-models/
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              @$R.$V(...)
+              def $F(...):
+                  ...
+          - pattern-inside: |
+              @$R.$V(...)
+              async def $F(...):
+                  ...
+      - metavariable-regex:
+          metavariable: $V
+          regex: ^(get|post|put|patch|delete|api_route)$
+      - pattern-either:
+          - pattern: $REQ.form()
+          - pattern: $REQ.json()
+          - pattern: $REQ.body()
