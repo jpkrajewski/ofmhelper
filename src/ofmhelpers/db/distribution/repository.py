@@ -161,17 +161,16 @@ class DistributionRepository:
             )
 
     def set_error(self, channel_id: int, error: str | None) -> None:
-        self._set(channel_id, {"error": error})
+        with session_scope() as s:
+            s.execute(update(_C).where(_C.id == channel_id).values(error=error))
 
     def set_next(self, channel_id: int, at: float) -> None:
-        self._set(channel_id, {"next_at": _at(at)})
+        with session_scope() as s:
+            s.execute(update(_C).where(_C.id == channel_id).values(next_at=_at(at)))
 
     def set_resume(self, channel_id: int, at: float | None) -> None:
-        self._set(channel_id, {"resume_at": _at(at)})
-
-    def _set(self, channel_id: int, values: dict[str, object]) -> None:
         with session_scope() as s:
-            s.execute(update(_C).where(_C.id == channel_id).values(values))
+            s.execute(update(_C).where(_C.id == channel_id).values(resume_at=_at(at)))
 
     def presets_of(self, user_id: int) -> list[ModelPreset]:
         with session_scope() as s:
@@ -217,7 +216,18 @@ class DistributionRepository:
     def add_posts(self, channel_id: int, found: list[NewPost]) -> int:
         if not found:
             return 0
-        rows = [{"channel_id": channel_id, **f.model_dump()} for f in found]
+        rows: list[dict[str, int | str]] = []
+        for post in found:
+            rows.append(
+                {
+                    "channel_id": channel_id,
+                    "file_id": post.file_id,
+                    "name": post.name,
+                    "kind": post.kind,
+                    "source": post.source,
+                    "preset": post.preset,
+                },
+            )
         with session_scope() as s:
             added = s.execute(
                 insert(_P)
