@@ -107,7 +107,7 @@ def remove_domain(domain_id: int, owner: int | None = None) -> None:
 
 
 def record_click(click: SelfClick) -> None:
-    _self().record_click(click.model_dump())
+    _self().record_click(click)
 
 
 def bridge_target(host: str, slug: str) -> BridgeTarget | None:

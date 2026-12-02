@@ -2,7 +2,6 @@
 
 import time
 from datetime import UTC, date, datetime
-from typing import Any
 
 from sqlalchemy import Date, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -21,6 +20,7 @@ from ofmhelpers.db.short_links.schema import (
     LinkHitKind,
     LinkStatus,
     SelfBreakdownRow,
+    SelfClick,
     SelfDomain,
     SelfLinkCount,
     SelfSeriesPoint,
@@ -124,9 +124,13 @@ class SelfLinkRepository(CachedRepository):
                 delete(dom).where(dom.id == domain_id, *mine(dom.owner_id, owner)),
             )
 
-    def record_click(self, click: dict[str, Any]) -> None:
+    def record_click(self, click: SelfClick) -> None:
         with session_scope() as s:
-            s.execute(insert(SelfLinkClickRow).values(ts=time.time(), **click))
+            s.execute(
+                insert(SelfLinkClickRow)
+                .values(click.model_dump())
+                .values(ts=time.time()),
+            )
 
     def daily(self, link_ids: list[int], start: date, end: date) -> list[SelfLinkDays]:
         if not link_ids:
