@@ -668,3 +668,41 @@ rules:
           - pattern: op.create_foreign_key(...)
       - pattern-not: $F(..., ondelete=$D, ...)
       - pattern-not: $M.$F(..., ondelete=$D, ...)
+
+  - id: job-argument-not-json-safe
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A queued job gets a Path or a model dump that is not JSON-safe (Path(...), x.model_dump() without mode="json"): RQ pickles it into Redis, so the job now depends on the class layout of the code that queued it, a deploy in between breaks the unpickle, and the stored params are not what a replay can read back (jobs.md: "Arguments are small and JSON-safe: ids and plain values, str(path) not Path, never a model instance").
+      Why: Celery and RQ guidance: pass the primary key and plain values, load the rest inside the task; a pickled object is a copy that is stale by the time the worker runs and breaks across releases.
+      Typed-language standard: message contracts are serialised DTOs (protobuf, JSON schema) of primitives and ids, never live objects (Sidekiq: "arguments must be simple JSON datatypes").
+      Do instead: str(path); job.model_dump(mode="json") (or the id, and load the row in the job); the job builds its model again with Model.model_validate(params).
+      Bad:  queue.put(run_cut, Path(upload))   /   enqueue(run_job, job.model_dump(), job_id)
+      Good: queue.put(run_cut, str(upload))   /   enqueue(run_job, job.model_dump(mode="json"), job_id)
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: message DTOs of primitives and ids (protobuf / JSON schema)
+      references:
+        - https://python-rq.org/docs/jobs/
+        - https://docs.celeryq.dev/en/main/userguide/tasks.html#database-transactions
+        - https://github.com/sidekiq/sidekiq/wiki/Best-Practices
+        - https://docs.pydantic.dev/latest/concepts/serialization/#python-mode
+    patterns:
+      - pattern-either:
+          - pattern: $Q.$M(..., Path(...), ...)
+          - pattern: $Q.$M(..., $K=Path(...), ...)
+          - pattern: "$Q.$M(..., {..., $D: Path(...), ...}, ...)"
+          - pattern: $Q.$M(..., $X.model_dump(), ...)
+          - pattern: $Q.$M(..., $K=$X.model_dump(), ...)
+          - pattern: $M(..., Path(...), ...)
+          - pattern: $M(..., $K=Path(...), ...)
+          - pattern: "$M(..., {..., $D: Path(...), ...}, ...)"
+          - pattern: $M(..., $X.model_dump(), ...)
+          - pattern: $M(..., $K=$X.model_dump(), ...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(enqueue|enqueue_to|enqueue_call|enqueue_at|enqueue_in|put|put_once|start_job)$

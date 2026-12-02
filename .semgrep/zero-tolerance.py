@@ -359,6 +359,23 @@ def add_links():
     sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="RESTRICT")
 
 
+def queue_work(queue, job, upload, source):
+    # ruleid: job-argument-not-json-safe
+    queue.put(run_cut, Path(upload))
+    # ruleid: job-argument-not-json-safe
+    JobQueue(name=QueueName.EDIT).put(run_cut, request=job.model_dump())
+    # ruleid: job-argument-not-json-safe
+    start_job(TASK, {"source": Path(source)}, run_cut, {"video": str(source)}, actor=actor)
+    # ruleid: job-argument-not-json-safe
+    enqueue(run_job, job.model_dump(), job_id)
+    # ok: job-argument-not-json-safe
+    queue.put(run_cut, str(Path(upload)))
+    # ok: job-argument-not-json-safe
+    enqueue(run_job, job.model_dump(mode="json"), job_id)
+    # ok: job-argument-not-json-safe
+    start_job(TASK, {"source": str(source)}, run_cut, {"video": str(source)}, actor=actor)
+
+
 @router.post("/keys/typed")
 def save_typed(form: Annotated[KeysSubmission, Form()], service: Account) -> Response:
     # ok: request-body-read-in-route
