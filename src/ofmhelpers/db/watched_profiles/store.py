@@ -78,17 +78,13 @@ def claim_due(interval_s: float | None, claim_ttl_s: float) -> list[str]:
     return _repository().claim_due(interval_s, claim_ttl_s)
 
 
-def record_scan(
-    username: str,
-    result: ProfileReels | None,
-    error: str | None = None,
-) -> None:
-    _repository().record_scan(
-        username,
-        result.model_dump(mode="json") if result else None,
-        error,
-    )
+def record_scan(username: str, result: ProfileReels) -> None:
+    _repository().record_scan(username, result)
+
+
+def record_failed_scan(username: str, error: str) -> None:
+    _repository().record_failed_scan(username, error)
 
 
 def replace_result(username: str, result: ProfileReels) -> None:
-    _repository().replace_result(username, result.model_dump(mode="json"))
+    _repository().replace_result(username, result)

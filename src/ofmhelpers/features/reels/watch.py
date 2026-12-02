@@ -13,6 +13,7 @@ from ofmhelpers.db.watched_profiles.store import (
     claim_due,
     get_watched,
     list_watched,
+    record_failed_scan,
     record_scan,
     replace_result,
     unwatch_unscanned,
@@ -83,11 +84,11 @@ def scan_watched(username: str, proxy: str | None = None) -> ProfileReels | None
             _reject(username, "private")
         else:
             logger.warning("@%s not scanned: %s", username, exc, exc_info=True)
-            record_scan(username, None, str(exc))
+            record_failed_scan(username, str(exc))
         return None
     except InstagramError as exc:
         logger.warning("@%s not scanned: %s", username, exc, exc_info=True)
-        record_scan(username, None, str(exc))
+        record_failed_scan(username, str(exc))
         return None
     record_scan(username, found)
     return found
@@ -134,7 +135,7 @@ def _scan_rotating(username: str, pool: ProxyPool, tries: int) -> None:
     if _is_new(username) and _confirmed_gone(username, answered):
         _reject(username, "account deleted or renamed")
         return
-    record_scan(username, None, _failure(answered))
+    record_failed_scan(username, _failure(answered))
 
 
 def scan_all(usernames: list[str]) -> None:

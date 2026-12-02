@@ -1,7 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
 import time
-from typing import Any
 
 from sqlalchemy import ColumnElement, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -10,7 +9,11 @@ from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidate
 from ofmhelpers.db.models import ProfileGroupRow, ProfileScanStatRow, WatchedProfileRow
 from ofmhelpers.db.owner_scope import mine
 from ofmhelpers.db.session import session_scope
-from ofmhelpers.db.watched_profiles.schema import WatchedProfile
+from ofmhelpers.db.watched_profiles.schema import (
+    ProfileReels,
+    ProfileScanStat,
+    WatchedProfile,
+)
 
 
 def _profile(row: WatchedProfileRow) -> WatchedProfile:
@@ -172,45 +175,47 @@ class WatchedProfileRepository(CachedRepository):
             return sorted(set(claimed.scalars().all()))
 
     @invalidates_cache
-    def replace_result(self, username: str, result: dict[str, Any]) -> None:
+    def replace_result(self, username: str, result: ProfileReels) -> None:
         with session_scope() as s:
             s.execute(
                 update(WatchedProfileRow)
                 .where(WatchedProfileRow.username == username)
-                .values(result=result),
+                .values(result=result.model_dump(mode="json")),
             )
 
     @invalidates_cache
-    def record_scan(
-        self,
-        username: str,
-        result: dict[str, Any] | None,
-        error: str | None,
-    ) -> None:
+    def record_failed_scan(self, username: str, error: str) -> None:
+        with session_scope() as s:
+            s.execute(
+                update(WatchedProfileRow)
+                .where(WatchedProfileRow.username == username)
+                .values(scanned_at=time.time(), claimed_at=None, error=error),
+            )
+
+    @invalidates_cache
+    def record_scan(self, username: str, result: ProfileReels) -> None:
         now = time.time()
-        values: dict[str, Any] = {"scanned_at": now, "claimed_at": None, "error": error}
-        if result is not None:
-            values["result"] = result
         with session_scope() as s:
             updated = s.execute(
                 update(WatchedProfileRow)
                 .where(WatchedProfileRow.username == username)
-                .values(**values)
+                .values(
+                    scanned_at=now,
+                    claimed_at=None,
+                    error=None,
+                    result=result.model_dump(mode="json"),
+                )
                 .returning(WatchedProfileRow.group_name),
             )
             group = next(iter(updated.scalars().all()), None)
-            if result is not None:
-                s.add(
-                    ProfileScanStatRow(
-                        username=username,
-                        group_name=group,
-                        scanned_at=now,
-                        window_days=result["window_days"],
-                        followers=result["profile"]["followers"],
-                        reels=len(result["recent"]),
-                        eligible=result["eligible"],
-                        views_total=result["views_total"],
-                        views_max=result["views_max"],
-                        views_median=result["views_median"],
-                    ),
-                )
+            s.execute(
+                insert(ProfileScanStatRow)
+                .values(ProfileScanStat.model_validate(result).model_dump())
+                .values(
+                    username=username,
+                    group_name=group,
+                    scanned_at=now,
+                    followers=result.profile.followers,
+                    reels=len(result.recent),
+                ),
+            )

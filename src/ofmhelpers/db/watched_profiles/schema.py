@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from pydantic import (
     AfterValidator,
     BaseModel,
+    ConfigDict,
     Field,
     ValidationError,
     computed_field,
@@ -139,6 +140,16 @@ class ProfileReels(BaseModel):
     @property
     def eligible(self) -> int:
         return len(self.reels)
+
+
+class ProfileScanStat(BaseModel):
+    model_config = ConfigDict(frozen=True, from_attributes=True)
+
+    window_days: float
+    eligible: int
+    views_total: int
+    views_max: int
+    views_median: int
 
 
 class WatchedProfile(BaseModel):
