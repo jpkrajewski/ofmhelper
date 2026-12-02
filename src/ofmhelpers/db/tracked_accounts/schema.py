@@ -37,7 +37,7 @@ class PostViews(BaseModel):
 
 
 class PostStat(PostViews):
-    id: str = Field(validation_alias=AliasChoices("id", "post_id"))
+    id: str = Field(validation_alias=AliasChoices("post_id", "id"))
     url: str
     thumbnail_url: str = ""
 
