@@ -421,3 +421,31 @@ rules:
           metavariable: $B
           regex: ^(\w+\.)*(\w*Error|\w*Exception|BaseException|\w*Exit|\w*Warning|\w*Interrupt)$
       - focus-metavariable: $C
+
+  - id: varchar-length
+    languages: [python]
+    paths:
+      include: ["src/ofmhelpers/db/**/*.py", "alembic/**/*.py"]
+    severity: ERROR
+    message: |
+      A text column with a length (String(32) = varchar(32)): the number is a guess that becomes a production error the day a longer handle, URL or token arrives, and changing it is a migration (database.md "Types": text, never varchar(n)).
+      Why: PostgreSQL wiki "Don't Do This": "Don't use varchar(n) by default": text and varchar have the same storage and speed in PostgreSQL; the length only adds a failure mode. A real limit is a rule of the data, checked where the input comes in.
+      Typed-language standard: the type says "string"; a limit is a validated constraint at the edge (Pydantic max_length, Bean Validation @Size), or a named CHECK constraint when the database must hold it.
+      Do instead: mapped_column(Text) (or String without a length) and Mapped[str]; a real limit as Field(max_length=...) on the model that receives the input, or CheckConstraint("char_length(x) <= n", name=...).
+      Bad:  platform: Mapped[str] = mapped_column(String(32), primary_key=True)
+      Good: platform: Mapped[str] = mapped_column(Text, primary_key=True)
+    metadata:
+      category: correctness
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: unbounded string type + validation at the edge
+      references:
+        - https://wiki.postgresql.org/wiki/Don%27t_Do_This#Don.27t_use_varchar.28n.29_by_default
+        - https://www.postgresql.org/docs/current/datatype-character.html
+    pattern-either:
+      - pattern: String($N, ...)
+      - pattern: String(..., length=$N, ...)
+      - pattern: $M.String($N, ...)
+      - pattern: $M.String(..., length=$N, ...)
+      - pattern: VARCHAR($N, ...)
+      - pattern: $M.VARCHAR($N, ...)

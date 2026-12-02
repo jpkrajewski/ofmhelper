@@ -166,6 +166,22 @@ class Fetched(BaseModel):
     url: str
 
 
+class AccountRow(Base):
+    # ruleid: varchar-length
+    platform: Mapped[str] = mapped_column(String(32), primary_key=True)
+    # ruleid: varchar-length
+    handle: Mapped[str] = mapped_column(String(length=255), nullable=False)
+    # ok: varchar-length
+    username: Mapped[str] = mapped_column(Text, nullable=False)
+    # ok: varchar-length
+    note: Mapped[str] = mapped_column(String, nullable=False)
+
+
+def upgrade():
+    # ruleid: varchar-length
+    op.add_column("accounts", sa.Column("label", sa.String(64), nullable=True))
+
+
 def local_state():
     # ok: module-mutable-state
     found = []
