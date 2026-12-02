@@ -74,7 +74,7 @@ repos:
       # mount took minutes), staged files only; scripts/semgrep.sh scans the repo.
       - id: semgrep
         name: owner's semgrep rules (staged files)
-        entry: uvx --quiet --python 3.13 semgrep@1.187.0 scan --config .semgrep.yml --metrics=off --disable-version-check --error -q --emacs
+        entry: bash scripts/semgrep.sh
         language: system
         types: [python]
       # Rules with hundreds of old findings (.semgrep/new-code.yml) refuse only

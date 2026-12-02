@@ -3,7 +3,9 @@
 import os
 import shlex
 import subprocess
+import tempfile
 import time
+from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
@@ -13,7 +15,10 @@ NAME = "semgrep_rules"
 SEMGREP = "uvx --quiet --python 3.13 semgrep@1.187.0"
 FLAGS = ("--metrics=off", "--disable-version-check", "-q", "--emacs")
 RULE_TESTS = ".semgrep/"
-TIMEOUT_S = 12.0
+TIMEOUT_S = 50.0
+SETTINGS_VARIABLE = "SEMGREP_SETTINGS_FILE"
+SETTINGS_FILE = "settings.yml"
+SETTINGS_PREFIX = "semgrep-settings-"
 WHOLE_REPO = "whole repo: bash scripts/semgrep.sh -> reports/semgrep/latest.txt"
 FAILED = "semgrep could not check {path} (exit {code}): {error}"
 NOT_RUN = "semgrep could not check {path}: {error}"
@@ -74,10 +79,14 @@ def semgrep_cli() -> list[str]:
     return shlex.split(os.environ.get("CLAUDE_GUARDS_SEMGREP") or SEMGREP)
 
 
-def started(ruleset: Ruleset, path: str) -> subprocess.Popen[str]:
+def started(ruleset: Ruleset, path: str, settings_root: str) -> subprocess.Popen[str]:
+    environment = os.environ.copy()
+    own_settings = Path(tempfile.mkdtemp(dir=settings_root)) / SETTINGS_FILE
+    environment[SETTINGS_VARIABLE] = str(own_settings)
     return subprocess.Popen(
         ruleset.command(path),
         cwd=ROOT,
+        env=environment,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -98,16 +107,18 @@ def finished(
 def scanned_in_parallel(path: str) -> list[Scanned]:
     deadline = time.monotonic() + timeout_s()
     running: list[subprocess.Popen[str]] = []
-    try:
-        for ruleset in RULESETS:
-            running.append(started(ruleset, path))
-        results: list[Scanned] = []
-        for ruleset, scan in zip(RULESETS, running, strict=True):
-            results.append(finished(ruleset, scan, deadline))
-    finally:
-        for scan in running:
-            if scan.poll() is None:
-                scan.kill()
+    with tempfile.TemporaryDirectory(prefix=SETTINGS_PREFIX) as settings_root:
+        try:
+            for ruleset in RULESETS:
+                running.append(started(ruleset, path, settings_root))
+            results: list[Scanned] = []
+            for ruleset, scan in zip(RULESETS, running, strict=True):
+                results.append(finished(ruleset, scan, deadline))
+        finally:
+            for scan in running:
+                if scan.poll() is None:
+                    scan.kill()
+                    scan.wait()
     return results
 
 
