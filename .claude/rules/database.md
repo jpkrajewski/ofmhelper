@@ -15,8 +15,8 @@ Sources: PostgreSQL wiki "Don't Do This" (https://wiki.postgresql.org/wiki/Don%2
 
 ## Shape
 - Names: lower snake_case, singular meaning per row, `_at` for moments, `_date` for days, `_id` for keys, the same foreign-key name in every table.
-- Types: `timestamptz` (never `timestamp` without zone), `text` (never `varchar(n)` or `char(n)`), `bigint`/identity keys, `numeric` for money (never `float`, never `money`), `boolean` not null with a default.
-- Every relation is a foreign key with a chosen `ON DELETE`. Every lookup the app does has an index. Uniqueness is a constraint, not a check in code.
+- Types: `bigint`/identity keys, `boolean` not null with a default (timestamptz, text over varchar, numeric money: semgrep `column-type` / `varchar-length`).
+- Every relation is a foreign key (its `ON DELETE`: semgrep `foreign-key-without-ondelete`). Every lookup the app does has an index. Uniqueness is a constraint, not a check in code.
 - JSONB only for data read back whole (job `params`, `result`, `meta`). Anything filtered, joined or summed is a real column.
 - Not null unless absence means something.
 
@@ -24,7 +24,7 @@ Sources: PostgreSQL wiki "Don't Do This" (https://wiki.postgresql.org/wiki/Don%2
 - Only `db/<table>/repository.py` and `store.py` touch the database; they return models. Services never see a session.
 - Caching only through `CachedRepository` + `@cached` / `@invalidates_cache`.
 - Queries filter by owner: every user, admin included, sees only their own rows.
-- Filtering, joining and counting happen in SQL, not in Python over fetched rows. No `NOT IN (subquery)`; use `NOT EXISTS`.
+- Filtering, joining and counting happen in SQL, not in Python over fetched rows.
 
 ## Migrations
 - Alembic only, one head (`alembic-single-head` hook). Data moves go in the revision, never a separate script.

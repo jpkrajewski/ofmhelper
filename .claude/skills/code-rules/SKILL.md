@@ -1,13 +1,11 @@
 ---
 name: code-rules
-description: The code rules of this repo, the owner's own words. Load BEFORE writing, changing, reviewing or debugging any Python file (src, tests, scripts, alembic, hooks); the skills guard refuses a Python edit until it is loaded. Patterns to use, what is banned (uppercase constants, dynamic unpacking, runtime registration), services as classes with composition, ABC only, explicit over dynamic, validation at the schema.
+description: The code rules of this repo, the owner's own words. Load BEFORE writing, changing, reviewing or debugging any Python file (src, tests, scripts, alembic, hooks); the skills guard refuses a Python edit until it is loaded. Patterns to use, what is banned (dynamic unpacking), services as classes with composition, ABC only, explicit over dynamic, validation at the schema.
 ---
 
 Rules a check enforces are not repeated here: ruff ALL and mypy strict (pyproject.toml), semgrep (.semgrep.yml for the whole repo, .semgrep/new-code.yml for what a change adds), scripts/check_no_comments.py, scripts/check_no_getattr.py, scripts/check_slop.py and tests/unit/architecture/ run on every edit (guards), every commit (pre-commit) and in CI; the message of the check that blocks you says why, the typed-language standard and what to write instead. Never silence one.
 
 Patterns to use: Composite, Dependency Injection, Facade.
-
-Uppercase constants are banned. _VALUE and VALUE must go into constants.py and be defined using frozen Pydantic models or Enums when they represent values of the same type, such as strings.
 
 Dynamic unpacking is banned. dict(value) is bad. Use explicit attribute access instead: x = value.x, z = value.z. Similarly, **dict(value) is an anti-pattern. Use {"x": value.x} so we can see exactly what is being passed.
 
@@ -23,33 +21,11 @@ UI is just as important as the backend. Deliver working UI, click through it, an
 
 Do not repeat the same mistake twice.
 
-Exceptions belong in errors.py within the same module for consistency.
-
-Do not redefine constants locally. For example:
-
-from ofmhelpers.features.clone_links.constants import clone_links_constants
-
-THUMB_KEY = clone_links_constants().thumb_key
-TOO_SLOW = clone_links_constants().too_slow
-CANNOT_OPEN = clone_links_constants().cannot_open
-
-This is just cheating. Use the constants directly where they are needed.
-
 Make small changes that complete the task. Delete code when possible. Every code change should make the code cleaner.
 
 Unimportant logs must not be propagated to Logfire.
 
 Write code that is understandable without comments or Markdown files. The codebase must be self-documenting through its code and tests.
-
-Runtime registration, global mutable state, import-time side effects, decorator-based metaprogramming, implicit dependency discovery, and dynamic discovery are forbidden.
-
-For example:
-
-def register_provider[P: type[Provider]](cls: P) -> P:
-    _registered().classes[cls.name] = cls
-    return cls
-
-This is forbidden. Explicit registration through a registry or dependency injection is mandatory.
 
 Use ABC exclusively; never bypass, weaken, or circumvent contracts or strict typing to make code work—fix the underlying design instead.
 
