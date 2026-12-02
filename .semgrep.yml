@@ -383,3 +383,36 @@ rules:
       - pattern: $X.__table__.c[$N]
       - pattern: globals()
       - pattern: locals()
+
+  - id: constant-rebound
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A value of the module's constants model is copied into a module-level name (THUMB_KEY = clone_links_constants().thumb_key): the constants file is bypassed and the loose uppercase name it replaced is back (code-rules: "This is just cheating").
+      Why: two names for one value; a reader finds the alias, not the owner, and the next agent copies the alias; Fowler "Inline Variable" for a name that adds nothing.
+      Typed-language standard: Java/C# read the static member where it is used (Limits.THUMB_KEY); nobody re-declares it per file.
+      Do instead: read the field where it is needed: clone_links_constants().thumb_key at the use (the accessor is cached), or take the constants model as one parameter.
+      Bad:  THUMB_KEY = clone_links_constants().thumb_key
+      Good: job.files[clone_links_constants().thumb_key]
+    metadata:
+      category: readability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: the static member read at its use
+      references:
+        - https://refactoring.com/catalog/inlineVariable.html
+    patterns:
+      - pattern-either:
+          - pattern: $X = $F().$Y
+          - pattern: "$X: $T = $F().$Y"
+      - pattern-not-inside: |
+          def $D(...):
+              ...
+      - pattern-not-inside: |
+          class $C:
+              ...
+      - metavariable-regex:
+          metavariable: $F
+          regex: (?i).*constants$

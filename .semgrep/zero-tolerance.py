@@ -195,3 +195,18 @@ def dynamic(row, name, value):
     # ok: dynamic-attribute
     row.status = value
     return column, scope
+
+
+# ruleid: constant-rebound
+THUMB_KEY = clone_links_constants().thumb_key
+
+# ruleid: constant-rebound
+too_slow: str = clone_links_constants().too_slow
+
+# ok: constant-rebound
+links = clone_links_constants()
+
+
+def thumb(job):
+    # ok: constant-rebound
+    return job.files[clone_links_constants().thumb_key]
