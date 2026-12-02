@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-from typing import Any
 lazy from datetime import date
 
 from sqlalchemy import select
@@ -37,12 +36,18 @@ class ReportRunRepository:
         ran_at: float,
         *,
         sent: bool,
-        marks: dict[str, Any],
+        marks: ReportMarks,
     ) -> bool:
         with session_scope() as s:
             made = s.execute(
                 insert(ReportRunRow)
-                .values(name=name, day=day, ran_at=ran_at, sent=sent, marks=marks)
+                .values(
+                    name=name,
+                    day=day,
+                    ran_at=ran_at,
+                    sent=sent,
+                    marks=marks.model_dump(mode="json"),
+                )
                 .on_conflict_do_nothing()
                 .returning(ReportRunRow.name),
             ).scalar_one_or_none()

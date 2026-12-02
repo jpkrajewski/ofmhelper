@@ -29,5 +29,5 @@ def claim(
         day,
         ran_at,
         sent=sent,
-        marks=marks.model_dump(mode="json"),
+        marks=marks,
     )
