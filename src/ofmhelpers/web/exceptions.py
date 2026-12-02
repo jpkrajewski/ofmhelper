@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, model_serializer
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ofmhelpers.features.generate.service import GenerateRefusedError
+from ofmhelpers.features.phones.service import SecretsUnreadableError
 from ofmhelpers.features.refusals import (
     AssetRefusedError,
     CloneRefusedError,
@@ -46,6 +47,7 @@ REFUSALS: frozendict[type[Exception], int] = frozendict(
         NotFoundError: 404,
         ConflictError: 409,
         TooSoonError: 429,
+        SecretsUnreadableError: 500,
         UnavailableError: 502,
         TryAgainError: 503,
     },

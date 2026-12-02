@@ -5,7 +5,7 @@ import io
 from tempfile import SpooledTemporaryFile
 
 import pytest
-from fastapi import HTTPException, UploadFile
+from fastapi import UploadFile
 from fastapi.testclient import TestClient
 from signin import sign_in
 
@@ -88,9 +88,8 @@ def test_media_names_pass(name):
     ["payload.html", "payload.svg", "payload.xhtml", "notes.txt", "book.xlsx", "x.mp3"],
 )
 def test_non_image_video_names_are_rejected(name):
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(AssetRefusedError):
         require_upload_kind(name, IMAGE_AND_VIDEO)
-    assert exc.value.status_code == 400
 
 
 def test_reference_store_also_takes_audio():

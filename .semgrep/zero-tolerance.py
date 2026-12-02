@@ -277,6 +277,31 @@ async def _keys_form(request: Request) -> ApiKeysForm:
     return service.keys_form(await request.form())
 
 
+@contextmanager
+def refused_as_400() -> Iterator[None]:
+    try:
+        yield
+    except AssetRefusedError as exc:
+        # ruleid: exception-text-in-response
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+def vault_reason() -> Iterator[None]:
+    try:
+        yield
+    except SecretsUnreadableError as error:
+        # ruleid: exception-text-in-response
+        raise HTTPException(500, detail=repr(error)) from error
+
+
+def limit(value: int) -> int:
+    if value > settings.web.max_ref_limit:
+        # ok: exception-text-in-response
+        raise HTTPException(status_code=422, detail=f"limit: at most {settings.web.max_ref_limit}")
+    # ok: exception-text-in-response
+    raise HTTPException(status_code=403, detail="Passwords are shown only to their owner")
+
+
 @router.post("/keys/typed")
 def save_typed(form: Annotated[KeysSubmission, Form()], service: Account) -> Response:
     # ok: request-body-read-in-route

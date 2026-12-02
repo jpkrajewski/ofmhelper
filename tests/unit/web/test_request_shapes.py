@@ -19,7 +19,6 @@ from ofmhelpers.web.dependencies import PaidFormFields
 from ofmhelpers.web.exceptions import REFUSALS, exception_handlers
 from ofmhelpers.web.gallery import GalleryQuery
 from ofmhelpers.web.routers import ROUTERS
-from ofmhelpers.web.routers.inventory import phones
 
 
 class _Form(FormModel):
@@ -149,27 +148,6 @@ def test_a_refusal_answers_its_status_and_its_own_words(index):
 
     assert r.status_code == list(REFUSALS.values())[index]
     assert r.json() == {"detail": "words for the person"}
-
-
-def test_only_the_phone_routes_that_use_a_secret_answer_the_vault_reason():
-    with_reason = {
-        route.endpoint.__name__
-        for route in phones.router.routes
-        if isinstance(route, APIRoute)
-        and any(d.call is phones._vault_reason for d in route.dependant.dependencies)
-    }
-
-    assert with_reason == {
-        "export",
-        "secret",
-        "revision_export",
-        "revision_secret",
-        "add",
-        "edit",
-        "add_login",
-        "assign_account",
-        "edit_login",
-    }
 
 
 def _logged(**values) -> dict:

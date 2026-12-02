@@ -523,3 +523,39 @@ rules:
           - pattern: $REQ.form()
           - pattern: $REQ.json()
           - pattern: $REQ.body()
+
+  - id: exception-text-in-response
+    languages: [python]
+    paths:
+      include: ["src/ofmhelpers/web/**/*.py"]
+    severity: ERROR
+    message: |
+      A caught exception's own text is sent to the browser (HTTPException(detail=str(exc)), an f-string of it): whatever a library, a provider or the vault wrote (paths, hosts, key names, SQL) reaches the person, and each route translates errors by hand (routers.md: "Never detail=str(exc)"; rest-api [177]: no raw exception text in a response).
+      Why: CWE-209 "Generation of Error Message Containing Sensitive Information"; OWASP Improper Error Handling / Top 10 2025 A10: log the detail on the server, answer a fixed sentence.
+      Typed-language standard: ASP.NET ProblemDetails / Spring @ControllerAdvice: one handler maps typed exceptions to answers; controllers never format exception text.
+      Do instead: a feature error worded for the person, mapped once in web/exceptions.py REFUSALS (status per class); anything else lets it raise to exceptions.unhandled, which logs it with the trace and answers "Something went wrong".
+      Bad:  except AssetRefusedError as exc: raise HTTPException(status_code=400, detail=str(exc)) from None
+      Good: REFUSALS = frozendict({AssetRefusedError: 400, ...})   and the route just calls the feature
+    metadata:
+      category: security
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: one exception-to-response mapper (ASP.NET ProblemDetails, Spring @ControllerAdvice)
+      references:
+        - https://cwe.mitre.org/data/definitions/209.html
+        - https://owasp.org/www-community/Improper_Error_Handling
+        - https://owasp.org/Top10/2025/A10_2025-Mishandling_of_Exceptional_Conditions/
+    pattern-either:
+      - pattern: HTTPException(..., detail=str($E), ...)
+      - pattern: HTTPException($S, str($E), ...)
+      - patterns:
+          - pattern-inside: |
+              try:
+                  ...
+              except $T as $E:
+                  ...
+          - pattern-either:
+              - pattern: HTTPException(..., detail=f"...{$E}...", ...)
+              - pattern: HTTPException($S, f"...{$E}...", ...)
+              - pattern: HTTPException(..., detail=repr($E), ...)
+              - pattern: HTTPException(..., detail=$E.args[0], ...)
