@@ -568,11 +568,7 @@ def test_a_job_from_before_ai_still_shows_and_opens(client, tmp_path):
     out = tmp_path / "old.png"
     out.write_bytes(_png())
     job_id = create_job("seedance", {"prompt": "old run", "reference_images": []})
-    JobRepository().update_status(
-        job_id,
-        "done",
-        result=[{"name": "old.png", "path": str(out)}],
-    )
+    JobRepository().finish(job_id, [{"name": "old.png", "path": str(out)}])
 
     assert f'data-job-id="{job_id}"' in client.get("/generate").text
     assert client.get(f"/seedance/jobs/{job_id}").status_code == 200
@@ -586,11 +582,7 @@ def test_status_json_surfaces_the_preview_only_while_running(tmp_path):
     assert job_status_payload(get_job(job_id), "/ai/files").preview is not None
 
     (tmp_path / "x.png").write_bytes(b"x")
-    JobRepository().update_status(
-        job_id,
-        "done",
-        result=[{"name": "x.png", "path": str(tmp_path / "x.png")}],
-    )
+    JobRepository().finish(job_id, [{"name": "x.png", "path": str(tmp_path / "x.png")}])
     assert job_status_payload(get_job(job_id), "/ai/files").preview is None
 
 

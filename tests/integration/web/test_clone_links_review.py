@@ -68,11 +68,7 @@ def _done_run(video: Path | None, email: str = ANN, *, mirror: bool = False) -> 
         if video
         else ResultFile(name="clone.mp4", path=None, remote_url="https://kie.example/c")
     )
-    jobs_repository().update_status(
-        job_id,
-        "done",
-        result=[entry.model_dump(exclude_unset=True)],
-    )
+    jobs_repository().finish(job_id, [entry.model_dump(exclude_unset=True)])
     return job_id
 
 

@@ -90,11 +90,15 @@ def finish_job(
     job_id: str,
     result: JsonValue | BaseModel | list[BaseModel],
 ) -> None:
-    _repository().update_status(job_id, "done", result=_stored(result), error=None)
+    stored = _stored(result)
+    if stored is None:
+        _repository().mark_done(job_id)
+        return
+    _repository().finish(job_id, stored)
 
 
 def record_failure(job_id: str, error: str) -> None:
-    _repository().update_status(job_id, "failed", error=error)
+    _repository().fail(job_id, error)
 
 
 def keep_execution(job_id: str, execution: JsonValue) -> None:
@@ -102,12 +106,7 @@ def keep_execution(job_id: str, execution: JsonValue) -> None:
 
 
 def keep_cost(job_id: str, meta: JobMeta, cost: JobCost) -> None:
-    _repository().set_cost(
-        job_id,
-        meta.model_dump(mode="json", include={"generations"}),
-        cost.usd,
-        cost_estimated=cost.estimated,
-    )
+    _repository().set_cost(job_id, meta, cost)
 
 
 def add_recorded(rows: list[RecordedJob]) -> None:
@@ -183,17 +182,17 @@ def reopen_settled(job_id: str) -> bool:
 
 
 def reopen_job(job_id: str) -> None:
-    _repository().update_status(job_id, "running", error=None)
+    _repository().reopen(job_id)
 
 
 def drop_job(job_id: str, reason: str) -> None:
     logger.info("job %s dropped: %s", job_id, reason)
-    _repository().update_status(job_id, "failed", error=reason)
+    _repository().fail(job_id, reason)
 
 
 def fail_job(job_id: str, error: str) -> None:
     logger.error("job %s failed: %s", job_id, error)
-    _repository().update_status(job_id, "failed", error=error)
+    _repository().fail(job_id, error)
 
 
 def get_job(job_id: str, actor: Readers = None) -> Job | None:
@@ -205,7 +204,7 @@ def get_job(job_id: str, actor: Readers = None) -> Job | None:
 
 
 def set_job_preview(job_id: str, preview: JobPreview) -> None:
-    _repository().set_preview(job_id, preview.model_dump())
+    _repository().set_preview(job_id, preview)
 
 
 def history() -> list[Job]:

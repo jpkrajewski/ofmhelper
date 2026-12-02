@@ -34,7 +34,7 @@ def test_job_create_get_round_trip():
     assert job.result is None
 
 
-def test_update_status_is_atomic_under_concurrent_writers():
+def test_finish_is_atomic_under_concurrent_writers():
     repo = JobRepository()
     job_id = repo.create("seedance", {})
 
@@ -43,7 +43,7 @@ def test_update_status_is_atomic_under_concurrent_writers():
 
     def writer(result):
         try:
-            repo.update_status(job_id, "done", result=result)
+            repo.finish(job_id, result)
         except Exception as exc:  # pragma: no cover - failure path
             errors.append(exc)
 
@@ -59,11 +59,11 @@ def test_update_status_is_atomic_under_concurrent_writers():
     assert final.result in values
 
 
-def test_update_status_failure_path_records_error_not_result():
+def test_fail_records_error_not_result():
     repo = JobRepository()
     job_id = repo.create("seedance", {})
 
-    repo.update_status(job_id, "failed", error="Wrong API Key")
+    repo.fail(job_id, "Wrong API Key")
 
     job = repo.get(job_id)
     assert job.status == "failed"
@@ -83,7 +83,7 @@ def test_job_get_is_served_from_cache_until_a_write_invalidates_it():
         s.get(JobRow, job_id).status = "done"
     assert repo.get(job_id) == first
 
-    repo.update_status(job_id, "done")
+    repo.mark_done(job_id)
 
     assert repo.get(job_id).status == "done"
     other_repo = JobRepository(cache=RepositoryCache(get_redis(), namespace))
@@ -173,7 +173,7 @@ def test_an_unreachable_cache_reads_and_writes_through_to_the_database():
     job_id = repo.create("seedance", {"prompt": "hi"})
     assert repo.get(job_id).status == "running"
 
-    repo.update_status(job_id, "done", result=[])
+    repo.finish(job_id, [])
     assert repo.get(job_id).status == "done"
 
 

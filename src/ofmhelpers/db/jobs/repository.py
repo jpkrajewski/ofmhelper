@@ -4,7 +4,6 @@ import time
 import uuid
 from typing import Any
 lazy from collections.abc import Collection, Sequence
-lazy from decimal import Decimal
 
 from sqlalchemy import (
     ColumnElement,
@@ -31,9 +30,12 @@ from ofmhelpers.config import settings
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
 from ofmhelpers.db.jobs.schema import (
     Job,
+    JobCost,
     JobCount,
+    JobMeta,
     JobPage,
     JobParams,
+    JobPreview,
     JobStatus,
     Named,
     RecordedJob,
@@ -44,8 +46,6 @@ from ofmhelpers.db.jobs.schema import (
 )
 from ofmhelpers.db.models import DownloadRow, DriveUploadRow, JobRow, VideoJobRow
 from ofmhelpers.db.session import session_scope
-
-_UNSET = sentinel("_UNSET")
 
 
 def _job(row: JobRow) -> Job:
@@ -226,27 +226,57 @@ class JobRepository(CachedRepository):
             return _job(row) if row is not None else None
 
     @invalidates_cache
-    def update_status(
-        self,
-        job_id: str,
-        status: str,
-        *,
-        result: JsonValue | _UNSET = _UNSET,
-        error: str | _UNSET | None = _UNSET,
-    ) -> None:
-        finished = status in ("done", "failed")
-        values: dict[str, Any] = {
-            "status": status,
-            "finished_at": time.time() if finished else None,
-        }
-        if finished:
-            values["preview"] = None
-        if result is not _UNSET:
-            values["result"] = result
-        if error is not _UNSET:
-            values["error"] = error
+    def finish(self, job_id: str, result: JsonValue) -> None:
         with session_scope() as s:
-            s.execute(update(JobRow).where(JobRow.id == job_id).values(**values))
+            s.execute(
+                update(JobRow)
+                .where(JobRow.id == job_id)
+                .values(
+                    status=JobStatus.done,
+                    finished_at=time.time(),
+                    preview=None,
+                    result=result,
+                    error=None,
+                ),
+            )
+
+    @invalidates_cache
+    def mark_done(self, job_id: str) -> None:
+        with session_scope() as s:
+            s.execute(
+                update(JobRow)
+                .where(JobRow.id == job_id)
+                .values(
+                    status=JobStatus.done,
+                    finished_at=time.time(),
+                    preview=None,
+                    result=None,
+                    error=None,
+                ),
+            )
+
+    @invalidates_cache
+    def fail(self, job_id: str, error: str) -> None:
+        with session_scope() as s:
+            s.execute(
+                update(JobRow)
+                .where(JobRow.id == job_id)
+                .values(
+                    status=JobStatus.failed,
+                    finished_at=time.time(),
+                    preview=None,
+                    error=error,
+                ),
+            )
+
+    @invalidates_cache
+    def reopen(self, job_id: str) -> None:
+        with session_scope() as s:
+            s.execute(
+                update(JobRow)
+                .where(JobRow.id == job_id)
+                .values(status=JobStatus.running, finished_at=None, error=None),
+            )
 
     @invalidates_cache
     def reopen_settled(self, job_id: str) -> bool:
@@ -260,9 +290,13 @@ class JobRepository(CachedRepository):
             return found.scalar_one_or_none() is not None
 
     @invalidates_cache
-    def set_preview(self, job_id: str, preview: dict[str, Any]) -> None:
+    def set_preview(self, job_id: str, preview: JobPreview) -> None:
         with session_scope() as s:
-            s.execute(update(JobRow).where(JobRow.id == job_id).values(preview=preview))
+            s.execute(
+                update(JobRow)
+                .where(JobRow.id == job_id)
+                .values(preview=preview.model_dump()),
+            )
 
     @invalidates_cache
     def update_result(self, job_id: str, result: JsonValue) -> None:
@@ -581,19 +615,18 @@ class JobRepository(CachedRepository):
     def set_cost(
         self,
         job_id: str,
-        meta: dict[str, Any],
-        cost_usd: Decimal | None,
-        *,
-        cost_estimated: bool,
+        meta: JobMeta,
+        cost: JobCost,
     ) -> None:
+        generations = meta.model_dump(mode="json", include={"generations"})
         with session_scope() as s:
             s.execute(
                 update(JobRow)
                 .where(JobRow.id == job_id)
                 .values(
-                    meta=JobRow.meta.op("||")(type_coerce(meta, JSONB)),
-                    cost_usd=cost_usd,
-                    cost_estimated=cost_estimated,
+                    meta=JobRow.meta.op("||")(type_coerce(generations, JSONB)),
+                    cost_usd=cost.usd,
+                    cost_estimated=cost.estimated,
                 ),
             )
 
