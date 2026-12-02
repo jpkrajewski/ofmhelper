@@ -12,7 +12,7 @@ KIMI_REVIEW = re.compile(r"kimi[/\\]ask\.py\s+review")
 SCRIPT = ROOT / "scripts" / "import_graph.py"
 GRAPH_TIMEOUT_S = 60
 FIX_FIRST = (
-    "CLAUDE.md LAYERS STAY SEPARATE (.claude/rules/layers.md): the import graph "
+    "LAYERS STAY SEPARATE (.claude/rules/layers.md): the import graph "
     "(scripts/import_graph.py) runs before every review and found what the review "
     "must not start on. Fix these first, then start the review again:\n{found}"
 )

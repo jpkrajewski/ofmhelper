@@ -11,7 +11,7 @@ CHECKER = ROOT / "scripts" / "check_no_comments.py"
 GETATTR_CHECKER = ROOT / "scripts" / "check_no_getattr.py"
 CHECK_TIMEOUT_S = 30
 FOUND = (
-    "CLAUDE.md: NO COMMENTS, NO DOCSTRINGS, EVER: "
+    "NO COMMENTS, NO DOCSTRINGS, EVER (owner 2026-11-20): "
     "{spots}. Remove them; a descriptive name says it. "
     "Only machine directives stay (# noqa, # type: "
     "ignore, # fmt:, # pragma, # silent: <reason>)."
