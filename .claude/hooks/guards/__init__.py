@@ -10,6 +10,7 @@ from guards import (
     git,
     host_checks,
     import_graph,
+    manager_only,
     no_comments,
     no_getattr,
     no_rewrite,
@@ -62,4 +63,5 @@ GUARDS = (
     subagent_brief.GUARD,
     research.GUARD,
     docs_by_main.GUARD,
+    manager_only.GUARD,
 )

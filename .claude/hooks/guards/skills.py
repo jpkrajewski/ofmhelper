@@ -8,6 +8,12 @@ from guards.event import ROOT, Guard, HookEvent, Markers, Verdict, deny
 
 NAME = "skills"
 EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+AGENTS = {"Agent", "Task"}
+MANAGER_SKILL = "manager"
+MANAGER_FIRST = (
+    "CLAUDE.md ROLES: load the manager skill first (Skill tool, `manager`): the "
+    "main session briefs and judges agents by its loop."
+)
 IMPORT = re.compile(
     r"^[ \t]*(?:lazy[ \t]+)?(?:from[ \t]+\S+[ \t]+)?import[ \t]+(?:\([^)]*\)|[^\n;]*)",
     re.MULTILINE,
@@ -138,6 +144,10 @@ def check(event: HookEvent) -> Verdict | None:
         if skill:
             Markers.of(event).set(skill_marker(skill))
         return None
+    if event.tool_name in AGENTS:
+        if event.agent_id or Markers.of(event).has(skill_marker(MANAGER_SKILL)):
+            return None
+        return deny(NAME, MANAGER_FIRST)
     if not event.relative or only_imports_change(event):
         return None
     target = ROOT / event.relative
@@ -158,6 +168,6 @@ def check(event: HookEvent) -> Verdict | None:
 GUARD = Guard(
     name=NAME,
     events=frozenset({"PreToolUse", "PostToolUse"}),
-    tools=frozenset({*EDITS, "Skill"}),
+    tools=frozenset({*EDITS, *AGENTS, "Skill"}),
     check=check,
 )

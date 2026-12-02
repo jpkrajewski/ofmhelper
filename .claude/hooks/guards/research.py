@@ -432,20 +432,18 @@ def note_problems(
 
 def missing_research(event: HookEvent) -> list[str]:
     markers = Markers.of(event)
-    main = Markers.main(event)
-    started = main.since("task-start")
+    window = markers if event.agent_id else Markers.main(event)
+    started = window.since("task-start")
 
     def done(name: str) -> bool:
-        return max(markers.since(name), main.since(name)) > started
+        return markers.since(name) > started
 
     missing = []
     if not done("looked-codegraph"):
         missing.append("codegraph_explore for the pattern")
     if not done("searched-skills"):
         missing.append("the skills search")
-    returned = frozenset(
-        (markers.value(WEB_URLS) + "\n" + main.value(WEB_URLS)).split("\n"),
-    )
+    returned = frozenset(markers.value(WEB_URLS).split("\n"))
     return missing + note_problems(
         started,
         searched_web=done("searched-web"),
@@ -487,9 +485,9 @@ def started_by_owner(event: HookEvent) -> Verdict | None:
 
 
 def started_subagent(event: HookEvent) -> Verdict | None:
-    main = Markers.main(event)
-    if not main.has("task-start"):
-        main.set("task-start")
+    own = Markers.of(event)
+    if event.agent_id or not own.has("task-start"):
+        own.set("task-start")
     return None if event.agent_type in READ_ONLY_AGENTS else context(NAME, STEPS)
 
 
