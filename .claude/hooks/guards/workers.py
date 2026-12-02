@@ -150,7 +150,7 @@ def restarted_services(statement: Statement) -> list[str]:
 def succeeded(event: HookEvent) -> bool:
     if event.hook_event_name != "PostToolUse":
         return False
-    response = (event.model_extra or {}).get("tool_response")
+    response = event.tool_response
     if not isinstance(response, dict):
         return True
     codes = [response.get(key) for key in ("exitCode", "exit_code", "returncode")]

@@ -2220,12 +2220,29 @@ def write_new(hooks: Hooks, relative: str = NEW_CSS) -> Answer:
     return hooks.send("PreToolUse", tool_name="Write", tool_input=write)
 
 
-def researched(hooks: Hooks) -> None:
+def looked_in_the_repo(hooks: Hooks) -> None:
     for tool, tool_input in (
         ("mcp__codegraph__codegraph_explore", {"query": "Markers review.py"}),
         ("Grep", {"pattern": "idempotency", "path": ".claude/skills"}),
     ):
         hooks.send("PostToolUse", tool_name=tool, tool_input=tool_input)
+
+
+def searched_the_web(
+    hooks: Hooks,
+    url: str = "https://code.claude.com/docs/en/hooks",
+) -> None:
+    hooks.send(
+        "PostToolUse",
+        tool_name="WebSearch",
+        tool_input={"query": "hooks"},
+        tool_response={"results": [{"title": "Hooks", "url": url}]},
+    )
+
+
+def researched(hooks: Hooks) -> None:
+    looked_in_the_repo(hooks)
+    searched_the_web(hooks)
 
 
 def write_note(hooks: Hooks, text: str = NOTE, age_s: float = -1.0) -> None:
@@ -2266,21 +2283,67 @@ def test_a_note_must_name_every_failure_mode(hooks: Hooks) -> None:
     assert "naming JS crash" in denied.reason
 
 
-def test_no_pattern_in_the_repo_needs_a_web_search_and_its_url(hooks: Hooks) -> None:
+def test_new_code_needs_a_web_search_even_when_the_repo_has_a_pattern(
+    hooks: Hooks,
+) -> None:
     hooks.prompt("build the guard")
-    researched(hooks)
-    no_pattern = NOTE.replace(
-        "Pattern in repo: .claude/hooks/guards/review.py Markers",
-        "Pattern in repo: none",
-    )
-    write_note(hooks, no_pattern.replace("https://code.claude.com/docs/en/hooks", "-"))
+    looked_in_the_repo(hooks)
+    write_note(hooks)
 
     denied = write_new(hooks)
+    assert denied.decision == "deny"
     assert "a web search" in denied.reason
-    assert "a URL in `Web:`" in denied.reason
 
-    hooks.send("PostToolUse", tool_name="WebSearch", tool_input={"query": "hooks"})
-    write_note(hooks, no_pattern)
+    searched_the_web(hooks)
+    assert write_new(hooks).decision == "allow"
+
+
+def test_a_note_needs_a_url_in_web(hooks: Hooks) -> None:
+    hooks.prompt("build the guard")
+    researched(hooks)
+    write_note(hooks, NOTE.replace("https://code.claude.com/docs/en/hooks", "-"))
+
+    assert "a URL in `Web:`" in write_new(hooks).reason
+
+
+def test_a_url_the_search_never_returned_is_refused(hooks: Hooks) -> None:
+    hooks.prompt("build the guard")
+    researched(hooks)
+    write_note(
+        hooks,
+        NOTE.replace("https://code.claude.com/docs/en/hooks", "https://example.com/a"),
+    )
+
+    denied = write_new(hooks)
+    assert denied.decision == "deny"
+    assert "https://example.com/a" in denied.reason
+    assert "this task's web search" in denied.reason
+
+
+def test_a_page_written_by_ai_does_not_count(hooks: Hooks) -> None:
+    ai_page = "https://deepwiki.com/owner/repo/5-repository-pattern"
+    hooks.prompt("build the guard")
+    researched(hooks)
+    searched_the_web(hooks, ai_page)
+    write_note(hooks, NOTE.replace("https://code.claude.com/docs/en/hooks", ai_page))
+
+    denied = write_new(hooks)
+    assert denied.decision == "deny"
+    assert "written by people" in denied.reason
+
+
+def test_a_fetched_page_counts_as_searched(hooks: Hooks) -> None:
+    page = "https://docs.sqlalchemy.org/en/20/dialects/postgresql.html"
+    hooks.prompt("build the guard")
+    looked_in_the_repo(hooks)
+    hooks.send(
+        "PostToolUse",
+        tool_name="WebFetch",
+        tool_input={"url": page, "prompt": "upsert"},
+        tool_response="ON CONFLICT DO UPDATE",
+    )
+    write_note(hooks, NOTE.replace("https://code.claude.com/docs/en/hooks", page))
+
     assert write_new(hooks).decision == "allow"
 
 
@@ -2356,6 +2419,7 @@ def test_the_skills_search_is_a_grep_a_git_grep_or_a_skill_load(
         tool_name="mcp__codegraph__codegraph_explore",
         tool_input=codegraph,
     )
+    searched_the_web(hooks)
     write_note(hooks)
     assert "the skills search" in missing(write_new(hooks))
 

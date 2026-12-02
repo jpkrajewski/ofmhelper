@@ -58,7 +58,7 @@ class ShellOutput(BaseModel):
 
     @classmethod
     def of(cls, event: HookEvent) -> ShellOutput:
-        raw = (event.model_extra or {}).get("tool_response")
+        raw = event.tool_response
         if isinstance(raw, dict):
             return cls.model_validate(raw)
         return cls(stdout=raw if isinstance(raw, str) else "")

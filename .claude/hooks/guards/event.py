@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 ROOT = Path(os.environ.get("CLAUDE_GUARDS_ROOT") or Path(__file__).resolve().parents[3])
 STATE = ROOT / "reports" / "hooks"
@@ -54,6 +54,7 @@ class HookEvent(BaseModel):
     cwd: str = ""
     tool_name: str = ""
     tool_input: dict[str, Any] = Field(default_factory=dict)
+    tool_response: JsonValue = ""
     prompt: str = ""
     agent_id: str = ""
     agent_type: str = ""
