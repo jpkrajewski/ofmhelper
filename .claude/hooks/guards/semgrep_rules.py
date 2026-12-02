@@ -3,6 +3,7 @@
 import os
 import shlex
 import subprocess
+import time
 
 from pydantic import BaseModel, ConfigDict
 
@@ -12,7 +13,7 @@ NAME = "semgrep_rules"
 SEMGREP = "uvx --quiet --python 3.13 semgrep@1.187.0"
 FLAGS = ("--metrics=off", "--disable-version-check", "-q", "--emacs")
 RULE_TESTS = ".semgrep/"
-TIMEOUT_S = 12
+TIMEOUT_S = 12.0
 WHOLE_REPO = "whole repo: bash scripts/semgrep.sh -> reports/semgrep/latest.txt"
 FAILED = "semgrep could not check {path} (exit {code}): {error}"
 NOT_RUN = "semgrep could not check {path}: {error}"
@@ -62,6 +63,13 @@ RULESETS = (
 )
 
 
+def timeout_s() -> float:
+    given = os.environ.get("CLAUDE_GUARDS_SEMGREP_TIMEOUT_S", "")
+    if given.isdecimal() and int(given) > 0:
+        return float(given)
+    return TIMEOUT_S
+
+
 def semgrep_cli() -> list[str]:
     return shlex.split(os.environ.get("CLAUDE_GUARDS_SEMGREP") or SEMGREP)
 
@@ -77,28 +85,29 @@ def started(ruleset: Ruleset, path: str) -> subprocess.Popen[str]:
     )
 
 
-def finished(ruleset: Ruleset, scan: subprocess.Popen[str]) -> Scanned:
-    try:
-        output, error = scan.communicate(timeout=TIMEOUT_S)
-    except subprocess.TimeoutExpired:
-        scan.kill()
-        scan.communicate()
-        raise
+def finished(
+    ruleset: Ruleset,
+    scan: subprocess.Popen[str],
+    deadline: float,
+) -> Scanned:
+    left = max(deadline - time.monotonic(), 0.1)
+    output, error = scan.communicate(timeout=left)
     return Scanned(ruleset=ruleset, code=scan.returncode, output=output, error=error)
 
 
 def scanned_in_parallel(path: str) -> list[Scanned]:
+    deadline = time.monotonic() + timeout_s()
     running: list[subprocess.Popen[str]] = []
     try:
         for ruleset in RULESETS:
             running.append(started(ruleset, path))
         results: list[Scanned] = []
         for ruleset, scan in zip(RULESETS, running, strict=True):
-            results.append(finished(ruleset, scan))
-    except subprocess.TimeoutExpired:
+            results.append(finished(ruleset, scan, deadline))
+    finally:
         for scan in running:
-            scan.kill()
-        raise
+            if scan.poll() is None:
+                scan.kill()
     return results
 
 

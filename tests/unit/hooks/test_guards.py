@@ -152,6 +152,9 @@ FAKE_SEMGREP = (
     "if mode == 'fail':\n"
     "    sys.stderr.write('invalid config')\n"
     "    sys.exit(7)\n"
+    "if mode == 'hang':\n"
+    "    import time\n"
+    "    time.sleep(30)\n"
 )
 
 
@@ -1972,6 +1975,22 @@ def test_a_missing_semgrep_blocks_instead_of_passing(
 
     assert answer.decision == "block"
     assert "semgrep could not check src/ofmhelpers/y.py" in answer.reason
+
+
+def test_a_semgrep_that_hangs_blocks_within_its_deadline_instead_of_passing(
+    hooks: Hooks,
+    semgrep_mode: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    semgrep_mode.write_text("hang")
+    monkeypatch.setenv("CLAUDE_GUARDS_SEMGREP_TIMEOUT_S", "1")
+    started = time.monotonic()
+
+    answer = python_file_edited(hooks)
+
+    assert answer.decision == "block"
+    assert "semgrep could not check src/ofmhelpers/y.py" in answer.reason
+    assert time.monotonic() - started < 10
 
 
 def test_new_slop_an_edit_adds_is_sent_back_with_the_rule_and_its_fix(
