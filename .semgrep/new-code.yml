@@ -391,3 +391,33 @@ rules:
         - https://google.github.io/styleguide/javaguide.html#s5.2.4-constant-names
         - https://errorprone.info/bugpattern/ConstantField
     pattern-regex: '(?m)^_?[A-Z][A-Z0-9_]*[ \t]*(?::[^=\n]+)?=(?!=)'
+
+  - id: exception-outside-errors
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+      exclude: ["**/errors.py"]
+    severity: ERROR
+    message: |
+      An exception class is defined outside the module's errors.py (code-rules: "Exceptions belong in errors.py within the same module"): a caller that wants to catch it has to know which service file or client happens to declare it, and the module's failure modes are spread over its files.
+      Why: the Python tutorial's own advice is one base exception per module that raises several, with the specific errors derived from it; Effective Java Item 73 "Throw exceptions appropriate to the abstraction": the module's errors are part of its public contract, declared together.
+      Typed-language standard: Rust declares a module's error enum in error.rs (thiserror); Java/C# keep a package's exception types together as its documented contract.
+      Do instead: move the class to errors.py next to the module's __init__.py (one base class for the module, the specific ones derived from it) and import it from there.
+      Bad:  integrations/x/client.py: class XRateLimitedError(XError): ...
+      Good: integrations/x/errors.py: class XError(Exception): ...  class XRateLimitedError(XError): ...   and   from ofmhelpers.integrations.x.errors import XRateLimitedError
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: the module's error type declared in one file (Rust error.rs)
+      references:
+        - https://docs.python.org/3/tutorial/errors.html#user-defined-exceptions
+        - https://docs.rs/thiserror/latest/thiserror/
+    patterns:
+      - pattern: |
+          class $C(..., $B, ...):
+              ...
+      - metavariable-regex:
+          metavariable: $B
+          regex: ^(\w+\.)*(\w*Error|\w*Exception|BaseException|\w*Exit|\w*Warning|\w*Interrupt)$
+      - focus-metavariable: $C

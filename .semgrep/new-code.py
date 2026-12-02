@@ -149,6 +149,23 @@ def compare(level):
     return level == LEVEL
 
 
+# ruleid: exception-outside-errors
+class FetchFailedError(RuntimeError): ...
+
+
+# ruleid: exception-outside-errors
+class DriveFullError(DriveError): ...
+
+
+# ruleid: exception-outside-errors
+class NotPublicError(requests.RequestException): ...
+
+
+# ok: exception-outside-errors
+class Fetched(BaseModel):
+    url: str
+
+
 def local_state():
     # ok: module-mutable-state
     found = []
