@@ -16,8 +16,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert
 
 from ofmhelpers.db.cached_repository import CachedRepository
-from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink
-from ofmhelpers.db.jobs.schema import Job
+from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink, ReviewStatus
+from ofmhelpers.db.jobs.schema import Job, JobStatus
 from ofmhelpers.db.models import CloneFromLinkRow, JobRow
 from ofmhelpers.db.session import session_scope
 
@@ -50,37 +50,52 @@ class CloneFromLinkRepository(CachedRepository):
         path: str | None,
         stale_before: float,
     ) -> int | None:
-        row = CloneFromLinkRow
-        fresh = {
-            "status": "checking",
-            "check_id": None,
-            "folder_name": None,
-            "drive_file_id": None,
-            "drive_url": None,
-            "error": None,
-            "path": path,
-            "attempts": 0,
-            "created_at": time.time(),
-            "started_at": None,
-            "finished_at": None,
-        }
-        since = func.coalesce(row.started_at, row.created_at)
+        added = insert(CloneFromLinkRow).values(
+            job_id=job_id,
+            file_index=file_index,
+            user_id=user_id,
+            status=ReviewStatus.CHECKING,
+            check_id=None,
+            folder_name=None,
+            drive_file_id=None,
+            drive_url=None,
+            error=None,
+            path=path,
+            attempts=0,
+            created_at=time.time(),
+            started_at=None,
+            finished_at=None,
+        )
+        fresh = added.excluded
+        since = func.coalesce(CloneFromLinkRow.started_at, CloneFromLinkRow.created_at)
         with session_scope() as s:
             found = s.execute(
-                insert(row)
-                .values(job_id=job_id, file_index=file_index, user_id=user_id, **fresh)
-                .on_conflict_do_update(
+                added.on_conflict_do_update(
                     constraint="uq_clone_from_links_file",
-                    set_=fresh,
+                    set_={
+                        "status": fresh.status,
+                        "check_id": fresh.check_id,
+                        "folder_name": fresh.folder_name,
+                        "drive_file_id": fresh.drive_file_id,
+                        "drive_url": fresh.drive_url,
+                        "error": fresh.error,
+                        "path": fresh.path,
+                        "attempts": fresh.attempts,
+                        "created_at": fresh.created_at,
+                        "started_at": fresh.started_at,
+                        "finished_at": fresh.finished_at,
+                    },
                     where=and_(
-                        row.user_id == user_id,
+                        CloneFromLinkRow.user_id == user_id,
                         or_(
-                            row.status == "failed",
-                            and_(row.status.in_(_RUNNING), since < stale_before),
+                            CloneFromLinkRow.status == ReviewStatus.FAILED,
+                            and_(
+                                CloneFromLinkRow.status.in_(_RUNNING),
+                                since < stale_before,
+                            ),
                         ),
                     ),
-                )
-                .returning(row.id),
+                ).returning(CloneFromLinkRow.id),
             )
             return found.scalar_one_or_none()
 
@@ -90,20 +105,18 @@ class CloneFromLinkRepository(CachedRepository):
             return _review(row) if row else None
 
     def claim(self, review_id: int) -> CloneFromLink | None:
-        row = CloneFromLinkRow
         with session_scope() as s:
-            found = s.execute(
-                update(row)
+            claimed = s.execute(
+                update(CloneFromLinkRow)
                 .where(
-                    row.id == review_id,
-                    row.status.in_(_RUNNING),
-                    row.started_at.is_(None),
+                    CloneFromLinkRow.id == review_id,
+                    CloneFromLinkRow.status.in_(_RUNNING),
+                    CloneFromLinkRow.started_at.is_(None),
                 )
-                .values(started_at=time.time(), attempts=row.attempts + 1)
-                .returning(*CloneFromLinkRow.__table__.columns),
-            )
-            claimed = found.mappings().one_or_none()
-            return CloneFromLink.model_validate(dict(claimed)) if claimed else None
+                .values(started_at=time.time(), attempts=CloneFromLinkRow.attempts + 1)
+                .returning(CloneFromLinkRow),
+            ).scalar_one_or_none()
+            return _review(claimed) if claimed else None
 
     def for_jobs(
         self,
@@ -128,11 +141,18 @@ class CloneFromLinkRepository(CachedRepository):
         check_id: int | None,
         folder_name: str,
     ) -> bool:
-        row = CloneFromLinkRow
         return _changed(
-            update(row)
-            .where(row.id == review_id, row.status == "checking", _held(claimed))
-            .values(status="uploading", check_id=check_id, folder_name=folder_name),
+            update(CloneFromLinkRow)
+            .where(
+                CloneFromLinkRow.id == review_id,
+                CloneFromLinkRow.status == ReviewStatus.CHECKING,
+                _held(claimed),
+            )
+            .values(
+                status=ReviewStatus.UPLOADING,
+                check_id=check_id,
+                folder_name=folder_name,
+            ),
         )
 
     def finish(
@@ -144,12 +164,15 @@ class CloneFromLinkRepository(CachedRepository):
         drive_url: str | None = None,
         error: str | None = None,
     ) -> bool:
-        row = CloneFromLinkRow
         return _changed(
-            update(row)
-            .where(row.id == review_id, row.status.in_(_RUNNING), _held(claimed))
+            update(CloneFromLinkRow)
+            .where(
+                CloneFromLinkRow.id == review_id,
+                CloneFromLinkRow.status.in_(_RUNNING),
+                _held(claimed),
+            )
             .values(
-                status="failed" if error else "done",
+                status=ReviewStatus.FAILED if error else ReviewStatus.DONE,
                 drive_file_id=drive_file_id,
                 drive_url=drive_url,
                 error=error,
@@ -158,64 +181,69 @@ class CloneFromLinkRepository(CachedRepository):
         )
 
     def cut_off(self, stale_before: float) -> list[CloneFromLink]:
-        row = CloneFromLinkRow
         with session_scope() as s:
             rows = s.execute(
-                select(row)
-                .where(row.status.in_(_RUNNING), row.started_at < stale_before)
-                .order_by(row.id),
+                select(CloneFromLinkRow)
+                .where(
+                    CloneFromLinkRow.status.in_(_RUNNING),
+                    CloneFromLinkRow.started_at < stale_before,
+                )
+                .order_by(CloneFromLinkRow.id),
             ).scalars()
             return [_review(r) for r in rows]
 
     def never_claimed(self, created_before: float) -> list[CloneFromLink]:
-        row = CloneFromLinkRow
         with session_scope() as s:
             rows = s.execute(
-                select(row)
+                select(CloneFromLinkRow)
                 .where(
-                    row.status.in_(_RUNNING),
-                    row.started_at.is_(None),
-                    row.created_at < created_before,
+                    CloneFromLinkRow.status.in_(_RUNNING),
+                    CloneFromLinkRow.started_at.is_(None),
+                    CloneFromLinkRow.created_at < created_before,
                 )
-                .order_by(row.id),
+                .order_by(CloneFromLinkRow.id),
             ).scalars()
             return [_review(r) for r in rows]
 
     def release(self, review_id: int, claimed: float | None) -> bool:
-        row = CloneFromLinkRow
         return _changed(
-            update(row)
-            .where(row.id == review_id, row.status.in_(_RUNNING), _held(claimed))
+            update(CloneFromLinkRow)
+            .where(
+                CloneFromLinkRow.id == review_id,
+                CloneFromLinkRow.status.in_(_RUNNING),
+                _held(claimed),
+            )
             .values(started_at=None),
         )
 
     def failed_since(self, since: float) -> list[CloneFromLink]:
-        row = CloneFromLinkRow
         with session_scope() as s:
             rows = s.execute(
-                select(row)
+                select(CloneFromLinkRow)
                 .where(
-                    row.status == "failed",
-                    row.drive_file_id.is_(None),
-                    row.finished_at > since,
+                    CloneFromLinkRow.status == ReviewStatus.FAILED,
+                    CloneFromLinkRow.drive_file_id.is_(None),
+                    CloneFromLinkRow.finished_at > since,
                 )
-                .order_by(row.id),
+                .order_by(CloneFromLinkRow.id),
             ).scalars()
             return [_review(r) for r in rows]
 
     def reopen(self, review_id: int, finished_at: float | None) -> bool:
-        row = CloneFromLinkRow
         return _changed(
-            update(row)
+            update(CloneFromLinkRow)
             .where(
-                row.id == review_id,
-                row.status == "failed",
-                row.finished_at == finished_at,
+                CloneFromLinkRow.id == review_id,
+                CloneFromLinkRow.status == ReviewStatus.FAILED,
+                CloneFromLinkRow.finished_at == finished_at,
             )
             .values(
                 status=case(
-                    (row.folder_name.is_not(None), "uploading"),
-                    else_="checking",
+                    (
+                        CloneFromLinkRow.folder_name.is_not(None),
+                        ReviewStatus.UPLOADING,
+                    ),
+                    else_=ReviewStatus.CHECKING,
                 ),
                 error=None,
                 finished_at=None,
@@ -224,24 +252,26 @@ class CloneFromLinkRepository(CachedRepository):
         )
 
     def unreviewed_jobs(self, task: str, since: float) -> list[Job]:
-        job = JobRow
-        reviewed = exists().where(CloneFromLinkRow.job_id == job.id)
+        reviewed = exists().where(CloneFromLinkRow.job_id == JobRow.id)
         with session_scope() as s:
             rows = s.execute(
                 select(
-                    job.id,
-                    job.task,
-                    job.user_id,
-                    job.status,
-                    job.result,
-                    job.created_at,
+                    JobRow.id,
+                    JobRow.task,
+                    JobRow.user_id,
+                    JobRow.status,
+                    JobRow.result,
+                    JobRow.created_at,
                 )
                 .where(
-                    job.task == task,
-                    job.status == "done",
-                    job.finished_at > since,
+                    JobRow.task == task,
+                    JobRow.status == JobStatus.done,
+                    JobRow.finished_at > since,
                     ~reviewed,
                 )
-                .order_by(job.created_at),
-            ).mappings()
-            return [Job.model_validate(dict(r)) for r in rows]
+                .order_by(JobRow.created_at),
+            ).all()
+        jobs: list[Job] = []
+        for row in rows:
+            jobs.append(Job.model_validate(row, from_attributes=True))
+        return jobs
