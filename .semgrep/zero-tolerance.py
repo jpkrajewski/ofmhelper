@@ -343,6 +343,22 @@ def upgrade():
     op.add_column("jobs", sa.Column("started_at", sa.DateTime(timezone=True)))
 
 
+class LinkRow(Base):
+    # ruleid: foreign-key-without-ondelete
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"), nullable=False)
+    # ok: foreign-key-without-ondelete
+    login_id: Mapped[int] = mapped_column(ForeignKey("logins.id", ondelete="CASCADE"))
+
+
+def add_links():
+    # ruleid: foreign-key-without-ondelete
+    op.create_foreign_key("fk_links_device_id", "links", "devices", ["device_id"], ["id"])
+    # ruleid: foreign-key-without-ondelete
+    sa.ForeignKeyConstraint(["user_id"], ["users.id"])
+    # ok: foreign-key-without-ondelete
+    sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="RESTRICT")
+
+
 @router.post("/keys/typed")
 def save_typed(form: Annotated[KeysSubmission, Form()], service: Account) -> Response:
     # ok: request-body-read-in-route

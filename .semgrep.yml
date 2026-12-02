@@ -638,3 +638,33 @@ rules:
           - metavariable-regex:
               metavariable: $C
               regex: (?i).*(cost|price|usd|eur|amount|balance|credit|money|fee|spend|revenue|payout).*
+
+  - id: foreign-key-without-ondelete
+    languages: [python]
+    paths:
+      include: ["src/ofmhelpers/db/**/*.py", "alembic/**/*.py"]
+    severity: ERROR
+    message: |
+      A foreign key without ondelete=: what happens to these rows when the parent goes was never decided, so PostgreSQL's default (NO ACTION) answers for us, as an IntegrityError on a delete nobody planned for, or orphans when code deletes children by hand (database.md: "Every relation is a foreign key with a chosen ON DELETE").
+      Why: the relation's lifetime is part of the schema; SQLAlchemy's docs: database-level ON DELETE is the reliable place, the ORM's cascade only covers objects it has loaded.
+      Typed-language standard: JPA @OnDelete / EF Core OnDelete(DeleteBehavior.X) are declared on every relationship in reviewed code.
+      Do instead: ForeignKey("users.id", ondelete="RESTRICT") for an owner that must not vanish (this repo's users), "CASCADE" for rows that are part of their parent, "SET NULL" for a reference that may outlive it; the same on sa.ForeignKeyConstraint / op.create_foreign_key in the revision.
+      Bad:  device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"))
+      Good: device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: delete behaviour declared on every relationship (EF Core OnDelete, JPA @OnDelete)
+      references:
+        - https://docs.sqlalchemy.org/en/20/core/constraints.html#on-update-on-delete
+        - https://www.postgresql.org/docs/current/ddl-constraints.html#DDL-CONSTRAINTS-FK
+    patterns:
+      - pattern-either:
+          - pattern: ForeignKey(...)
+          - pattern: $M.ForeignKey(...)
+          - pattern: ForeignKeyConstraint(...)
+          - pattern: $M.ForeignKeyConstraint(...)
+          - pattern: op.create_foreign_key(...)
+      - pattern-not: $F(..., ondelete=$D, ...)
+      - pattern-not: $M.$F(..., ondelete=$D, ...)
