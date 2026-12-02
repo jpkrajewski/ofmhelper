@@ -8,7 +8,6 @@ from ofmhelpers.db.devices.repository import DeviceRepository
 from ofmhelpers.db.tracked_accounts.models import names_of
 from ofmhelpers.db.tracked_accounts.store import list_accounts
 from ofmhelpers.db.users.store import agency_id
-from ofmhelpers.utils.secrets.schemas import Revealed
 lazy from ofmhelpers.db.devices.models import (
     Device,
     DeviceFields,
@@ -122,7 +121,7 @@ def owner_of_login(login_id: int) -> int | None:
 
 def add_device(fields: DeviceFields, user_id: int | None = None) -> int:
     owner = agency_id() if user_id is None else user_id
-    return _repository().add_device(fields.model_dump(), owner)
+    return _repository().add_device(fields, owner)
 
 
 def update_device(
@@ -130,7 +129,7 @@ def update_device(
     fields: DeviceFields,
     owner: int | None = None,
 ) -> bool:
-    return _repository().update_device(device_id, fields.model_dump(), owner)
+    return _repository().update_device(device_id, fields, owner)
 
 
 def retire_device(device_id: int, owner: int | None = None) -> bool:
@@ -150,11 +149,7 @@ def add_login(
     fields: LoginFields,
     owner: int | None = None,
 ) -> AddedLogin | None:
-    return _repository().add_login(
-        device_id,
-        fields.model_dump(context=Revealed(reason="login added to a phone")),
-        owner,
-    )
+    return _repository().add_login(device_id, fields, owner)
 
 
 def update_login(login_id: int, fields: LoginFields, owner: int | None = None) -> bool:
