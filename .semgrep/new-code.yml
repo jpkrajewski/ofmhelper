@@ -145,7 +145,7 @@ rules:
       A one- or two-letter name: the reader has to scroll to learn what it holds (code-rules: "c is an anti-pattern").
       Why: names are the only documentation this repo allows (no comments); clippy many_single_char_names, Google style guides require descriptive names.
       Typed-language standard: descriptive identifiers; Go allows short names only for a receiver or a 3-line loop index.
-      Do instead: name it for what it holds (settings, account, index). "_" stays for a value you ignore.
+      Do instead: name it for what it holds (settings, account, index). "_" stays for a value you ignore; "id" is a full word (an entity's identifier) and stays.
       Bad:  s = settings.links   /   for e in tries:
       Good: links = settings.links   /   for attempt in tries:
     metadata:
@@ -170,7 +170,7 @@ rules:
                   def $F(...): ...
       - metavariable-regex:
           metavariable: $N
-          regex: ^(?!_$)[a-z][a-z0-9]?$
+          regex: ^(?!_$)(?!id$)[a-z][a-z0-9]?$
       - focus-metavariable: $N
 
   - id: callback-parameter

@@ -92,6 +92,8 @@ def naming(settings, tries):
     # ok: short-name
     for attempt in tries:
         print(attempt)
+    # ok: short-name
+    id = settings.post_id
 
 
 # ruleid: callback-parameter
