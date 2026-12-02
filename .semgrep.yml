@@ -559,3 +559,39 @@ rules:
               - pattern: HTTPException($S, f"...{$E}...", ...)
               - pattern: HTTPException(..., detail=repr($E), ...)
               - pattern: HTTPException(..., detail=$E.args[0], ...)
+
+  - id: not-in-subquery
+    languages: [python]
+    paths:
+      include: ["src/**/*.py", "alembic/**/*.py"]
+    severity: ERROR
+    message: |
+      NOT IN over a subquery: one NULL in the subquery's column makes the whole condition unknown, so the query silently returns no rows, and PostgreSQL cannot plan it as an anti-join (database.md: "No NOT IN (subquery); use NOT EXISTS").
+      Why: PostgreSQL wiki "Don't Do This": "Don't use NOT IN" (NULL handling, and NOT IN (SELECT ...) is not optimized into an anti-join).
+      Typed-language standard: the SQL standard's NOT EXISTS / LEFT JOIN ... IS NULL anti-join, what every ORM's "none" filter (SQLAlchemy ~exists(), Django ~Exists()) generates.
+      Do instead: ~exists().where(Child.parent_id == Parent.id) (SQLAlchemy), or NOT EXISTS (SELECT 1 FROM ... WHERE ...) in text(); .not_in() of a Python list of known values stays.
+      Bad:  select(DeviceRow).where(DeviceRow.id.not_in(select(LinkRow.device_id)))
+      Good: select(DeviceRow).where(~exists().where(LinkRow.device_id == DeviceRow.id))
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: NOT EXISTS anti-join
+      references:
+        - https://wiki.postgresql.org/wiki/Don%27t_Do_This#Don.27t_use_NOT_IN
+        - https://docs.sqlalchemy.org/en/20/core/sqlelement.html#sqlalchemy.sql.expression.exists
+    pattern-either:
+      - pattern: $C.not_in(select(...))
+      - pattern: $C.notin_(select(...))
+      - pattern: $C.not_in($Q.subquery(...))
+      - pattern: $C.notin_($Q.subquery(...))
+      - pattern: $C.not_in($Q.scalar_subquery(...))
+      - pattern: $C.notin_($Q.scalar_subquery(...))
+      - pattern: ~$C.in_(select(...))
+      - patterns:
+          - pattern-either:
+              - pattern: text($S, ...)
+              - pattern: $M.text($S, ...)
+          - metavariable-regex:
+              metavariable: $S
+              regex: (?is).*\bnot\s+in\s*\(\s*select\b.*

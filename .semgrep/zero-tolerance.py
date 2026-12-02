@@ -302,6 +302,20 @@ def limit(value: int) -> int:
     raise HTTPException(status_code=403, detail="Passwords are shown only to their owner")
 
 
+def unlinked(session, owner):
+    # ruleid: not-in-subquery
+    gone = select(DeviceRow).where(DeviceRow.id.not_in(select(LinkRow.device_id)))
+    # ruleid: not-in-subquery
+    stale = select(JobRow).where(JobRow.id.notin_(select(RunRow.job_id).scalar_subquery()))
+    # ruleid: not-in-subquery
+    raw = text("SELECT id FROM devices WHERE id NOT IN (SELECT device_id FROM device_logins)")
+    # ok: not-in-subquery
+    kept = select(JobRow).where(JobRow.task.not_in(["edit_cut", "edit_prepare"]))
+    # ok: not-in-subquery
+    free = select(DeviceRow).where(~exists().where(LinkRow.device_id == DeviceRow.id))
+    return gone, stale, raw, kept, free
+
+
 @router.post("/keys/typed")
 def save_typed(form: Annotated[KeysSubmission, Form()], service: Account) -> Response:
     # ok: request-body-read-in-route
