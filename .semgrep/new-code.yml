@@ -37,8 +37,9 @@ rules:
       Why: "primitive obsession" / "data clump" (Fowler, Refactoring); the reader cannot see which keys exist, a misspelt key is a runtime KeyError; this is how repositories ended up with update(fields: dict) and _UNSET sentinels.
       Typed-language standard: a record/struct parameter (Java record, C# record, Rust struct, TS interface) = Fowler "Introduce Parameter Object".
       Do instead: a frozen Pydantic model in the module's schema.py, passed whole; a repository exposes one intention method per change (mark_done(job_id, result)) instead of update(dict).
-      Bad:  def update(self, job_id: str, fields: dict[str, Any]) -> None:
-      Good: class JobFinished(BaseModel): model_config = ConfigDict(frozen=True); result: JobResult; finished_at: datetime  /  def finish(self, job_id: str, finished: JobFinished) -> None:
+      A list of such dicts (posts: list[dict[str, Any]], a function returning list[dict[...]]) is the same bag, once per row.
+      Bad:  def update(self, job_id: str, fields: dict[str, Any]) -> None:   /   def _upsert_posts(s, posts: list[dict[str, Any]]) -> None:
+      Good: class JobFinished(BaseModel): model_config = ConfigDict(frozen=True); result: JobResult; finished_at: datetime  /  def finish(self, job_id: str, finished: JobFinished) -> None:   /   def _upsert_posts(s, writes: list[TrackedPostWrite]) -> None:
     metadata:
       category: maintainability
       gate: new-code
@@ -47,15 +48,60 @@ rules:
       references:
         - https://refactoring.guru/introduce-parameter-object
         - https://refactoring.guru/smells/primitive-obsession
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: "def $F(..., $P: dict[str, $T], ...): ..."
+              - pattern: "def $F(..., $P: dict[str, $T] | None, ...): ..."
+              - pattern: "def $F(..., $P: Mapping[str, $T], ...): ..."
+              - pattern: "def $F(..., $P: list[dict[str, $T]], ...): ..."
+              - pattern: "def $F(..., $P: Sequence[dict[str, $T]], ...): ..."
+              - pattern: "def $F(..., $P: Iterable[dict[str, $T]], ...): ..."
+          - pattern-not: |
+              @override
+              def $F(...): ...
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: "def $F(...) -> list[dict[str, $T]]: ..."
+          - pattern-not: |
+              @override
+              def $F(...): ...
+
+  - id: none-passed-positionally
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      None is passed as a positional argument: the reader of the call cannot tell what None means here (no usage? no error? not known yet?).
+      Why: the same class as the boolean trap (ruff FBT003, clippy fn_params_excessive_bools): a bare literal at the call carries no name; repo.finish(job_id, None) and store.finish_sync(user_id, provider, None, "No API key") hid two different methods behind one.
+      Typed-language standard: Kotlin/C# named arguments; Rust makes Option<T> explicit at the call, and None goes only where the parameter name says what absent means.
+      Do instead: a separate intention method (mark_done(job_id), sync_failed(user_id, provider, error)), or a keyword argument whose name says what None means (deadline=None).
+      Bad:  repo.finish(job_id, None)   /   store.finish_sync(user_id, provider, None, "No API key")
+      Good: repo.mark_done(job_id)   /   store.sync_failed(user_id, provider, "No API key")   /   wait(job_id, deadline=None)
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: MEDIUM
+      typed_equivalent: named arguments (Kotlin, C#); explicit Option<T> (Rust)
+      references:
+        - https://docs.astral.sh/ruff/rules/boolean-positional-value-in-call/
+        - https://rust-lang.github.io/rust-clippy/master/index.html#fn_params_excessive_bools
     patterns:
       - pattern-either:
-          - pattern: "def $F(..., $P: dict[str, $T], ...): ..."
-          - pattern: "def $F(..., $P: dict[str, $T] | None, ...): ..."
-          - pattern: "def $F(..., $P: Mapping[str, $T], ...): ..."
-      - pattern-not: |
-          @override
-          def $F(...): ...
-      - focus-metavariable: $P
+          - pattern: $X.$M(..., None, ...)
+          - pattern: $F(..., None, ...)
+      - pattern-not: $X.get(...)
+      - pattern-not: $X.is_(None)
+      - pattern-not: $X.is_not(None)
+      - pattern-not: $X.pop(...)
+      - pattern-not: $X.setdefault(...)
+      - pattern-not: getattr(...)
+      - pattern-not: Field(None, ...)
+      - pattern-not: filter(None, ...)
+      - pattern-not: next(...)
+      - pattern-not: isinstance(...)
+      - pattern-not: type(...)
 
   - id: comprehension
     languages: [python]

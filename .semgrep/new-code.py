@@ -23,6 +23,48 @@ def finish(self, job_id: str, finished: JobFinished) -> None:
     return None
 
 
+# ruleid: dict-bag-parameter
+def upsert_posts(session: Session, posts: list[dict[str, Any]]) -> None:
+    return None
+
+
+# ruleid: dict-bag-parameter
+def upsert_rows(session: Session, rows: Sequence[dict[str, Any]]) -> None:
+    return None
+
+
+# ruleid: dict-bag-parameter
+def posts_of(account_id: int) -> list[dict[str, Any]]:
+    return []
+
+
+# ok: dict-bag-parameter
+def upsert_writes(session: Session, writes: list[TrackedPostWrite]) -> None:
+    return None
+
+
+def none_at_the_call(repo, store, payload, found):
+    # ruleid: none-passed-positionally
+    repo.finish(job_id, None)
+    # ruleid: none-passed-positionally
+    store.finish_sync(user_id, provider, None, "No API key")
+    # ruleid: none-passed-positionally
+    record_scan(account_id, None, error)
+    # ok: none-passed-positionally
+    repo.mark_done(job_id)
+    # ok: none-passed-positionally
+    wait(job_id, deadline=None)
+    # ok: none-passed-positionally
+    payload.get("key", None)
+    # ok: none-passed-positionally
+    negative_prompt: JsonValue = Field(None, serialization_alias="negativePrompt")
+    # ok: none-passed-positionally
+    unclaimed = select(JobRow).where(JobRow.claimed_at.is_(None))
+    # ok: none-passed-positionally
+    first = next(iter(found), unclaimed)
+    return first
+
+
 def loops(accounts, tries):
     # ruleid: comprehension
     names = [account.name for account in accounts if account.active]
