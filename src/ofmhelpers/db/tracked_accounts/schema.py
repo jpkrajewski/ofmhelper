@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 
 from pydantic import (
     AfterValidator,
+    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -36,7 +37,7 @@ class PostViews(BaseModel):
 
 
 class PostStat(PostViews):
-    id: str
+    id: str = Field(validation_alias=AliasChoices("id", "post_id"))
     url: str
     thumbnail_url: str = ""
 

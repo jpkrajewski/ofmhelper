@@ -34,6 +34,7 @@ from ofmhelpers.db.tracked_accounts.models import platform_names
 from ofmhelpers.db.tracked_accounts.schema import (
     AccountMetrics,
     AccountProfile,
+    AccountStats,
     Baseline,
     Creator,
     PostStat,
@@ -176,24 +177,25 @@ def _post_views(s: Session, account_id: int | None) -> list[_AccountPostViews]:
 def _upsert_posts(
     s: Session,
     account_id: int,
-    posts: list[dict[str, Any]],
+    posts: list[PostStat],
     now: float,
 ) -> None:
     if not posts:
         return
-    rows = [
-        {
-            "account_id": account_id,
-            "post_id": p["id"],
-            "url": p["url"],
-            "thumbnail_url": p.get("thumbnail_url", ""),
-            "views": p["views"],
-            "posted_at": p["posted_at"],
-            "first_seen_at": now,
-            "last_seen_at": now,
-        }
-        for p in posts
-    ]
+    rows: list[dict[str, int | float | str]] = []
+    for post in posts:
+        rows.append(
+            {
+                "account_id": account_id,
+                "post_id": post.id,
+                "url": post.url,
+                "thumbnail_url": post.thumbnail_url,
+                "views": post.views,
+                "posted_at": post.posted_at,
+                "first_seen_at": now,
+                "last_seen_at": now,
+            },
+        )
     stmt = insert(TrackedPostRow).values(rows)
     s.execute(
         stmt.on_conflict_do_update(
@@ -258,24 +260,12 @@ def _merge_rename(
         .where(ShortLinkRow.account_id == row.id)
         .values(account_id=older.id),
     )
-    moved = s.execute(
+    moved: list[PostStat] = []
+    for post_row in s.execute(
         select(TrackedPostRow).where(TrackedPostRow.account_id == row.id),
-    ).scalars()
-    _upsert_posts(
-        s,
-        older.id,
-        [
-            {
-                "id": p.post_id,
-                "url": p.url,
-                "thumbnail_url": p.thumbnail_url,
-                "views": p.views,
-                "posted_at": p.posted_at,
-            }
-            for p in moved
-        ],
-        time.time(),
-    )
+    ).scalars():
+        moved.append(PostStat.model_validate(post_row, from_attributes=True))
+    _upsert_posts(s, older.id, moved, time.time())
     older.creator_id = older.creator_id or row.creator_id
     older.notes = "\n".join(n for n in (older.notes, row.notes) if n)
     handle, scanned_at = row.handle, row.scanned_at
@@ -567,15 +557,25 @@ class TrackedAccountRepository(CachedRepository):
             return sorted(claimed.scalars().all())
 
     @invalidates_cache
-    def record_scan(  # noqa: PLR0913, PLR0917
+    def record_failed_scan(self, account_id: int, error: str | None) -> None:
+        with session_scope() as session:
+            account = session.execute(
+                select(TrackedAccountRow)
+                .where(TrackedAccountRow.id == account_id)
+                .with_for_update(),
+            ).scalar_one_or_none()
+            if account is None:
+                return
+            account.scanned_at, account.claimed_at = time.time(), None
+            account.error = error
+            account.failed_scans += 1
+
+    @invalidates_cache
+    def record_scan(
         self,
         account_id: int,
-        profile: dict[str, Any] | None,
-        metrics: dict[str, Any] | None,
-        posts: list[dict[str, Any]],
-        reach: float | None,
+        stats: AccountStats,
         retention_days: int,
-        error: str | None,
     ) -> None:
         now = time.time()
         acc = TrackedAccountRow
@@ -585,26 +585,26 @@ class TrackedAccountRepository(CachedRepository):
             ).scalar_one_or_none()
             if row is None:
                 return
-            row.scanned_at, row.claimed_at, row.error = now, None, error
-            if metrics is None or profile is None:
-                row.failed_scans += 1
-                return
-            row = _merge_rename(s, row, profile.get("account_id") or None)
+            row.scanned_at, row.claimed_at, row.error = now, None, None
+            row = _merge_rename(s, row, stats.profile.account_id or None)
             cutoff = now - retention_days * 86400
-            row.covered_since = _covered_since(s, row, reach, cutoff)
-            row.profile, row.metrics, row.failed_scans = profile, metrics, 0
-            kept = [p for p in posts if p["posted_at"] >= cutoff]
+            row.covered_since = _covered_since(s, row, stats.reach, cutoff)
+            metrics = stats.metrics()
+            row.profile = stats.profile.model_dump(mode="json")
+            row.metrics = metrics.model_dump(mode="json")
+            row.failed_scans = 0
+            kept: list[PostStat] = []
+            for post in stats.posts:
+                if post.posted_at >= cutoff:
+                    kept.append(post)
             _upsert_posts(s, row.id, kept, now)
+            followers = None if stats.profile.followers_hidden else metrics.followers
             s.add(
                 AccountSnapshotRow(
                     account_id=row.id,
                     taken_at=now,
-                    followers=(
-                        None
-                        if profile.get("followers_hidden")
-                        else metrics["followers"]
-                    ),
-                    metrics=metrics,
+                    followers=followers,
+                    metrics=row.metrics,
                 ),
             )
             s.execute(

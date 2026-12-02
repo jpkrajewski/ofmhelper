@@ -102,16 +102,11 @@ def record_scan(
     stats: AccountStats | None,
     error: str | None = None,
 ) -> None:
-    retention = settings.accounts.post_retention_days
     if stats is None:
-        _repository().record_scan(account_id, None, None, [], None, retention, error)
+        _repository().record_failed_scan(account_id, error)
         return
     _repository().record_scan(
         account_id,
-        stats.profile.model_dump(mode="json"),
-        stats.metrics().model_dump(mode="json"),
-        [p.model_dump(mode="json") for p in stats.posts],
-        stats.reach,
-        retention,
-        None,
+        stats,
+        settings.accounts.post_retention_days,
     )
