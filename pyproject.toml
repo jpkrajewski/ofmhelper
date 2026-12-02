@@ -72,6 +72,7 @@ dev = [
     "djlint>=1.36",
     "httpx2>=2.9.1",
     "import-linter==2.16",
+    "libcst==1.9.0",
     "mypy>=2.4.0",
     # Browser for tests/e2e (uv run playwright install chromium).
     "playwright>=1.64.0",
