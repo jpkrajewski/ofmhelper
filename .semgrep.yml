@@ -706,3 +706,31 @@ rules:
       - metavariable-regex:
           metavariable: $M
           regex: ^(enqueue|enqueue_to|enqueue_call|enqueue_at|enqueue_in|put|put_once|start_job)$
+
+  - id: environ-outside-config
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+      exclude: ["src/ofmhelpers/config/**"]
+    severity: ERROR
+    message: |
+      An environment variable is read outside config/ (os.environ, os.getenv): the setting has no type, no default in one place, no validation at startup, and nobody can list what the app reads (runtime.md factor 3: "an environment variable read through config/settings.py").
+      Why: The Twelve-Factor App, III Config: config is strictly separated from code; one typed settings layer (pydantic-settings) validates every value when the process starts instead of failing at the first request that reads it.
+      Typed-language standard: ASP.NET IOptions<T> / Spring @ConfigurationProperties: env vars are bound once to a typed class and injected.
+      Do instead: a field on the module's settings group in config/settings.py (env_prefix, a type, a default) read as settings.<group>.<field>; tests set it with monkeypatch.setenv + a settings reload or by passing the value in.
+      Bad:  debug = os.environ.get("OFM_DEBUG") == "1"
+      Good: config/settings.py: class InfraSettings(BaseSettings): debug: bool = False   and   settings.infra.debug
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: typed options bound once (IOptions<T>, @ConfigurationProperties)
+      references:
+        - https://12factor.net/config
+        - https://docs.pydantic.dev/latest/concepts/pydantic_settings/
+    pattern-either:
+      - pattern: os.environ
+      - pattern: os.getenv(...)
+      - pattern: os.putenv(...)
+      - pattern: os.unsetenv(...)
+      - pattern: os.environb

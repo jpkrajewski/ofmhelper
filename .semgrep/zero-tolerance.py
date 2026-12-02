@@ -376,6 +376,18 @@ def queue_work(queue, job, upload, source):
     start_job(TASK, {"source": str(source)}, run_cut, {"video": str(source)}, actor=actor)
 
 
+def read_config():
+    # ruleid: environ-outside-config
+    token = os.environ["LOGFIRE_TOKEN"]
+    # ruleid: environ-outside-config
+    region = os.getenv("AWS_REGION", "eu-west-1")
+    # ruleid: environ-outside-config
+    debug = os.environ.get("OFM_DEBUG")
+    # ok: environ-outside-config
+    timeout = settings.telemetry.flush_timeout_s
+    return token, region, debug, timeout
+
+
 @router.post("/keys/typed")
 def save_typed(form: Annotated[KeysSubmission, Form()], service: Account) -> Response:
     # ok: request-body-read-in-route
