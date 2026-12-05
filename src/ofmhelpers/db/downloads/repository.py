@@ -7,8 +7,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
 from ofmhelpers.db.cached_repository import CachedRepository
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.downloads.schema import Download, DownloadedFile, RemovedFile
-from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.models import DownloadRow, JobRow
 from ofmhelpers.db.session import session_scope
 

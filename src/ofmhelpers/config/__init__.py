@@ -22,6 +22,7 @@ from ofmhelpers.config.settings import (
     EventsSettings,
     ExportSettings,
     FanvueSettings,
+    FarmSettings,
     GDriveSettings,
     HiggsfieldSettings,
     IdempotencySettings,
@@ -228,6 +229,10 @@ class Settings:
     @property
     def viral(self) -> ViralSettings:
         return self._group(ViralSettings)
+
+    @property
+    def farm(self) -> FarmSettings:
+        return self._group(FarmSettings)
 
     @property
     def idempotency(self) -> IdempotencySettings:

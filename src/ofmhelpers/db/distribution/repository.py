@@ -19,7 +19,6 @@ from ofmhelpers.db.distribution.schema import (
     PostSource,
     PostStatus,
 )
-from ofmhelpers.db.documents.distribution import ModelPreset
 from ofmhelpers.db.models import (
     DistributionChannelRow,
     DistributionPostRow,
@@ -28,6 +27,7 @@ from ofmhelpers.db.models import (
     UserRow,
 )
 from ofmhelpers.db.session import session_scope
+lazy from ofmhelpers.db.documents.distribution import ModelPreset
 
 _C = DistributionChannelRow
 _P = DistributionPostRow

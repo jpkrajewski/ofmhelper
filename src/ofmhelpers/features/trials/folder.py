@@ -11,8 +11,8 @@ lazy from rq.job import Job as RqJob
 
 from ofmhelpers.cache import JobQueue, Line, QueueName
 from ofmhelpers.config import settings
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.drive_folders import store as drive_store
-from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import (
     create_job,
     get_job,

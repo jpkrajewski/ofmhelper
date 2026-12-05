@@ -2,9 +2,9 @@
 
 import logging
 
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.drive_folders.schema import UploadPick, UploadStatus
 from ofmhelpers.db.drive_uploads import store as upload_store
-from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import Readers, get_job
 from ofmhelpers.features.assets.cards import job_assets
 from ofmhelpers.features.refusals import NotFoundError

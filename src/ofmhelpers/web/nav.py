@@ -243,6 +243,13 @@ NAV = (
         place=NavPlace.MORE,
         area=Area.ACTION_LOG,
     ),
+    NavItem(
+        href="/admin/farm",
+        label="Farm",
+        icon="smartphone",
+        place=NavPlace.MORE,
+        area=Area.FARM,
+    ),
 )
 
 

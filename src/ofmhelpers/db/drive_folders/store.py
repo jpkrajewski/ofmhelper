@@ -5,12 +5,12 @@ from types import MappingProxyType
 lazy from contextlib import AbstractContextManager
 
 from ofmhelpers.db.devices.store import list_devices, phoneless_logins
-from ofmhelpers.db.documents.drive_folders import AccountScan
 from ofmhelpers.db.drive_folders.constants import drive_folders_constants
 from ofmhelpers.db.drive_folders.models import DriveTarget
 from ofmhelpers.db.drive_folders.repository import DriveFolderRepository
 from ofmhelpers.db.drive_folders.schema import StoredFolder, StoredFolders, VaFolder
 from ofmhelpers.db.users.store import list_users
+lazy from ofmhelpers.db.documents.drive_folders import AccountScan
 lazy from ofmhelpers.db.drive_folders.schema import PostedSeen
 lazy from ofmhelpers.db.users.schema import User
 

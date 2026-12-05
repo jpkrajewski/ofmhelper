@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import ast
+import ipaddress
 import re
 from typing import Any
 lazy from collections.abc import Iterator
@@ -223,9 +224,18 @@ def test_both_deploys_set_the_database_password_from_env_after_the_app_stops():
         backing = text.index("up -d --wait postgres redis")
         password = text.index("sh -s < scripts/postgres_password.sh")
         start = text.index("up -d --no-deps --force-recreate migrate")
-        assert stop_app < backing < password < start
-        assert "up -d --remove-orphans pot-provider" in text
+        pot = text.index("up -d --remove-orphans pot-provider")
+        assert stop_app < pot < backing < password < start
         assert "postgres pot-provider" not in text
+
+
+def test_the_web_container_ip_the_farm_firewall_allows_is_never_handed_out():
+    whole = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))
+    pinned = whole["services"]["ofmhelpers"]["networks"]["internal"]["ipv4_address"]
+    pool = whole["networks"]["internal"]["ipam"]["config"][0]
+    address = ipaddress.ip_address(pinned)
+    assert address in ipaddress.ip_network(pool["subnet"])
+    assert address not in ipaddress.ip_network(pool["ip_range"])
 
 
 def test_no_image_floats_on_a_tag_alone():
@@ -380,6 +390,7 @@ WITHHELD_FROM_THE_MEDIA_SERVICES = {
     "GEMINI_API_KEY",
     "GROQ_API_KEY",
     "OFM_APPLE_PRIVATE_KEY",
+    "OFM_FARM_KEY_SECRET",
     "OFM_GDRIVE_SERVICE_ACCOUNT",
     "OFM_GOOGLE_CLIENT_SECRET",
     "OFM_PASSWORD_ADMIN",
@@ -464,7 +475,7 @@ MIGRATIONS = [
     REPO / "alembic" / "env.py",
     *(REPO / "alembic" / "versions").glob("*.py"),
 ]
-WITHHELD_FROM_MIGRATE = {"OFM_VAULT_KEY"}
+WITHHELD_FROM_MIGRATE = {"OFM_VAULT_KEY", "OFM_FARM_KEY_SECRET"}
 
 
 def _env_names_read_by_migrations() -> set[str]:

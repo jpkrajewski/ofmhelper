@@ -9,7 +9,6 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
-from ofmhelpers.db.documents.drive_folders import AccountScan
 from ofmhelpers.db.drive_folders.constants import drive_folders_constants
 from ofmhelpers.db.drive_folders.schema import PostedSeen, StoredFolder, VaFolder
 from ofmhelpers.db.models import (
@@ -18,6 +17,7 @@ from ofmhelpers.db.models import (
     DriveVaFolderRow,
 )
 from ofmhelpers.db.session import session_scope
+lazy from ofmhelpers.db.documents.drive_folders import AccountScan
 
 
 def _parent_gone(exc: IntegrityError, constraints: tuple[str, ...]) -> bool:

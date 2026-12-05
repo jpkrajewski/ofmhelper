@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 from decimal import Decimal
+from typing import override
 
 import pytest
 from signin import make_user
@@ -88,14 +89,29 @@ def slept(monkeypatch) -> list[float]:
     return waits
 
 
+class SeenUrls(runner.ResultSink):
+    def __init__(self) -> None:
+        self.seen: list[str] = []
+
+    @override
+    def urls(self, urls: list[str]) -> None:
+        self.seen.extend(urls)
+
+
 def test_submits_once_waits_and_saves_the_result(tmp_path):
     provider = ScriptedProvider([PENDING, PENDING, DONE])
-    seen = []
+    sink = SeenUrls()
 
-    [path] = runner.generate(provider, SPEC, {"prompt": "p"}, "job1", seen.extend)
+    [path] = runner.generate(
+        provider,
+        SPEC,
+        {"prompt": "p"},
+        "job1",
+        runner.GenerationRun(sink=sink),
+    )
 
     assert provider.submitted == [(SPEC.key, {"prompt": "p"}, "job1")]
-    assert seen == ["https://cdn/x/out.mp4"]
+    assert sink.seen == ["https://cdn/x/out.mp4"]
     assert path == tmp_path / "kie_task-1.mp4"
     assert path.read_bytes() == b"result"
     assert tasks.recall("job1") is not None, "forgotten once its job is saved"
@@ -188,7 +204,7 @@ def test_a_resend_leaves_the_jobs_other_parts_remembered(monkeypatch):
     )
     provider = ScriptedProvider([UNFETCHED, DONE])
 
-    runner.generate(provider, SPEC, {}, "job5e", part=1)
+    runner.generate(provider, SPEC, {}, "job5e", runner.GenerationRun(part=1))
 
     assert tasks.recall("job5e").task_id == "paid"
 
@@ -335,7 +351,13 @@ def test_a_jobs_requests_and_their_cost_are_kept_in_its_row_never_the_key():
 
     def run() -> list[str]:
         made = runner.generate(first, SPEC, {"prompt": "p"}, job_id)
-        made += runner.generate(second, SPEC, {"prompt": "p"}, job_id, part=1)
+        made += runner.generate(
+            second,
+            SPEC,
+            {"prompt": "p"},
+            job_id,
+            runner.GenerationRun(part=1),
+        )
         return [str(path) for path in made]
 
     run_job(job_id, run, {})

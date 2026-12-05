@@ -6,8 +6,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.downloads import store
-from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import get_job, hide_job, running_with_links
 from ofmhelpers.features.downloads.constants import downloads_constants
 from ofmhelpers.features.jobs.schema import JobQueued, error_reason

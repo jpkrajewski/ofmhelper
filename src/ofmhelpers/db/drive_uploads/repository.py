@@ -58,7 +58,10 @@ class DriveUploadRepository(CachedRepository):
                     },
                     where=or_(
                         row.status.in_(("failed", "removed")),
-                        and_(row.status == UploadStatus.QUEUED, row.created_at < stale_before),
+                        and_(
+                            row.status == UploadStatus.QUEUED,
+                            row.created_at < stale_before,
+                        ),
                     ),
                 )
                 .returning(row.id),

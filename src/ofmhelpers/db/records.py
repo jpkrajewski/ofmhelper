@@ -10,6 +10,7 @@ from ofmhelpers.db.documents.audit_log import AuditCell
 from ofmhelpers.db.documents.clone_ai_checks import Glitch
 from ofmhelpers.db.documents.distribution import ModelPreset
 from ofmhelpers.db.documents.drive_folders import AccountScan
+from ofmhelpers.db.documents.farm_macs import MacHealth
 from ofmhelpers.db.documents.jobs import JobMeta, JobPreview
 from ofmhelpers.db.documents.phone_revisions import PhoneSnapshot
 from ofmhelpers.db.documents.report_runs import ReportMarks
@@ -426,6 +427,81 @@ class DriveVaFolderRecord(BaseModel):
     name: str
     root_folder_id: str
     updated_at: datetime
+
+
+class FarmAuditRecord(BaseModel):
+    model_config = ConfigDict(
+        from_attributes=True,
+        frozen=True,
+    )
+    id: int
+    happened_at: datetime
+    user_email: str
+    mac_id: str
+    method: str
+    path: str
+    client_address: str
+    websocket: bool
+
+
+class FarmEnrollCodeRecord(BaseModel):
+    model_config = ConfigDict(
+        from_attributes=True,
+        frozen=True,
+    )
+    code_hash: str
+    mac_id: str
+    expires_at: datetime
+    used_at: datetime | None
+
+
+class FarmHandoffRecord(BaseModel):
+    model_config = ConfigDict(
+        from_attributes=True,
+        frozen=True,
+    )
+    code_hash: str
+    user_id: int
+    mac_id: str
+    expires_at: datetime
+    used_at: datetime | None
+
+
+class FarmMacRecord(BaseModel):
+    model_config = ConfigDict(
+        from_attributes=True,
+        frozen=True,
+        arbitrary_types_allowed=True,
+    )
+    id: str
+    name: str
+    status: str
+    seq: int
+    transport: str
+    public_key: str | None
+    identity_sig: str
+    revision: int
+    created_at: datetime
+    enrolled_at: datetime | None
+    revoked_at: datetime | None
+    last_seen_at: datetime | None
+    health: MacHealth | None
+
+
+class FarmSessionRecord(BaseModel):
+    model_config = ConfigDict(
+        from_attributes=True,
+        frozen=True,
+    )
+    id_hash: str
+    user_id: int
+    created_at: datetime
+    last_seen_at: datetime
+    expires_at: datetime
+    credential_stamp: str
+    client_address: str
+    user_agent: str
+    revoked_at: datetime | None
 
 
 class IdempotencyKeyRecord(BaseModel):

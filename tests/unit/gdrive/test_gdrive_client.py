@@ -10,8 +10,8 @@ from google_auth_httplib2 import AuthorizedHttp
 from googleapiclient.http import HttpMockSequence
 lazy import httplib2
 
+from ofmhelpers.db.documents.constants import documents_constants
 from ofmhelpers.db.documents.drive_folders import DriveFile
-from ofmhelpers.db.drive_folders.constants import drive_folders_constants
 from ofmhelpers.integrations.storage import (
     RECONNECT,
     DriveAuthError,
@@ -108,7 +108,7 @@ def test_folder_reports_its_parents():
             {
                 "id": "f",
                 "name": "POSTED",
-                "mimeType": drive_folders_constants().folder_mime,
+                "mimeType": documents_constants().folder_mime,
                 "parents": ["a"],
             },
         ),
@@ -124,7 +124,7 @@ def test_trashed_folder_is_gone():
             {
                 "id": "f",
                 "name": "x",
-                "mimeType": drive_folders_constants().folder_mime,
+                "mimeType": documents_constants().folder_mime,
                 "trashed": True,
             },
         ),
@@ -232,7 +232,7 @@ def test_create_folder_puts_it_in_the_parent():
     body = json.loads(http.request_sequence[-1][2])
     assert body == {
         "name": "ig - Ann",
-        "mimeType": drive_folders_constants().folder_mime,
+        "mimeType": documents_constants().folder_mime,
         "parents": ["root"],
     }
 
@@ -352,7 +352,7 @@ def test_file_kinds_and_links():
         {"id": "d", "name": "a.pdf", "mimeType": "application/pdf"},
     )
     folder = DriveFile.model_validate(
-        {"id": "f", "name": "x", "mimeType": drive_folders_constants().folder_mime},
+        {"id": "f", "name": "x", "mimeType": documents_constants().folder_mime},
     )
     assert (video.kind, doc.kind, folder.kind) == ("video", "file", "folder")
     assert video.url == "https://drive.google.com/file/d/v/view"

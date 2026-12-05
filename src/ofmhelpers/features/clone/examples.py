@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ofmhelpers.db.clone_examples import store
 from ofmhelpers.db.clone_examples.schema import CloneExample, ExampleCard, ExamplePart
-from ofmhelpers.db.jobs.schema import JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.jobs.store import get_job
 from ofmhelpers.features.assets.store import uploads_root
 from ofmhelpers.features.clone.constants import clone_constants

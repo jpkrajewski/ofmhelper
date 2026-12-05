@@ -2,8 +2,8 @@
 
 import pytest
 
+from ofmhelpers.db.documents.constants import documents_constants
 from ofmhelpers.db.documents.drive_folders import DriveFile
-from ofmhelpers.db.drive_folders.constants import drive_folders_constants
 from ofmhelpers.integrations.storage import (
     DriveListing,
     FolderItems,
@@ -15,7 +15,7 @@ from ofmhelpers.integrations.storage import (
     [
         ("clip.mp4", "video/mp4", "video"),
         ("photo.jpg", "image/jpeg", "image"),
-        ("folder", drive_folders_constants().folder_mime, "folder"),
+        ("folder", documents_constants().folder_mime, "folder"),
         ("notes.pdf", "application/pdf", "file"),
         ("reel.mp4", "application/octet-stream", "video"),
         ("reel.mov", "application/octet-stream", "video"),

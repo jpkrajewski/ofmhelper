@@ -5,6 +5,7 @@ import asyncio
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from pydantic import TypeAdapter
 from signin import make_user, sign_in
 from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import DBAPIError
@@ -15,7 +16,7 @@ from ofmhelpers.db import audit
 from ofmhelpers.db.audit_log import store as audit_log
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.devices.models import DeviceFields, LoginFields
-from ofmhelpers.db.documents.audit_log import MaskedChange
+from ofmhelpers.db.documents.audit_log import AuditCell, MaskedChange
 from ofmhelpers.db.documents.phone_revisions import (
     FirstShapeDevice,
     PhoneSnapshot,
@@ -49,6 +50,13 @@ def _phone(owner: int, label: str = "Phone 01") -> int:
 
 def _changes(table: str, row_id: int | str) -> list:
     return list(reversed(audit_log.history(table, str(row_id))))
+
+
+def test_a_logged_number_reads_back_as_that_number_not_a_bool():
+    cell = TypeAdapter(AuditCell)
+    assert type(cell.validate_json("[1, 2]")[0]) is int
+    assert type(cell.validate_json("[false, true]")[0]) is bool
+    assert type(cell.validate_json("[2.0, 1.5]")[0]) is float
 
 
 def test_a_request_records_the_person_and_what_they_sent(owner):

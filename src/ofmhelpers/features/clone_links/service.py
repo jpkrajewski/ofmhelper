@@ -13,7 +13,8 @@ from ofmhelpers.cache import QueueName, enqueue_to, get_redis
 from ofmhelpers.config import settings
 from ofmhelpers.db.clone_ai_checks.schema import ReviewReason
 from ofmhelpers.db.clone_from_links import store as clone_from_links
-from ofmhelpers.db.jobs.schema import Job, JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus
+from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.db.jobs.store import (
     create_job,
     fail_job,

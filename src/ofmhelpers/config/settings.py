@@ -2,6 +2,7 @@
 
 import datetime as dt
 import os
+import re
 from abc import ABC, abstractmethod
 from enum import IntEnum, StrEnum
 from types import MappingProxyType
@@ -2540,6 +2541,138 @@ class DistributionSettings(BaseSettings):
 
     def scheduled(self, *, production: bool) -> bool:
         return production if self.scheduled_pins is None else self.scheduled_pins
+
+
+def _is_dns_name(name: str) -> bool:
+    return re.fullmatch(r"([a-z0-9-]+\.)+[a-z][a-z0-9-]*", name.lower()) is not None
+
+
+class FarmSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    host: str = Field(default="", validation_alias="OFM_FARM_HOST")
+    internal_token: SecretStr | None = Field(
+        default=None,
+        validation_alias="OFM_FARM_INTERNAL_TOKEN",
+        repr=False,
+    )
+    key_secret: SecretStr | None = Field(
+        default=None,
+        validation_alias="OFM_FARM_KEY_SECRET",
+        repr=False,
+    )
+    wg_server_public_key: str = Field(
+        default="",
+        validation_alias="OFM_FARM_WG_SERVER_PUBLIC_KEY",
+    )
+    wg_endpoint: str = Field(default="", validation_alias="OFM_FARM_WG_ENDPOINT")
+    wg_subnet_prefix: str = Field(
+        default="10.77.0",
+        validation_alias="OFM_FARM_WG_SUBNET_PREFIX",
+    )
+    wg_keepalive_s: int = Field(
+        default=25,
+        ge=5,
+        validation_alias="OFM_FARM_WG_KEEPALIVE_S",
+    )
+    mac_port: int = Field(default=8789, ge=1, validation_alias="OFM_FARM_MAC_PORT")
+    enrol_ttl_s: int = Field(
+        default=3600,
+        ge=60,
+        validation_alias="OFM_FARM_ENROL_TTL_S",
+    )
+    enrol_per_minute: int = Field(
+        default=10,
+        ge=1,
+        validation_alias="OFM_FARM_ENROL_PER_MINUTE",
+    )
+    handoff_ttl_s: int = Field(
+        default=30,
+        ge=5,
+        validation_alias="OFM_FARM_HANDOFF_TTL_S",
+    )
+    session_idle_s: int = Field(
+        default=7200,
+        ge=60,
+        validation_alias="OFM_FARM_SESSION_IDLE_S",
+    )
+    session_absolute_s: int = Field(
+        default=43200,
+        ge=60,
+        validation_alias="OFM_FARM_SESSION_ABSOLUTE_S",
+    )
+    session_touch_s: int = Field(
+        default=60,
+        ge=1,
+        validation_alias="OFM_FARM_SESSION_TOUCH_S",
+    )
+    gate_cache_s: float = Field(
+        default=5.0,
+        ge=0,
+        le=15,
+        validation_alias="OFM_FARM_GATE_CACHE_S",
+    )
+    ticket_ttl_s: int = Field(
+        default=60,
+        ge=5,
+        le=120,
+        validation_alias="OFM_FARM_TICKET_TTL_S",
+    )
+    health_interval_s: float = Field(
+        default=30.0,
+        ge=5,
+        validation_alias="OFM_FARM_HEALTH_INTERVAL_S",
+    )
+    health_timeout_s: float = Field(
+        default=5.0,
+        gt=0,
+        validation_alias="OFM_FARM_HEALTH_TIMEOUT_S",
+    )
+    online_within_s: int = Field(
+        default=75,
+        ge=10,
+        validation_alias="OFM_FARM_ONLINE_WITHIN_S",
+    )
+    audit_keep_days: int = Field(
+        default=90,
+        ge=1,
+        validation_alias="OFM_FARM_AUDIT_KEEP_DAYS",
+    )
+    cleanup_sweep_s: float = Field(
+        default=3600.0,
+        ge=60,
+        validation_alias="OFM_FARM_CLEANUP_SWEEP_S",
+    )
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.host)
+
+    @model_validator(mode="after")
+    def _complete_when_on(self) -> FarmSettings:
+        if not self.host:
+            return self
+        missing: list[str] = []
+        if self.key_secret is None:
+            missing.append("OFM_FARM_KEY_SECRET")
+        if self.internal_token is None:
+            missing.append("OFM_FARM_INTERNAL_TOKEN")
+        if not self.wg_server_public_key:
+            missing.append("OFM_FARM_WG_SERVER_PUBLIC_KEY")
+        if not self.wg_endpoint:
+            missing.append("OFM_FARM_WG_ENDPOINT")
+        if missing:
+            msg = f"OFM_FARM_HOST is set, so these are required: {', '.join(missing)}"
+            raise ValueError(msg)
+        name, _, port = self.wg_endpoint.rpartition(":")
+        port_max = config_constants().port_max
+        if not port.isdigit() or not 1 <= int(port) <= port_max:
+            msg = "OFM_FARM_WG_ENDPOINT must end in a port between 1 and 65535"
+            raise ValueError(msg)
+        if not _is_dns_name(name):
+            msg = "OFM_FARM_WG_ENDPOINT must be <dns-name>:<port>, not an IP address"
+            raise ValueError(msg)
+        return self
 
 
 class IdempotencySettings(BaseSettings):

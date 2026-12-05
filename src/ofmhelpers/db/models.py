@@ -30,12 +30,14 @@ from ofmhelpers.db.documents.audit_log import AuditCell
 from ofmhelpers.db.documents.clone_ai_checks import Glitch
 from ofmhelpers.db.documents.distribution import ModelPreset
 from ofmhelpers.db.documents.drive_folders import AccountScan
+from ofmhelpers.db.documents.farm_macs import MacHealth
 from ofmhelpers.db.documents.jobs import JobMeta, JobPreview
 from ofmhelpers.db.documents.phone_revisions import PhoneSnapshot
 from ofmhelpers.db.documents.report_runs import ReportMarks
 from ofmhelpers.db.documents.short_links import Usage
 from ofmhelpers.db.documents.tracked_accounts import AccountMetrics, AccountProfile
 from ofmhelpers.db.encrypted import EncryptedText
+from ofmhelpers.db.farm_keys.keys import FarmKeyText
 from ofmhelpers.db.json_column import PydanticJSONB
 
 
@@ -1345,3 +1347,181 @@ class DistributionPostRow(Base):
         Index("ix_distribution_posts_channel_status", "channel_id", "status"),
         Index("ix_distribution_posts_file_status", "file_id", "status"),
     )
+
+
+class FarmMacRow(Base):
+    __tablename__ = "farm_macs"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    transport: Mapped[str] = mapped_column(Text, nullable=False)
+    public_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ticket_key: Mapped[str] = mapped_column(
+        FarmKeyText,
+        nullable=False,
+        deferred=True,
+    )
+    identity_sig: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default="",
+    )
+    revision: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default="0",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    enrolled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    last_seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    health: Mapped[MacHealth | None] = mapped_column(
+        PydanticJSONB(MacHealth),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'active', 'revoked')",
+            name="ck_farm_macs_status",
+        ),
+        CheckConstraint(
+            "transport IN ('ssh', 'frp', 'wireguard')",
+            name="ck_farm_macs_transport",
+        ),
+        CheckConstraint("seq BETWEEN 1 AND 250", name="ck_farm_macs_seq"),
+        UniqueConstraint("seq", name="uq_farm_macs_seq"),
+        Index(
+            "uq_farm_macs_public_key",
+            "public_key",
+            unique=True,
+            postgresql_where=text("public_key IS NOT NULL"),
+        ),
+    )
+
+
+class FarmEnrollCodeRow(Base):
+    __tablename__ = "farm_enroll_codes"
+
+    code_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    mac_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey("farm_macs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    __table_args__ = (Index("ix_farm_enroll_codes_mac", "mac_id"),)
+
+
+class FarmHandoffRow(Base):
+    __tablename__ = "farm_handoffs"
+
+    code_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    mac_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey("farm_macs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        Index("ix_farm_handoffs_user", "user_id"),
+        Index("ix_farm_handoffs_mac", "mac_id"),
+    )
+
+
+class FarmSessionRow(Base):
+    __tablename__ = "farm_sessions"
+
+    id_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    credential_stamp: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default="",
+    )
+    client_address: Mapped[str] = mapped_column(Text, nullable=False)
+    user_agent: Mapped[str] = mapped_column(Text, nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        Index("ix_farm_sessions_user", "user_id"),
+        Index("ix_farm_sessions_expires", "expires_at"),
+    )
+
+
+class FarmAuditRow(Base):
+    __tablename__ = "farm_audit"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    happened_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    user_email: Mapped[str] = mapped_column(Text, nullable=False)
+    mac_id: Mapped[str] = mapped_column(Text, nullable=False)
+    method: Mapped[str] = mapped_column(Text, nullable=False)
+    path: Mapped[str] = mapped_column(Text, nullable=False)
+    client_address: Mapped[str] = mapped_column(Text, nullable=False)
+    websocket: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=false(),
+    )
+
+    __table_args__ = (Index("ix_farm_audit_happened", "happened_at"),)

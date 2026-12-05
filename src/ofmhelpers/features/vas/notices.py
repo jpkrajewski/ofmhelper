@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.jobs.store import days, get_job
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, User

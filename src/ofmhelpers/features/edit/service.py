@@ -18,7 +18,7 @@ from redis.exceptions import RedisError
 from ofmhelpers.cache.queue import JobQueue
 from ofmhelpers.config import settings
 from ofmhelpers.config.settings import QueueName
-from ofmhelpers.db.jobs.schema import JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.jobs.store import drop_job, get_job, list_jobs_page
 from ofmhelpers.features.assets.constants import assets_constants
 from ofmhelpers.features.assets.manifests import keep_files

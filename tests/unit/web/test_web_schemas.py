@@ -5,7 +5,8 @@ import time
 import pytest
 from pydantic import ValidationError
 
-from ofmhelpers.db.jobs.schema import Job, JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus
+from ofmhelpers.db.jobs.schema import Job
 
 
 def _job_dict(**overrides):

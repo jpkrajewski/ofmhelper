@@ -4,7 +4,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Annotated
 
-from fastapi import Cookie, Depends, Request, WebSocket, params
+from fastapi import Cookie, Depends, HTTPException, Request, WebSocket, params
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
@@ -19,6 +19,7 @@ from ofmhelpers.features.downloads.again import Again
 from ofmhelpers.features.downloads.links import LinkDownloads
 from ofmhelpers.features.downloads.service import DownloadService
 from ofmhelpers.features.downloads.sheet import Clicker, SheetDownloads
+from ofmhelpers.features.farm.wiring import Farm
 from ofmhelpers.features.forms import PaidForm
 from ofmhelpers.features.generate.providers import default_provider
 from ofmhelpers.features.notifications.schema import Reader
@@ -58,6 +59,29 @@ async def _owner_id(request: Request) -> int:
 
 async def _scope(request: Request) -> int:
     return AuthMiddleware.scope(request)
+
+
+async def _farm(request: Request) -> Farm:
+    farm: Farm = request.app.state.farm
+    return farm
+
+
+FarmServices = Annotated[Farm, Depends(_farm)]
+
+
+def _address(request: Request) -> str:
+    return request.client.host if request.client is not None else "unknown"
+
+
+ClientAddress = Annotated[str, Depends(_address)]
+
+
+async def _own_session(request: Request) -> None:
+    if AuthMiddleware.viewer(request).by is not None:
+        raise HTTPException(status_code=403, detail="Not while viewing as someone")
+
+
+OwnSession = Depends(_own_session)
 
 
 class Allowed:

@@ -57,7 +57,8 @@ from ofmhelpers.features.refusals import (
     TryAgainError,
 )
 from ofmhelpers.integrations.ai_providers import tasks
-lazy from ofmhelpers.db.jobs.schema import Job, JobStatus
+lazy from ofmhelpers.db.documents.jobs import JobStatus
+lazy from ofmhelpers.db.jobs.schema import Job
 lazy from ofmhelpers.features.clone_long.models import LongCloneForm
 
 logger = logging.getLogger(__name__)

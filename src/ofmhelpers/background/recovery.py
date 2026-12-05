@@ -10,8 +10,7 @@ from ofmhelpers.background.registry import RESTARTS as LOCAL_RESTARTS
 from ofmhelpers.cache import QueueName, enqueue_to
 from ofmhelpers.cache.queue import active_job_ids
 from ofmhelpers.config import settings
-from ofmhelpers.db.documents.jobs import TaskStatus
-from ofmhelpers.db.jobs.schema import Job, JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus, TaskStatus
 from ofmhelpers.db.jobs.store import fail_job, get_job, reopen_job, running_jobs
 from ofmhelpers.features.assets.store import assets_root_for_actor
 from ofmhelpers.features.clone_links.review import resume_reviews
@@ -22,6 +21,7 @@ from ofmhelpers.features.trials import folder as trials_folder
 from ofmhelpers.integrations.ai_providers import tasks
 from ofmhelpers.integrations.ai_providers.errors import ProviderError
 from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
+lazy from ofmhelpers.db.jobs.schema import Job
 
 logger = logging.getLogger(__name__)
 

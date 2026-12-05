@@ -29,6 +29,8 @@ lazy from sqlalchemy.orm import Session
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
+from ofmhelpers.db.documents.jobs import JobStatus
+from ofmhelpers.db.drive_folders.schema import UploadStatus
 from ofmhelpers.db.jobs.constants import jobs_constants
 from ofmhelpers.db.jobs.schema import (
     Job,
@@ -36,7 +38,6 @@ from ofmhelpers.db.jobs.schema import (
     JobCount,
     JobPage,
     JobParams,
-    JobStatus,
     Named,
     RecordedJob,
     SessionSpan,
@@ -370,7 +371,9 @@ class JobRepository(CachedRepository):
                 fragment,
                 func.max(as_text.c.created_at).filter(in_params),
                 func.coalesce(
-                    func.bool_or(as_text.c.status == JobStatus.RUNNING).filter(in_params),
+                    func.bool_or(as_text.c.status == JobStatus.RUNNING).filter(
+                        in_params,
+                    ),
                     False,
                 ),
                 func.bool_or(in_result),

@@ -12,6 +12,7 @@ class ConfigConstants(BaseModel):
     stacked_key_prefix: str = "stacked_api_key_"
     session_secret_min_length: int = 32
     m_per_degree: float = 111_320.0
+    port_max: int = 65_535
 
 
 @lru_cache(maxsize=1)

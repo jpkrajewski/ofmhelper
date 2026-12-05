@@ -45,6 +45,7 @@ class Area(StrEnum):
     STYLEGUIDE = "styleguide"
     FILES = "files"
     ACTION_LOG = "action-log"
+    FARM = "farm"
 
 
 class Action(StrEnum):
@@ -106,6 +107,7 @@ ADMIN = (
     Area.STYLEGUIDE,
     Area.FILES,
     Area.ACTION_LOG,
+    Area.FARM,
 )
 MANAGER = (
     *(area for area in USER if area not in {Area.ACCOUNT, Area.COOKIES}),

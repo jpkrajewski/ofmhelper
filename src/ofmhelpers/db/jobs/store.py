@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.downloads import store as downloads
 from ofmhelpers.db.downloads.schema import RemovedFile
 from ofmhelpers.db.jobs.repository import JobRepository
@@ -20,7 +21,6 @@ from ofmhelpers.db.jobs.schema import (
     JobHeader,
     JobPage,
     JobParams,
-    JobStatus,
     Named,
     RecordedJob,
     ResultFile,

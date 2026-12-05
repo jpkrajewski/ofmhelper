@@ -2,8 +2,8 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.downloads import store as downloads
-from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.features.assets.names import download_name
 from ofmhelpers.features.jobs.models import AssetCard
 from ofmhelpers.features.jobs.schema import FailedSource, error_reason

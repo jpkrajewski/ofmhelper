@@ -18,7 +18,8 @@ from sqlalchemy.dialects.postgresql import insert
 from ofmhelpers.db.cached_repository import CachedRepository
 from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink, ReviewStatus
 from ofmhelpers.db.clone_from_links.constants import clone_from_links_constants
-from ofmhelpers.db.jobs.schema import Job, JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus
+from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.db.models import CloneFromLinkRow, JobRow
 from ofmhelpers.db.session import session_scope
 

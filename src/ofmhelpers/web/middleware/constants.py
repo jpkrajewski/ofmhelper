@@ -21,6 +21,7 @@ class MiddlewareConstants(BaseModel):
     ways_out: frozenset[str] = frozenset({stop_viewing_path, "/logout", session_path})
     slug: re.Pattern[str] = re.compile(r"^[a-z0-9._-]+$", re.IGNORECASE)
     track_path: str = "/api/track-direct"
+    farm_internal: str = "/internal/farm/"
     bot: re.Pattern[str] = re.compile(
         r"bot|crawler|spider|facebookexternalhit|embed|preview|slurp|scan|lighthouse",
         re.IGNORECASE,

@@ -1,8 +1,9 @@
 # Copyright (C) 2026 jpkrajewski
 
-from ofmhelpers.db.jobs.schema import Job, JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.features.jobs.constants import jobs_constants
 from ofmhelpers.media.exports import exports
+lazy from ofmhelpers.db.jobs.schema import Job
 
 
 def stage_of(job: Job) -> str | None:

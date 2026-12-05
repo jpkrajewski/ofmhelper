@@ -12,6 +12,7 @@ from ofmhelpers.cache import enqueue
 from ofmhelpers.config import settings
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.documents.drive_folders import AccountScan, DriveFile
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.drive_folders import store
 from ofmhelpers.db.drive_folders.models import DriveBoard, DriveCard, DriveTarget
 from ofmhelpers.db.drive_folders.schema import (
@@ -21,7 +22,6 @@ from ofmhelpers.db.drive_folders.schema import (
     UploadedToday,
 )
 from ofmhelpers.db.drive_uploads import store as upload_store
-from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import create_job, fail_job, latest_job
 from ofmhelpers.db.tracked_accounts.store import untrack
 from ofmhelpers.db.users import store as users

@@ -11,8 +11,13 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.documents.jobs import GenerationRecord, JobMeta, TaskStatus
-from ofmhelpers.db.jobs.schema import Job, JobStatus, RecordedJob
+from ofmhelpers.db.documents.jobs import (
+    GenerationRecord,
+    JobMeta,
+    JobStatus,
+    TaskStatus,
+)
+from ofmhelpers.db.jobs.schema import Job, RecordedJob
 from ofmhelpers.db.jobs.store import add_recorded, delete_recorded, list_jobs_page
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, User

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel
 
-from ofmhelpers.db.jobs.schema import JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.jobs.store import history
 from ofmhelpers.db.users.store import list_users
 from ofmhelpers.features.jobs.schema import ActionLogEntry

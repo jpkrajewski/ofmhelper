@@ -14,8 +14,8 @@ from ofmhelpers.cache.redis import get_redis, subscriber
 from ofmhelpers.config import settings
 from ofmhelpers.db.chats import store as chats
 from ofmhelpers.db.chats.schema import ChatPlatform, DeliveryKind, StoredNotification
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.drive_folders import store as drive_folders
-from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import list_jobs_page
 from ofmhelpers.db.video_jobs import store as video_jobs
 from ofmhelpers.features.clone_long.constants import CloneLongTask, clone_long_constants

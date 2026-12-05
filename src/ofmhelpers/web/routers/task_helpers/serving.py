@@ -9,7 +9,8 @@ from fastapi import HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel
 
-from ofmhelpers.db.jobs.schema import Job, JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus
+from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.features.assets.names import download_name
 from ofmhelpers.features.clone_long.constants import CloneLongTask
 from ofmhelpers.features.downloads import again as downloads

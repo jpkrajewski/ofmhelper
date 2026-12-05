@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ofmhelpers.cache import enqueue
 from ofmhelpers.config.types import AccountFolder
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.drive_folders import store as drive_folders
 from ofmhelpers.db.drive_folders.models import UploadTarget
 from ofmhelpers.db.drive_folders.schema import (
@@ -16,7 +17,6 @@ from ofmhelpers.db.drive_folders.schema import (
     VaFolder,
 )
 from ofmhelpers.db.drive_uploads import store
-from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import Readers, create_job, fail_job, get_job
 from ofmhelpers.db.tracked_accounts.store import list_accounts
 from ofmhelpers.features.assets.names import download_name

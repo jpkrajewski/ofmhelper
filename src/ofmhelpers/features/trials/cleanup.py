@@ -7,7 +7,7 @@ lazy from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.jobs.store import get_job
 from ofmhelpers.features.previews.render import PREVIEW_ERRORS
 from ofmhelpers.features.trials import media

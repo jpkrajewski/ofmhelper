@@ -3,7 +3,7 @@
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 from ofmhelpers.db.documents.distribution import ModelPreset
 from ofmhelpers.db.documents.tracked_accounts import AccountMetrics, AccountProfile
@@ -15,15 +15,15 @@ class MaskedChange(StrEnum):
 
 
 type AuditValue = Annotated[
-    str
-    | bool
-    | int
-    | float
-    | None
+    StrictStr
+    | StrictBool
+    | StrictInt
+    | StrictFloat
     | ModelPreset
     | AccountProfile
     | AccountMetrics
-    | list[str],
+    | list[str]
+    | None,
     Field(union_mode="left_to_right"),
 ]
 

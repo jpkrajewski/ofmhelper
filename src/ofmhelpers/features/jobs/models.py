@@ -6,9 +6,8 @@ from typing import Any, Self, override
 from pydantic import BaseModel, Field, computed_field
 
 from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink, ReviewReason
-from ofmhelpers.db.documents.jobs import JobPreview
+from ofmhelpers.db.documents.jobs import JobPreview, JobStatus
 from ofmhelpers.db.drive_folders.schema import DriveUpload
-from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.features.jobs.schema import (
     CloneSource,
     ErrorText,

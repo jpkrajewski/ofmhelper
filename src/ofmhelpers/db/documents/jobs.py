@@ -11,6 +11,12 @@ class TaskStatus(StrEnum):
     FAILED = "failed"
 
 
+class JobStatus(StrEnum):
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
 class JobPreview(BaseModel):
     remote_url: str
     kind: str | None = None

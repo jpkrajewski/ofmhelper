@@ -50,6 +50,11 @@ EXCLUDED: frozendict[str, str] = frozendict(
         "drive_va_folders": "made and renamed by the Drive sweep",
         "drive_uploads": "its own record: who, which file, which folder, when",
         "idempotency_keys": "request bookkeeping: the first answer to a key, kept 24 h",
+        "farm_macs": "the farm gateway's registry; its changes are in farm_audit",
+        "farm_enroll_codes": "one-time enrolment codes, kept hashed",
+        "farm_handoffs": "one-time handoff codes, kept hashed, 30 s",
+        "farm_sessions": "farm host sessions, kept hashed",
+        "farm_audit": "the farm gateway's own log of writes and sockets",
         "distribution_posts": "its own record: which "
         "file went to which channel, when, its pin",
         "drive_posted_files": "what the Drive sweep saw in POSTED",

@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 from pydantic import BaseModel, ConfigDict, JsonValue, SkipValidation, ValidationError
 from starlette.datastructures import FormData
@@ -196,7 +196,7 @@ def _saved_results(
     return result_files
 
 
-class _RemotePreview(ResultSink):
+class _RemotePreview(runner.ResultSink):
     def __init__(self, job_id: str, kind: OutputKind) -> None:
         self.remote: list[str] = []
         self._job_id = job_id

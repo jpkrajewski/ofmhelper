@@ -7,8 +7,8 @@ from redis.exceptions import RedisError
 
 from ofmhelpers.cache.lock import lock_held, locked
 from ofmhelpers.config import settings
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.drive_folders import store as drive_store
-from ofmhelpers.db.jobs.schema import Job, JobStatus
 from ofmhelpers.db.jobs.store import latest_job
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.refusals import (
@@ -31,6 +31,7 @@ from ofmhelpers.features.storage.models import (
 )
 from ofmhelpers.features.storage.schema import MoveStarted
 from ofmhelpers.integrations.storage import FolderGoneError, StorageClient
+lazy from ofmhelpers.db.jobs.schema import Job
 lazy from ofmhelpers.features.storage.folders import StorageServiceFolders
 lazy from ofmhelpers.features.storage.jobs import run_bin, run_scan
 

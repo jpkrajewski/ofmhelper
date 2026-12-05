@@ -2,13 +2,12 @@
 
 from datetime import date
 from decimal import Decimal
-from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from ofmhelpers.db.documents.jobs import JobMeta, JobPreview
+from ofmhelpers.db.documents.jobs import JobMeta, JobPreview, JobStatus
 
 
 class DownloadResult(BaseModel):
@@ -19,12 +18,6 @@ class DownloadResult(BaseModel):
     output_paths: list[Path] = Field(default_factory=list)
     error: str | None = None
     again_error: str | None = None
-
-
-class JobStatus(StrEnum):
-    RUNNING = "running"
-    DONE = "done"
-    FAILED = "failed"
 
 
 class JobHeader(BaseModel):

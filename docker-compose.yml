@@ -241,6 +241,8 @@ services:
     environment: *app-environment
     env_file:
       - .env
+      - path: .env.farm
+        required: false
     volumes: *app-volumes
     depends_on:
       # Never against an un-migrated database: `migrate` must have exited 0.
@@ -253,8 +255,9 @@ services:
       redis:
         condition: service_healthy
     networks:
-      - internal
-      - pot
+      internal:
+        ipv4_address: 172.18.0.10
+      pot:
     security_opt:
       - no-new-privileges:true
     read_only: false   # set true if your app doesn't write outside ./uploads
@@ -578,5 +581,13 @@ volumes:
 networks:
   internal:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.18.0.0/16
+          ip_range: 172.18.128.0/17
+          gateway: 172.18.0.1
   pot:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

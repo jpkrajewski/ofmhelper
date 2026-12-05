@@ -7,8 +7,7 @@ import pytest
 from ofmhelpers.config.settings import Environment, InfraSettings
 from ofmhelpers.db.clone_ai_checks.schema import ErrorKind
 from ofmhelpers.db.documents.clone_ai_checks import Glitch, GlitchSeverity
-from ofmhelpers.db.documents.jobs import JobMeta, TaskStatus
-from ofmhelpers.db.jobs.schema import JobStatus
+from ofmhelpers.db.documents.jobs import JobMeta, JobStatus, TaskStatus
 from ofmhelpers.db.short_links.schema import LinkHitKind, LinkStatus, SelfClick
 from ofmhelpers.features.clone_links.constants import HaltKind
 from ofmhelpers.features.downloads.cleanup import Rule

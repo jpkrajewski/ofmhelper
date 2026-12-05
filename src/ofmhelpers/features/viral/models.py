@@ -5,7 +5,8 @@ lazy from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from ofmhelpers.db.jobs.schema import Job, JobStatus, ResultFile
+from ofmhelpers.db.documents.jobs import JobStatus
+from ofmhelpers.db.jobs.schema import Job, ResultFile
 from ofmhelpers.features.jobs.models import AssetCard
 from ofmhelpers.features.jobs.schema import error_reason
 from ofmhelpers.integrations.apify.instagram import ApifyItemError, ApifyReel

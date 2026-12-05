@@ -38,7 +38,8 @@ from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.refusals import NotFoundError
 from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 from ofmhelpers.integrations.ai_providers.schema import ProviderChoice
-lazy from ofmhelpers.db.jobs.schema import Job, JobStatus
+lazy from ofmhelpers.db.documents.jobs import JobStatus
+lazy from ofmhelpers.db.jobs.schema import Job
 lazy from ofmhelpers.features.clone_long.domain.models import (
     JobRecord,
     PieceRecord,

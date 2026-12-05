@@ -13,7 +13,8 @@ from ofmhelpers.cache import get_redis
 from ofmhelpers.config.types import AccountFolder
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.devices.models import DeviceFields, LoginFields
-from ofmhelpers.db.jobs.schema import Job, JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus
+from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.db.jobs.store import latest_job
 from ofmhelpers.db.users import store as users
 from ofmhelpers.features.storage import bin as storage_bin

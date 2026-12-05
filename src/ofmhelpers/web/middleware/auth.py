@@ -207,7 +207,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
     @staticmethod
     def is_public(path: str) -> bool:
         web = settings.web
-        if path in web.public_paths:
+        if path in web.public_paths or path.startswith(
+            middleware_constants().farm_internal,
+        ):
             return True
         return any(path.startswith(p) for p in web.public_prefixes)
 
