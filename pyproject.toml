@@ -6,19 +6,19 @@ readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
     "bgutil-ytdlp-pot-provider==2.0.2",
-    "fastapi>=0.143.3",
+    "fastapi==0.143.3",
     "gallery-dl==1.32.21",
     # Not imported directly: Starlette's SessionMiddleware (web/main.py) signs
     # the session cookie with it, and Jinja2Templates (web/templates_config.py)
     # renders every page. Both fail at runtime, not import time, if dropped.
-    "itsdangerous>=2.2.0",
-    "jinja2>=3.1.6",
-    "pillow>=12.3.0",
-    "pydantic>=2.14.1",
-    "pydantic-settings>=2.16.0",
-    "python-multipart>=0.0.32",
-    "requests>=2.34.2",
-    "uvicorn>=0.54.0",
+    "itsdangerous==2.2.0",
+    "jinja2==3.1.6",
+    "pillow==13.0.0",
+    "pydantic==2.14.1",
+    "pydantic-settings==2.16.0",
+    "python-multipart==0.0.32",
+    "requests==2.34.2",
+    "uvicorn==0.54.0",
     # Nightly on purpose (yt-dlp's own advice): site extractors break and get
     # fixed between stable releases, months apart. A pre-release in the
     # specifier is what lets uv pick nightlies for this package only.
@@ -30,76 +30,76 @@ dependencies = [
     # (downloaders/generic.py); imported by yt-dlp, never by us.
     "yt-dlp-ejs==0.8.0",
     # <2.1: Logfire's OpenTelemetry instrumentation supports SQLAlchemy below 2.1.
-    "sqlalchemy>=2.0.52,<2.1",
-    "alembic>=1.18.5",
-    "psycopg[binary]>=3.3.6",
-    "redis>=8.0.1",
-    "rq>=3.0.0",
-    "rq-dashboard>=0.9.0",
-    "pillow-heif>=1.8.1",
-    "higgsfield-client>=0.2.0",
-    "jsonschema>=4.23",
+    "sqlalchemy==2.0.52",
+    "alembic==1.18.5",
+    "psycopg[binary]==3.3.6",
+    "redis==8.0.1",
+    "rq==3.0.0",
+    "rq-dashboard==0.9.0",
+    "pillow-heif==1.8.1",
+    "higgsfield-client==0.2.0",
+    "jsonschema==4.26.0",
     # Fernet for the /phones vault (db/encrypted.py): logins and backup
     # codes are encrypted at rest. >=50.0.0: CVE-2026-69247 and older fixes.
-    "cryptography>=50.0.0",
+    "cryptography==50.0.2",
     # /phones Excel export (web/exports/devices_xlsx.py), write-only.
-    "openpyxl>=3.1.5",
+    "openpyxl==3.1.5",
     # /drive (ofmhelpers/gdrive): the shared Google Drive folder, as a
     # service account. google-auth also gives the authorised thumbnail fetch.
-    "google-api-python-client>=2.201.0",
-    "google-auth>=2.40.0",
+    "google-api-python-client==2.201.0",
+    "google-auth==2.62.0",
     # ofmhelpers/llm/gemini: Google's official Gemini SDK (the free tier
     # takes real video). 2.29.0: the newest release at least two weeks old.
-    "google-genai>=2.29.0",
+    "google-genai==2.29.0",
     # Traces, logs and metrics (OpenTelemetry) to Pydantic Logfire
     # (ofmhelpers/monitoring/telemetry.py): web requests, Postgres, Redis, outbound
     # HTTP (kie.ai, Higgsfield, Instagram, Google) and every RQ job.
     # Sends nothing without LOGFIRE_TOKEN.
-    "logfire[fastapi,sqlalchemy,requests,httpx]>=4.41.0",
+    "logfire[fastapi,sqlalchemy,requests,httpx]==5.2.0",
     # Crashes and logged errors grouped into issues (ofmhelpers/monitoring/sentry.py);
     # errors only, traces stay Logfire's. Sends nothing without SENTRY_DSN.
     "sentry-sdk==2.74.0",
-    "imagehash>=4.3.2",
+    "imagehash==4.3.2",
     # Meta's PDQ (256-bit, dihedral) for repurpose.checker; sdist only on
     # Linux, built with the g++ of the Dockerfile's build/test stages.
-    "pdqhash>=0.2.8",
-    "dropbox>=12.2.4",
+    "pdqhash==0.2.8",
+    "dropbox==12.2.5",
 ]
 
 [dependency-groups]
 dev = [
-    "allure-pytest>=2.16.2",
-    "djlint>=1.36",
-    "httpx2>=2.9.1",
+    "allure-pytest==2.16.2",
+    "djlint==1.46.6",
+    "httpx2==2.12.0",
     "import-linter==2.16",
-    "mypy>=2.4.0",
+    "mypy==2.4.0",
     # Browser for tests/e2e (uv run playwright install chromium).
-    "playwright>=1.64.0",
-    "pre-commit>=4.6.1",
+    "playwright==1.64.0",
+    "pre-commit==4.6.1",
     # Test-only: the runtime image installs `--no-dev` and nothing in src/ imports it.
     "pylint==4.1.3",
-    "pytest>=9.1.1",
-    "pytest-json-report>=1.5.0",
-    "pytest-repeat>=0.9.4",
-    "pytest-socket>=0.8.1",
+    "pytest==9.1.1",
+    "pytest-json-report==1.5.0",
+    "pytest-repeat==0.9.4",
+    "pytest-socket==0.8.1",
     # CI shards the suite by recorded durations (.test_durations).
-    "pytest-split>=0.11.0",
-    "pytest-xdist>=3.8.0",
+    "pytest-split==0.11.0",
+    "pytest-xdist==3.8.0",
     "radon==6.0.1",
-    "responses>=0.26.3",
+    "responses==0.26.3",
     "ruff>=0.17.2",
     # scripts/*.sh: the deploy paths' remote scripts are single-quoted
     # strings, where one apostrophe in a comment ends the script.
-    "shellcheck-py>=0.11.0.1",
-    "time-machine>=3.5.1",
+    "shellcheck-py==0.11.0.1",
+    "time-machine==3.5.1",
     # .github/workflows security (Trail of Bits): this repo is public and
     # the deploy workflow holds the server's SSH key.
     "xenon==0.9.3",
-    "zizmor>=1.31.1",
+    "zizmor==1.31.1",
 ]
 # repurpose/lab: the knob search (Optuna's NSGA-II). Only where the lab
 # runs (a RunPod CPU pod): `uv sync --group lab`.
-lab = ["optuna>=4.0.0"]
+lab = ["optuna==5.0.0"]
 
 [build-system]
 requires = ["hatchling"]
