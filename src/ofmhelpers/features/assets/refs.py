@@ -3,6 +3,8 @@
 import heapq
 import logging
 import os
+import threading
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -196,5 +198,12 @@ def thumb(assets_root: Path, path: str, size: int) -> Path:
     digest = file_path.name.split("__", 1)[0]
     thumb_path = thumbs_dir() / f"{digest}__{size}.webp"
     if not thumb_path.is_file():
-        _make_thumb(file_path, thumb_path, kind, size)
+        with _making(thumb_path):
+            _make_thumb(file_path, thumb_path, kind, size)
     return thumb_path
+
+
+@lru_cache(maxsize=1024)
+def _making(thumb: Path) -> threading.Lock:
+    logger.debug("first request for %s makes it, the rest wait", thumb.name)
+    return threading.Lock()

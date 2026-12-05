@@ -32,7 +32,7 @@ MAX_ROUTE_LINES = 25
 QUEUE_MACHINERY = ("features/jobs/", "features/events/")
 LOOSE = re.compile(r"\b(dict|tuple|Dict|Tuple|Mapping|MutableMapping|NamedTuple)\b")
 DICTS = re.compile(r"\b(dict|Dict|Mapping|MutableMapping)\b")
-SHAPES = re.compile(r"ofmhelpers\.db\.(\w+\.)+(schema|models)$")
+SHAPES = re.compile(r"ofmhelpers\.db\.((\w+\.)+(schema|models)|documents\.\w+)$")
 SERVES_A_MAPPING = {
     "__getitem__",
     "__contains__",
@@ -341,6 +341,7 @@ def test_the_web_rule_lets_shapes_through_and_nothing_else():
         dedent("""
             from ofmhelpers.db.users.schema import SessionUser
             from ofmhelpers.db.devices.catalog.schema import Catalog
+            from ofmhelpers.db.documents.jobs import JobStatus
             from ofmhelpers.db.users import store
             from ofmhelpers.db.session import session_scope
             from ofmhelpers.integrations.storage.gdrive import connect_as

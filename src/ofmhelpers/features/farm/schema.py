@@ -4,10 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, computed_field
-
-from ofmhelpers.db.farm_macs.schema import Mac
-from ofmhelpers.features.farm.constants import farm_constants
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 
 class MacName(BaseModel):
@@ -61,44 +58,6 @@ class EnrolResponse(BaseModel):
     transport: Annotated[WireGuardAnswer, Field(discriminator="kind")]
 
 
-class FarmStateMac(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    mac: Annotated[Mac, Field(exclude=True)]
-    upstream: str
-
-    @computed_field
-    @property
-    def id(self) -> str:
-        return self.mac.id
-
-    @computed_field
-    @property
-    def seq(self) -> int:
-        return self.mac.seq
-
-    @computed_field
-    @property
-    def status(self) -> StateStatus:
-        return StateStatus(self.mac.status.value)
-
-    @computed_field
-    @property
-    def revision(self) -> int:
-        return self.mac.revision
-
-    @computed_field
-    @property
-    def public_key(self) -> str | None:
-        return self.mac.public_key
-
-
-class FarmState(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    macs: list[FarmStateMac]
-
-
 class SeatWindow(BaseModel):
     model_config = ConfigDict(frozen=True, from_attributes=True)
 
@@ -127,21 +86,6 @@ class AdminInfo(BaseModel):
     name: str
     credential_stamp: str
     sessions_ended_at: float | None
-
-
-class GateRequest(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    original_uri: str
-    method: str
-    session_cookie: str | None
-    origin: str | None
-    upgrade: str | None
-    client_address: str
-
-    @property
-    def socket(self) -> bool:
-        return (self.upgrade or "").lower() == farm_constants().websocket
 
 
 class GateAnswer(BaseModel):

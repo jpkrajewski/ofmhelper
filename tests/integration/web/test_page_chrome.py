@@ -72,6 +72,7 @@ def test_bar_links_then_the_rest_under_more(client):
         "/file-manager",
         "/styleguide",
         "/action-log",
+        "/admin/farm",
     ]
     assert "<summary data-current>More</summary>" in client.get("/action-log").text
 

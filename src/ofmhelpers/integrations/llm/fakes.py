@@ -46,10 +46,10 @@ class ChatRequest(BaseModel):
                 total += sum(1 for part in message.content if part.type == "image_url")
         return total
 
-    def schema_sent(self) -> dict[str, Any] | None:
+    def schema_sent(self) -> JsonSchemaSpec:
         if self.response_format is None or self.response_format.json_schema is None:
-            return None
-        return self.response_format.json_schema.schema_
+            return JsonSchemaSpec()
+        return self.response_format.json_schema
 
 
 def field[T](item: dict[str, T], camel: str, snake: str) -> T | None:

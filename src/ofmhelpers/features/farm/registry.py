@@ -6,16 +6,12 @@ from datetime import UTC, datetime, timedelta
 from ofmhelpers.config import settings
 from ofmhelpers.db.farm_macs.schema import MacStatus, NewMac
 from ofmhelpers.features.farm.constants import farm_constants
-from ofmhelpers.features.farm.models import AddedMac, MacView
-from ofmhelpers.features.farm.schema import (
-    FarmState,
-    FarmStateMac,
-    MacName,
-)
+from ofmhelpers.features.farm.models import AddedMac, FarmState, FarmStateMac, MacView
 from ofmhelpers.features.farm.tokens import keyed_hash, new_secret, new_ticket_key
 from ofmhelpers.features.refusals import NotFoundError
 lazy from ofmhelpers.db.farm_macs.repository import FarmMacRepository
 lazy from ofmhelpers.features.farm.gate import FarmGate
+lazy from ofmhelpers.features.farm.schema import MacName
 lazy from ofmhelpers.features.farm.transports import Transport
 
 logger = logging.getLogger(__name__)

@@ -15,7 +15,6 @@ from ofmhelpers.features.farm.origins import Origins
 from ofmhelpers.features.farm.schema import (
     AdminInfo,
     GateAnswer,
-    GateRequest,
     Identity,
     MacTarget,
     Seat,
@@ -28,6 +27,7 @@ lazy from ofmhelpers.db.farm_macs.repository import FarmMacRepository
 lazy from ofmhelpers.db.farm_sessions.repository import FarmSessionRepository
 lazy from ofmhelpers.db.farm_sessions.schema import FarmSession
 lazy from ofmhelpers.features.farm.admins import AdminDirectory
+lazy from ofmhelpers.features.farm.models import GateRequest
 
 logger = logging.getLogger(__name__)
 

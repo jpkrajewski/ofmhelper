@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from ofmhelpers.config import settings
 from ofmhelpers.features.farm.constants import farm_constants
-from ofmhelpers.features.farm.schema import FarmState, GateRequest
+from ofmhelpers.features.farm.models import FarmState, GateRequest
 from ofmhelpers.web.dependencies import FarmServices
 
 

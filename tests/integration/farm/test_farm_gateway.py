@@ -35,7 +35,8 @@ from ofmhelpers.features.farm.errors import MacUnreachableError, TicketKeyError
 from ofmhelpers.features.farm.gate import _target
 from ofmhelpers.features.farm.health import HealthPoller, HttpxMacHttp, MacHttp
 from ofmhelpers.features.farm.loop import HealthLoop
-from ofmhelpers.features.farm.schema import GateRequest, HttpReply, MacName
+from ofmhelpers.features.farm.models import GateRequest
+from ofmhelpers.features.farm.schema import HttpReply, MacName
 from ofmhelpers.features.farm.ticket import TicketRequest, Tickets
 from ofmhelpers.features.farm.transports import WireGuardTransport
 from ofmhelpers.web.main import app

@@ -19,6 +19,7 @@ from ofmhelpers.web.middleware import (
     BridgeMiddleware,
     CanonicalHostMiddleware,
     CompressionMiddleware,
+    FarmHostMiddleware,
     FrameGuardMiddleware,
     WriteRateLimitMiddleware,
 )
@@ -115,6 +116,7 @@ def test_the_app_says_which_release_it_is(monkeypatch):
 
 def test_a_request_passes_the_middleware_in_this_order():
     assert [m.cls for m in create_app().user_middleware] == [
+        FarmHostMiddleware,
         FrameGuardMiddleware,
         BridgeMiddleware,
         CanonicalHostMiddleware,

@@ -116,7 +116,7 @@ class FakeChatCompletions:
         if refused is not None:
             return refused
         if queued is None:
-            queued = json.dumps(example(parsed.schema_sent() or {}))
+            queued = json.dumps(example(parsed.schema_sent().schema_ or {}))
         return self._completion(queued, "stop")
 
     def _refused(self, body: ChatRequest) -> httpx.Response | None:
@@ -132,7 +132,7 @@ class FakeChatCompletions:
                 f"Too many images provided. This model "
                 f"supports up to {self.max_images} images",
             )
-        why = _not_strict(body.schema_sent() or {})
+        why = _not_strict(body.schema_sent().schema_ or {})
         if why:
             return _error(400, f"Invalid JSON schema for strict mode: {why}")
         return None
