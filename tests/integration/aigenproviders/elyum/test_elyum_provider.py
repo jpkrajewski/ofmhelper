@@ -77,8 +77,8 @@ def test_a_clone_runs_end_to_end_and_saves_its_video(provider, image, video):
 
 def test_a_clone_run_is_valid_for_wan_3_on_elyum():
     target = clone.CLONE_TARGETS["elyum"]
-    values = clone._clone_values(
-        target,
+    values = clone.CloneValues(
+        target=target,
         prompt="p",
         resolution="720P",
         duration=12,

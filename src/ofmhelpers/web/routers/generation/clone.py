@@ -27,8 +27,7 @@ from ofmhelpers.features.clone.service import (
 from ofmhelpers.features.clone.service import card as _card
 from ofmhelpers.features.clone_pricing.loaders import clone_targets
 from ofmhelpers.features.clone_pricing.pricing import clip_duration
-from ofmhelpers.features.clone_pricing.targets import CloneTarget
-from ofmhelpers.features.clone_pricing.targets import clone_values as _clone_values
+from ofmhelpers.features.clone_pricing.targets import CloneTarget, CloneValues
 from ofmhelpers.features.jobs.schema import CloneQueued
 from ofmhelpers.features.redirect import Redirect
 from ofmhelpers.features.storage.service import StorageServiceUploads
@@ -57,9 +56,9 @@ __all__ = [
     "FILES_PREFIX",
     "TASK",
     "CloneTarget",
+    "CloneValues",
     "ExportFailedError",
     "_card",
-    "_clone_values",
     "_run_clone",
     "clip_duration",
     "default_prompt",

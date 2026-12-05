@@ -14,7 +14,7 @@ from ofmhelpers.db.downloads import store as downloads
 from ofmhelpers.db.downloads.schema import RemovedFile
 from ofmhelpers.db.jobs.repository import JobRepository
 from ofmhelpers.db.jobs.schema import (
-    Created,
+    GalleryFilter,
     GalleryJobs,
     Job,
     JobCount,
@@ -22,6 +22,7 @@ from ofmhelpers.db.jobs.schema import (
     JobPage,
     JobParams,
     Named,
+    PageFilter,
     RecordedJob,
     ResultFile,
     SessionSpan,
@@ -230,38 +231,29 @@ def list_finished_jobs() -> list[Job]:
     return jobs_2
 
 
-def list_jobs_page(  # noqa: PLR0913
+def list_jobs_page(
     tasks: set[str],
     offset: int,
     limit: int,
     actor: Readers = None,
-    status: str | None = None,
-    *,
-    hidden: bool | None = None,
-    by_use: bool = False,
-    created: Created | None = None,
-    not_uploaded: bool = False,
+    filters: PageFilter | None = None,
 ) -> JobPage:
-    span = created or Created()
-    if not_uploaded:
+    chosen = filters or PageFilter()
+    if chosen.not_uploaded:
         page = _repository().page_not_uploaded(
             tuple(sorted(tasks)),
             _user_ids(actor),
             offset,
             limit,
-            hidden=hidden,
-            since=span.since,
-            until=span.until,
+            chosen,
         )
-    elif by_use:
+    elif chosen.by_use:
         page = _repository().page_by_use(
             tuple(sorted(tasks)),
             _user_ids(actor),
             offset,
             limit,
-            hidden=hidden,
-            since=span.since,
-            until=span.until,
+            chosen,
         )
     else:
         page = _repository().list_page(
@@ -269,10 +261,7 @@ def list_jobs_page(  # noqa: PLR0913
             _user_ids(actor),
             offset,
             limit,
-            status,
-            hidden=hidden,
-            since=span.since,
-            until=span.until,
+            chosen,
         )
     return JobPage(jobs=_visible(page.jobs), total=page.total)
 
@@ -298,28 +287,15 @@ def list_creator_jobs_page(
     return JobPage(jobs=_visible(page.jobs), total=page.total)
 
 
-def gallery_page(  # noqa: PLR0913
+def gallery_page(
     tasks: set[str],
     offset: int,
     limit: int,
     actor: Readers,
-    *,
-    hidden: bool | None,
-    reader: int | None = None,
-    by_use: bool = False,
-    created: Created | None = None,
-    not_uploaded: bool = False,
+    gallery: GalleryFilter,
 ) -> GalleryJobs:
-    page = list_jobs_page(
-        tasks,
-        offset,
-        limit,
-        actor,
-        hidden=hidden,
-        by_use=by_use,
-        created=created,
-        not_uploaded=not_uploaded,
-    )
+    reader = gallery.reader
+    page = list_jobs_page(tasks, offset, limit, actor, gallery.filters)
     next_offset = offset + limit
     jobs_2 = []
     for job in page.jobs:

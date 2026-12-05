@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from signin import sign_in
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import Created
+from ofmhelpers.db.jobs.schema import Created, PageFilter
 from ofmhelpers.db.jobs.store import create_job, list_jobs_page
 from ofmhelpers.web.main import app
 
@@ -195,13 +195,25 @@ def test_the_store_filters_the_span_in_sql_and_counts_inside_it(client):
         0,
         10,
         actor,
-        created=Created(since=start, until=end),
+        PageFilter(created=Created(since=start, until=end)),
     )
-    since = list_jobs_page({"clone"}, 0, 1, actor, created=Created(since=start))
+    since = list_jobs_page(
+        {"clone"},
+        0,
+        1,
+        actor,
+        PageFilter(created=Created(since=start)),
+    )
 
     assert ([j.id for j in inside.jobs], inside.total) == ([mid], 1)
     assert ([j.id for j in since.jobs], since.total) == ([new], 2)
-    edge = list_jobs_page({"clone"}, 0, 10, actor, created=Created(until=start))
+    edge = list_jobs_page(
+        {"clone"},
+        0,
+        10,
+        actor,
+        PageFilter(created=Created(until=start)),
+    )
     assert [j.id for j in edge.jobs] == [old]
 
 

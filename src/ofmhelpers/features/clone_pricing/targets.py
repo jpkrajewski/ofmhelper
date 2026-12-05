@@ -81,24 +81,3 @@ class CloneValues(BaseModel):
         if target.aspect:
             values[target.aspect] = self.aspect_ratio
         return values
-
-
-def clone_values(  # noqa: PLR0913
-    target: CloneTarget,
-    prompt: str,
-    resolution: str,
-    duration: int,
-    *,
-    audio: bool,
-    images: list[str],
-    video: str,
-) -> CloneValues:
-    return CloneValues(
-        target=target,
-        prompt=prompt,
-        resolution=resolution,
-        duration=duration,
-        audio=audio,
-        images=images,
-        video=video,
-    )

@@ -4,7 +4,6 @@ from ofmhelpers.integrations.ai_providers.catalog import catalog
 from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 from ofmhelpers.integrations.ai_providers.schema import (
     ModelChoice,
-    PromptUse,
     ProviderChoice,
 )
 
@@ -29,21 +28,7 @@ def provider_choices(
 
 
 def model_choices() -> list[ModelChoice]:
-    return [
-        ModelChoice(
-            key=spec.key,
-            provider=spec.provider,
-            label=spec.label,
-            family=spec.family,
-            kind=spec.kind,
-            prompt=(
-                PromptUse.REQUIRED
-                if "prompt" in spec.required
-                else PromptUse.OPTIONAL
-                if "prompt" in spec.properties
-                else PromptUse.NONE
-            ),
-            default_prompt=spec.default_prompt,
-        )
-        for spec in catalog().values()
-    ]
+    choices: list[ModelChoice] = []
+    for spec in catalog().values():
+        choices.append(ModelChoice.model_validate(spec, from_attributes=True))
+    return choices

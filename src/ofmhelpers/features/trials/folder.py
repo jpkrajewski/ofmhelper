@@ -636,7 +636,7 @@ class Reel:
         return self.remake(text)
 
     def select(self, *, selected: bool) -> Selected:
-        self._change(lambda r: r.select(selected=selected))
+        self._change(lambda reel: reel.select(selected=selected))
         return Selected(selected=selected)
 
     def _copy(self) -> Path:

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, validate_call
 from redis.exceptions import RedisError
 
 from ofmhelpers.cache.queue import JobQueue
@@ -26,7 +26,7 @@ from ofmhelpers.features.assets.names import download_name
 from ofmhelpers.features.assets.store import register_generated_asset, save_asset
 from ofmhelpers.features.edit.clips import Clip, checked
 from ofmhelpers.features.edit.constants import edit_constants
-from ofmhelpers.features.edit.options import Framing, PreparedKind
+from ofmhelpers.features.edit.options import Framing, PreparedKind, Speed
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.previews.render import previews_dir
@@ -39,7 +39,7 @@ from ofmhelpers.media.video_probe import (
     frame_times,
     video_size,
 )
-lazy from ofmhelpers.db.jobs.schema import Job
+lazy from ofmhelpers.db.jobs.schema import Job, PageFilter
 lazy from ofmhelpers.features.assets.models import VideoUpload
 lazy from ofmhelpers.media.size import Size
 
@@ -50,6 +50,16 @@ TASK = "edit_cut"
 PREPARE_TASK = "edit_prepare"
 
 _FFMPEG_ERRORS = (OSError, ValueError, RuntimeError, subprocess.SubprocessError)
+
+
+class CutJob(Framing):
+    model_config = ConfigDict(frozen=True)
+
+    video: str
+    start: float
+    end: float
+    speed: Speed = 1.0
+    clips: list[Clip] = Field(default_factory=list)
 
 
 class EditVideo(BaseModel):
@@ -238,7 +248,13 @@ def _ready(path: Path) -> Prepared | None:
 
 
 def _prepares(actor: str, status: str) -> list[Job]:
-    return list_jobs_page({PREPARE_TASK}, 0, 50, actor, status=status).jobs
+    return list_jobs_page(
+        {PREPARE_TASK},
+        0,
+        50,
+        actor,
+        PageFilter(status=status),
+    ).jobs
 
 
 def _running_prepare(path: Path, actor: str) -> Job | None:
@@ -479,33 +495,27 @@ def queue_cut(
     for each_path in paths:
         _seconds_list.append(_seconds(each_path))
     fitted = checked(stored, _seconds_list)
-    if list_jobs_page({TASK}, 0, 1, actor, status=JobStatus.RUNNING).total:
+    running = PageFilter(status=JobStatus.RUNNING)
+    if list_jobs_page({TASK}, 0, 1, actor, running).total:
         msg = "Your last cut is still running: wait for it"
         raise EditRefusedError(msg)
     first = fitted[0]
-    params: dict[str, Any] = {
-        "video": first.video,
-        "start": first.start,
-        "end": first.end,
-        "turn": framing.turn,
-        "mirror": framing.mirror,
-        "aspect": framing.aspect.value,
-        "size": framing.size.value,
-        "scale": framing.scale,
-        "x": framing.x,
-        "y": framing.y,
-        "speed": speed,
-    }
-    if len(fitted) > 1:
-        model_dump_results = []
-        for fitted_item in fitted:
-            model_dump_results.append(fitted_item.model_dump())
-        params["clips"] = model_dump_results
+    job = CutJob.model_validate(
+        framing.model_dump()
+        | {
+            "video": first.video,
+            "start": first.start,
+            "end": first.end,
+            "speed": speed,
+            "clips": fitted if len(fitted) > 1 else [],
+        },
+    )
+    params = job.model_dump(mode="json", exclude=None if job.clips else {"clips"})
     return start_job(
         TASK,
         params,
         run_cut,
-        {**params, "assets_root": str(assets_root)},
+        {"job": params, "assets_root": str(assets_root)},
         actor=actor,
         queue=QueueName.EDIT,
         job_timeout=cut_timeout_s(params),
@@ -586,51 +596,29 @@ def _make_join(clips: list[Clip], framing: Framing, speed: float, root: Path) ->
     return stored
 
 
-def run_cut(  # noqa: PLR0913
-    video: str,
-    start: float,
-    end: float,
-    assets_root: str,
-    turn: int = 0,
-    *,
-    mirror: bool = False,
-    aspect: str = "original",
-    size: str = "1080",
-    scale: float = 1.0,
-    x: float = 0.5,
-    y: float = 0.5,
-    speed: float = 1.0,
-    job_id: str | None = None,  # noqa: ARG001
-    clips: list[dict[str, Any]] | None = None,
-) -> EditVideo:
+@validate_call
+def run_cut(job: CutJob, assets_root: str, job_id: str | None = None) -> EditVideo:
     root = Path(assets_root)
-    path = _stored_video(video, root)
-    framing = Framing.model_validate(
-        {
-            "turn": turn,
-            "mirror": mirror,
-            "aspect": aspect,
-            "size": size,
-            "scale": scale,
-            "x": x,
-            "y": y,
-        },
-    )
+    path = _stored_video(job.video, root)
     try:
-        if clips:
-            joined = []
-            for clip in clips:
-                joined.append(Clip.model_validate(clip))
-            stored = _make_join(joined, framing, speed, root)
+        if job.clips:
+            stored = _make_join(job.clips, job, job.speed, root)
         else:
-            cut = Clip(video=str(path), start=start, end=end)
-            stored = _make_cut(cut, framing, speed, root)
+            part = Clip(video=str(path), start=job.start, end=job.end)
+            stored = _make_cut(part, job, job.speed, root)
         _touch(stored)
         return _video(stored, _seconds(stored))
     except EditRefusedError:
         raise
     except Exception as exc:
-        logger.warning("could not cut %s %.1f-%.1f", path, start, end, exc_info=True)
+        logger.warning(
+            "could not cut %s %.1f-%.1f (job %s)",
+            path,
+            job.start,
+            job.end,
+            job_id,
+            exc_info=True,
+        )
         msg = "Could not cut this video: try again"
         raise EditRefusedError(msg) from exc
 

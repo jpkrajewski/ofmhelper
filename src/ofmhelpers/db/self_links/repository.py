@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 from sqlalchemy import Date, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
+lazy from sqlalchemy import ColumnElement
 lazy from sqlalchemy.orm import InstrumentedAttribute
 
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
@@ -28,8 +29,9 @@ from ofmhelpers.db.short_links.schema import (
     SelfTotals,
 )
 
-_VIEWS = func.count().filter(SelfLinkClickRow.kind == LinkHitKind.VIEW)
-_CLICKS = func.count().filter(SelfLinkClickRow.kind == LinkHitKind.CLICK)
+
+def _hits(kind: LinkHitKind) -> ColumnElement[int]:
+    return func.count().filter(SelfLinkClickRow.kind == kind)
 
 
 def _epoch(day: date) -> float:
@@ -141,7 +143,12 @@ class SelfLinkRepository(CachedRepository):
         found: dict[int, SelfLinkDays] = {}
         with session_scope() as s:
             rows = s.execute(
-                select(click.link_id, day.label("d"), _VIEWS, _CLICKS)
+                select(
+                    click.link_id,
+                    day.label("d"),
+                    _hits(LinkHitKind.VIEW),
+                    _hits(LinkHitKind.CLICK),
+                )
                 .where(
                     click.link_id.in_(link_ids),
                     click.ts >= _epoch(start),
@@ -168,7 +175,12 @@ class SelfLinkRepository(CachedRepository):
         found: dict[int, SelfLinkHours] = {}
         with session_scope() as s:
             rows = s.execute(
-                select(click.link_id, hour.label("h"), _VIEWS, _CLICKS)
+                select(
+                    click.link_id,
+                    hour.label("h"),
+                    _hits(LinkHitKind.VIEW),
+                    _hits(LinkHitKind.CLICK),
+                )
                 .where(
                     click.link_id.in_(link_ids),
                     click.ts >= _epoch(day),
@@ -192,8 +204,8 @@ class SelfLinkRepository(CachedRepository):
         with session_scope() as s:
             row = s.execute(
                 select(
-                    _VIEWS.label("v"),
-                    _CLICKS.label("c"),
+                    _hits(LinkHitKind.VIEW).label("v"),
+                    _hits(LinkHitKind.CLICK).label("c"),
                     func.count(func.distinct(click.ip)).label("u"),
                 ).where(
                     click.link_id.in_(link_ids),
@@ -218,7 +230,11 @@ class SelfLinkRepository(CachedRepository):
         bucket = func.date_trunc("hour", stamp) if by_hour else cast(stamp, Date)
         with session_scope() as s:
             rows = s.execute(
-                select(bucket.label("b"), _VIEWS, _CLICKS)
+                select(
+                    bucket.label("b"),
+                    _hits(LinkHitKind.VIEW),
+                    _hits(LinkHitKind.CLICK),
+                )
                 .where(
                     click.link_id.in_(link_ids),
                     click.ts >= _epoch(start),
@@ -281,7 +297,7 @@ class SelfLinkRepository(CachedRepository):
         click = SelfLinkClickRow
         with session_scope() as s:
             rows = s.execute(
-                select(click.link_id, _VIEWS, _CLICKS)
+                select(click.link_id, _hits(LinkHitKind.VIEW), _hits(LinkHitKind.CLICK))
                 .where(
                     click.link_id.in_(link_ids),
                     click.ts >= _epoch(start),

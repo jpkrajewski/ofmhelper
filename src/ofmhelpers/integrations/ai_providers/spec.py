@@ -19,6 +19,7 @@ from ofmhelpers.integrations.ai_providers.errors import InvalidInputError
 from ofmhelpers.integrations.ai_providers.schema import (
     MediaKind,
     OutputKind,
+    PromptUse,
     ScalarType,
 )
 
@@ -42,12 +43,6 @@ _MEDIA_WORDS: tuple[tuple[str, MediaKind], ...] = (
     ("image", MediaKind.IMAGE),
     ("frame", MediaKind.IMAGE),
 )
-_SCALAR_TYPES: dict[ScalarType, type] = {
-    ScalarType.STRING: str,
-    ScalarType.INTEGER: int,
-    ScalarType.NUMBER: float,
-    ScalarType.BOOLEAN: bool,
-}
 
 
 class FieldSchema(BaseModel):
@@ -159,6 +154,14 @@ class ModelSpec(BaseModel):
             return frozenset()
         return frozenset(str(name) for name in raw)
 
+    @property
+    def prompt(self) -> PromptUse:
+        if "prompt" in self.required:
+            return PromptUse.REQUIRED
+        if "prompt" in self.properties:
+            return PromptUse.OPTIONAL
+        return PromptUse.NONE
+
     @cached_property
     def media_fields(self) -> list[MediaField]:
         fields = []
@@ -186,7 +189,7 @@ class ModelSpec(BaseModel):
         fields = []
         for name, field in self.properties.items():
             kind = field.base_type
-            if name in media or kind not in _SCALAR_TYPES or field.is_uri:
+            if name in media or kind is None or kind not in ScalarType or field.is_uri:
                 continue
             fields.append(
                 FormField(
@@ -207,7 +210,7 @@ class ModelSpec(BaseModel):
     def _form_model(self) -> type[BaseModel]:
         fields: dict[str, Any] = {}
         for form_field in self.form_fields:
-            fields[form_field.name] = (_SCALAR_TYPES[form_field.type] | None, None)
+            fields[form_field.name] = (form_field.type.python_type() | None, None)
         return create_model(f"Form_{self.key}", **fields)
 
     def parse_form(self, values: Mapping[str, str]) -> Fields:

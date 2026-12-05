@@ -36,8 +36,6 @@ from ofmhelpers.db.short_links.schema import (
 )
 lazy from ofmhelpers.db.short_links.schema import PlannedLink
 
-LIVE = (LinkStatus.ACTIVE, LinkStatus.INACTIVE)
-
 _LINKS = (
     select(ShortLinkRow, CreatorRow.name, TrackedAccountRow.handle)
     .outerjoin(CreatorRow, ShortLinkRow.creator_id == CreatorRow.id)
@@ -178,9 +176,10 @@ class ShortLinkRepository(CachedRepository):
         self,
         user_id: int,
         provider: str,
-        statuses: tuple[LinkStatus, ...],
+        statuses: frozenset[LinkStatus],
     ) -> list[SelfLink]:
         link = ShortLinkRow
+        found: list[SelfLink] = []
         with session_scope() as s:
             rows = s.execute(
                 select(link).where(
@@ -189,20 +188,9 @@ class ShortLinkRepository(CachedRepository):
                     link.status.in_(statuses),
                 ),
             ).scalars()
-            return [
-                SelfLink(
-                    remote_id=r.remote_id,
-                    slug=r.slug,
-                    domain=r.domain,
-                    url=r.url,
-                    destination=r.destination,
-                    active=r.status == LinkStatus.ACTIVE,
-                    adult=r.adult,
-                    created_at=r.created_at.timestamp(),
-                    id=r.id,
-                )
-                for r in rows
-            ]
+            for row in rows:
+                found.append(SelfLink.model_validate(row))
+        return found
 
     def taken(self, user_id: int, provider: str) -> list[LinkAddress]:
         with session_scope() as s:
@@ -452,7 +440,7 @@ class ShortLinkRepository(CachedRepository):
         for row in rows:
             if row.id in seen:
                 continue
-            if row.status in (*LIVE, LinkStatus.DELETING):
+            if row.status in LinkStatus.live() or row.status == LinkStatus.DELETING:
                 if drop_unlisted:
                     session.delete(row)
             elif row.status == LinkStatus.CREATING and row.created_at < cutoff:

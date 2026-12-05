@@ -7,7 +7,6 @@ from ofmhelpers.cache.queue import (
     RunningJob,
     active_job_ids,
     enqueue,
-    enqueue_to,
     get_queue,
     running_job,
 )
@@ -24,7 +23,6 @@ __all__ = [
     "active_job_ids",
     "delete_text",
     "enqueue",
-    "enqueue_to",
     "get_queue",
     "get_redis",
     "get_text",

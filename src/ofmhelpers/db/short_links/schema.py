@@ -16,6 +16,14 @@ class LinkStatus(StrEnum):
     FAILED = "failed"
     DELETING = "deleting"
 
+    @classmethod
+    def live(cls) -> frozenset[LinkStatus]:
+        return frozenset((cls.ACTIVE, cls.INACTIVE))
+
+    @classmethod
+    def counted(cls) -> frozenset[LinkStatus]:
+        return frozenset((cls.ACTIVE, cls.INACTIVE, cls.CREATING))
+
 
 class DomainStatus(StrEnum):
     ACTIVE = "active"

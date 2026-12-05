@@ -69,6 +69,15 @@ def _with_assets_root(job: Job) -> RunArgs:
     return RunArgs.model_validate(params)
 
 
+def _cut(job: Job) -> RunArgs:
+    return RunArgs.model_validate(
+        {
+            "job": _stored(job).model_dump(),
+            "assets_root": str(assets_root_for_actor(job.actor)),
+        },
+    )
+
+
 def _handmade(job: Job) -> RunArgs:
     params = _in_its_folder(job).model_dump()
     params["job_id"] = job.id
@@ -146,7 +155,7 @@ RESTARTS = frozendict(
         character_sheet.TASK: Restart(run=character_sheet.run_combine, kwargs=_sheet),
         edit_service.TASK: Restart(
             run=edit_service.run_cut,
-            kwargs=_with_assets_root,
+            kwargs=_cut,
             queue=QueueName.EDIT,
             job_timeout=edit_service.cut_timeout_s,
         ),

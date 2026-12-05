@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from ofmhelpers.cache import QueueName, enqueue_to
+from ofmhelpers.cache import JobQueue, QueueName
 from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.db.jobs.store import merge_params, reopen_job, reopen_settled
 from ofmhelpers.features.jobs.constants import jobs_constants
@@ -33,8 +33,7 @@ class Restart(BaseModel):
         kwargs = self.kwargs(job).model_dump()
         merge_params(job.id, {jobs_constants().count: restarts + 1})
         reopen_job(job.id)
-        enqueue_to(
-            self.queue,
+        JobQueue(name=self.queue).put(
             run_job,
             (job.id, self.run, kwargs),
             job_timeout=self.job_timeout(job.params) if self.job_timeout else None,
@@ -45,8 +44,7 @@ class Restart(BaseModel):
         kwargs = self.kwargs(job).model_dump()
         if not reopen_settled(job.id):
             return False
-        enqueue_to(
-            self.queue,
+        JobQueue(name=self.queue).put(
             run_job,
             (job.id, self.run, kwargs),
             job_timeout=self.job_timeout(job.params) if self.job_timeout else None,

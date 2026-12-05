@@ -228,8 +228,6 @@ def queued_function(call: ast.Call) -> ast.expr | None:
     match call.func:
         case ast.Name(id="enqueue") if call.args:
             return call.args[0]
-        case ast.Name(id="enqueue_to") if len(call.args) > 1:
-            return call.args[1]
         case ast.Attribute(
             attr="put",
             value=ast.Call(func=ast.Name(id="JobQueue")),

@@ -118,6 +118,23 @@ class Created(BaseModel):
     until: float | None = None
 
 
+class PageFilter(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    status: str | None = None
+    hidden: bool | None = None
+    by_use: bool = False
+    created: Created = Field(default_factory=Created)
+    not_uploaded: bool = False
+
+
+class GalleryFilter(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    filters: PageFilter = Field(default_factory=PageFilter)
+    reader: int | None = None
+
+
 class GalleryJobs(BaseModel):
     jobs: list[Job]
     next_offset: int | None

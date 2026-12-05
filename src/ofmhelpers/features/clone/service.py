@@ -21,7 +21,7 @@ from ofmhelpers.features.clone.export import export_choice
 from ofmhelpers.features.clone.run import run_clone
 from ofmhelpers.features.clone_pricing.loaders import clone_targets
 from ofmhelpers.features.clone_pricing.pricing import clip_duration
-from ofmhelpers.features.clone_pricing.targets import CloneTarget, clone_values
+from ofmhelpers.features.clone_pricing.targets import CloneTarget, CloneValues
 from ofmhelpers.features.jobs.models import CloneCard
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.jobs.schema import CloneSource
@@ -167,11 +167,11 @@ def plan_runs(choices: RunChoices, plan: RunPlan) -> list[CloneRun]:
     try:
         for video, duration in zip(plan.videos, durations, strict=True):
             target.spec.check(
-                clone_values(
-                    target,
-                    plan.prompt,
-                    choices.resolution,
-                    duration,
+                CloneValues(
+                    target=target,
+                    prompt=plan.prompt,
+                    resolution=choices.resolution,
+                    duration=duration,
                     audio=plan.audio,
                     images=plan.images,
                     video=video,

@@ -64,14 +64,19 @@ def links_by_account(owner: int | None = None) -> list[AccountLinks]:
     return list(found.values())
 
 
-_COUNTED = (LinkStatus.ACTIVE, LinkStatus.INACTIVE, LinkStatus.CREATING)
+def _counted(links: list[ShortLink]) -> int:
+    total = 0
+    for link in links:
+        if link.status in LinkStatus.counted():
+            total += 1
+    return total
 
 
 def _local_usage(usage: Usage | None, links: list[ShortLink]) -> Usage | None:
     if usage is None:
         return None
     return Usage(
-        used=sum(1 for x in links if x.status in _COUNTED),
+        used=_counted(links),
         limit=usage.limit,
         active=(
             sum(

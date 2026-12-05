@@ -7,7 +7,7 @@ lazy from collections.abc import Callable
 
 from ofmhelpers.background.registry import KEPT_RUNNING, QUEUES, RESUMABLE
 from ofmhelpers.background.registry import RESTARTS as LOCAL_RESTARTS
-from ofmhelpers.cache import QueueName, enqueue_to
+from ofmhelpers.cache import JobQueue, QueueName
 from ofmhelpers.cache.queue import active_job_ids
 from ofmhelpers.config import settings
 from ofmhelpers.db.documents.jobs import JobStatus, TaskStatus
@@ -100,8 +100,7 @@ def _rerun(job: Job, parts: list[tasks.ProviderTask]) -> str:
         tasks.forget(job.id)
         return "not resumable"
     reopen_job(job.id)
-    enqueue_to(
-        QUEUES.get(job.task, QueueName.DEFAULT),
+    JobQueue(name=QUEUES.get(job.task, QueueName.DEFAULT)).put(
         run_job,
         (
             job.id,

@@ -28,9 +28,6 @@ lazy from ofmhelpers.db.short_links.schema import (
     SelfTotals,
 )
 
-_LIVE = (LinkStatus.ACTIVE, LinkStatus.INACTIVE)
-_COUNTED = (LinkStatus.ACTIVE, LinkStatus.INACTIVE, LinkStatus.CREATING)
-
 
 @lru_cache(maxsize=1)
 def _self() -> SelfLinkRepository:
@@ -44,14 +41,22 @@ def _links() -> ShortLinkRepository:
 
 def live_links(user_id: int) -> list[RemoteLink]:
     as_remote_results: list[RemoteLink] = []
-    for row in _links().provider_links(user_id, LinkProviderKey.SELF, _LIVE):
+    for row in _links().provider_links(
+        user_id,
+        LinkProviderKey.SELF,
+        LinkStatus.live(),
+    ):
         as_remote_results.append(row.as_remote())
     return as_remote_results
 
 
 def _remote_to_id(user_id: int) -> MappingProxyType[str, int]:
     mapping = {}
-    for row in _links().provider_links(user_id, LinkProviderKey.SELF, _LIVE):
+    for row in _links().provider_links(
+        user_id,
+        LinkProviderKey.SELF,
+        LinkStatus.live(),
+    ):
         if row.remote_id:
             mapping[row.remote_id] = row.id
     return MappingProxyType(
@@ -93,7 +98,9 @@ def hourly(user_id: int, remote_ids: list[str], day: date) -> list[LinkHours]:
 
 
 def live_count(user_id: int) -> int:
-    return len(_links().provider_links(user_id, LinkProviderKey.SELF, _COUNTED))
+    return len(
+        _links().provider_links(user_id, LinkProviderKey.SELF, LinkStatus.counted()),
+    )
 
 
 def active_hosts(owner: int | None = None) -> list[str]:
@@ -140,7 +147,7 @@ def stats(owner: int, window: SelfRange, page: str | None = None) -> SelfStats:
     span = window.resolved()
     start, end = span.start, span.end
     by_hour = window.by_hour()
-    rows = _links().provider_links(owner, LinkProviderKey.SELF, _LIVE)
+    rows = _links().provider_links(owner, LinkProviderKey.SELF, LinkStatus.live())
     if page:
         items = []
         for row in rows:

@@ -22,7 +22,7 @@ from ofmhelpers.features.files.schema import FileTile, UserFiles
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.previews.render import PREVIEW_ERRORS, file_thumb
 from ofmhelpers.features.refusals import NotFoundError, RefusedError
-lazy from ofmhelpers.db.jobs.schema import Job
+lazy from ofmhelpers.db.jobs.schema import Job, PageFilter
 lazy from ofmhelpers.features.assets.models import MediaUpload
 
 logger = logging.getLogger(__name__)
@@ -145,7 +145,7 @@ class Library(BaseModel):
             start,
             files_constants().tiles_per_page,
             actor=str(user_id),
-            status="done",
+            filters=PageFilter(status="done"),
         )
         tiles_2 = []
         for job in found.jobs:

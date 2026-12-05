@@ -50,10 +50,14 @@ def roots(tmp_path, monkeypatch):
 def queued(monkeypatch):
     calls: list[tuple[QueueName, dict]] = []
 
-    def enqueue_to(queue, _run_job, args, **_options):
-        calls.append((queue, args[2]))
+    class Line:
+        def __init__(self, name):
+            self.name = name
 
-    monkeypatch.setattr(repurpose, "enqueue_to", enqueue_to)
+        def put(self, _run_job, args, **_options):
+            calls.append((self.name, args[2]))
+
+    monkeypatch.setattr(repurpose, "JobQueue", Line)
     return calls
 
 

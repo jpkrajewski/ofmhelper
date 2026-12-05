@@ -39,6 +39,7 @@ from ofmhelpers.db.jobs.schema import (
     JobPage,
     JobParams,
     Named,
+    PageFilter,
     RecordedJob,
     SessionSpan,
     Spend,
@@ -51,27 +52,27 @@ from ofmhelpers.db.session import session_scope
 lazy from ofmhelpers.db.documents.jobs import JobMeta, JobPreview
 
 
-def _page_filter(  # noqa: PLR0913
+def _page_filter(
     tasks: Sequence[str],
     user_ids: Sequence[int] | None,
-    status: str | None,
+    filters: PageFilter,
     *,
-    hidden: bool | None,
-    since: float | None = None,
-    until: float | None = None,
+    status: str | None,
 ) -> list[ColumnElement[bool]]:
     where: list[ColumnElement[bool]] = [JobRow.task.in_(tasks)]
-    if since is not None:
-        where.append(JobRow.created_at >= since)
-    if until is not None:
-        where.append(JobRow.created_at < until)
+    if filters.created.since is not None:
+        where.append(JobRow.created_at >= filters.created.since)
+    if filters.created.until is not None:
+        where.append(JobRow.created_at < filters.created.until)
     if user_ids is not None:
         where.append(JobRow.user_id.in_(user_ids))
     if status is not None:
         where.append(JobRow.status == status)
-    if hidden is not None:
+    if filters.hidden is not None:
         where.append(
-            JobRow.hidden_at.is_not(None) if hidden else JobRow.hidden_at.is_(None),
+            JobRow.hidden_at.is_not(None)
+            if filters.hidden
+            else JobRow.hidden_at.is_(None),
         )
     return where
 
@@ -421,38 +422,24 @@ class JobRepository(CachedRepository):
         return job_counts
 
     @cached
-    def list_page(  # noqa: PLR0913
+    def list_page(
         self,
         tasks: Sequence[str],
         user_ids: Sequence[int] | None,
         offset: int,
         limit: int,
-        status: str | None = None,
-        *,
-        hidden: bool | None = None,
-        since: float | None = None,
-        until: float | None = None,
+        filters: PageFilter,
     ) -> JobPage:
-        where = _page_filter(
-            tasks,
-            user_ids,
-            status,
-            hidden=hidden,
-            since=since,
-            until=until,
-        )
+        where = _page_filter(tasks, user_ids, filters, status=filters.status)
         return _page(where, [JobRow.created_at.desc()], offset, limit)
 
-    def page_by_use(  # noqa: PLR0913
+    def page_by_use(
         self,
         tasks: Sequence[str],
         user_ids: Sequence[int] | None,
         offset: int,
         limit: int,
-        *,
-        hidden: bool | None = None,
-        since: float | None = None,
-        until: float | None = None,
+        filters: PageFilter,
     ) -> JobPage:
         used = (
             select(func.extract("epoch", func.max(DownloadRow.last_used_at)))
@@ -460,30 +447,20 @@ class JobRepository(CachedRepository):
             .correlate(JobRow)
             .scalar_subquery()
         )
-        where = _page_filter(
-            tasks,
-            user_ids,
-            None,
-            hidden=hidden,
-            since=since,
-            until=until,
-        )
+        where = _page_filter(tasks, user_ids, filters, status=None)
         order = [
             func.coalesce(used, JobRow.created_at).desc(),
             JobRow.created_at.desc(),
         ]
         return _page(where, order, offset, limit)
 
-    def page_not_uploaded(  # noqa: PLR0913
+    def page_not_uploaded(
         self,
         tasks: Sequence[str],
         user_ids: Sequence[int] | None,
         offset: int,
         limit: int,
-        *,
-        hidden: bool | None = None,
-        since: float | None = None,
-        until: float | None = None,
+        filters: PageFilter,
     ) -> JobPage:
         uploaded = (
             select(DriveUploadRow.id)
@@ -494,14 +471,7 @@ class JobRepository(CachedRepository):
             .correlate(JobRow)
             .exists()
         )
-        where = _page_filter(
-            tasks,
-            user_ids,
-            "done",
-            hidden=hidden,
-            since=since,
-            until=until,
-        )
+        where = _page_filter(tasks, user_ids, filters, status="done")
         where.append(~uploaded)
         return _page(where, [JobRow.created_at.desc()], offset, limit)
 

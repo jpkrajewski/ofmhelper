@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 from redis.exceptions import RedisError
 
-from ofmhelpers.cache import QueueName, enqueue_to, get_redis
+from ofmhelpers.cache import JobQueue, QueueName, get_redis
 from ofmhelpers.config import settings
 from ofmhelpers.db.clone_ai_checks.schema import ReviewReason
 from ofmhelpers.db.clone_from_links import store as clone_from_links
@@ -202,8 +202,7 @@ class Generate(BaseModel):
     def _queue(self, api_key: str, params: dict[str, Any]) -> str:
         job_id = create_job(CloneLinksTask.RUN, params, actor=self.actor)
         try:
-            enqueue_to(
-                QueueName.CLONE_LINKS,
+            JobQueue(name=QueueName.CLONE_LINKS).put(
                 run_job,
                 (
                     job_id,

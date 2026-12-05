@@ -34,7 +34,7 @@ from ofmhelpers.features.clone_links.review import start_reviews
 from ofmhelpers.features.clone_links.stop import stopped
 from ofmhelpers.features.clone_pricing.loaders import clone_targets
 from ofmhelpers.features.clone_pricing.pricing import clip_duration
-from ofmhelpers.features.clone_pricing.targets import CloneTarget, clone_values
+from ofmhelpers.features.clone_pricing.targets import CloneTarget, CloneValues
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.integrations.ai_providers import tasks
 from ofmhelpers.integrations.ai_providers.errors import (
@@ -311,11 +311,11 @@ def run_clone_link(run: CloneLinkRun) -> list[ResultFile]:
     video, seconds = source.source_video, source.source_seconds
     duration = clip_duration(target.spec, seconds)
     target.spec.check(
-        clone_values(
-            target,
-            run.prompt,
-            run.resolution,
-            duration,
+        CloneValues(
+            target=target,
+            prompt=run.prompt,
+            resolution=run.resolution,
+            duration=duration,
             audio=run.audio,
             images=run.reference_images,
             video=video,

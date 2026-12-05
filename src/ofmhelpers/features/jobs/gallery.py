@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, ConfigDict
 
-from ofmhelpers.db.jobs.schema import Created
+from ofmhelpers.db.jobs.schema import Created, GalleryFilter, PageFilter
 from ofmhelpers.db.jobs.store import count_hidden_jobs, gallery_page
 lazy from ofmhelpers.db.jobs.schema import GalleryJobs
 
@@ -26,11 +26,15 @@ def gallery_jobs(ask: GalleryAsk) -> GalleryJobs:
         ask.offset,
         ask.limit,
         ask.readers,
-        hidden=ask.hidden,
-        reader=ask.reader,
-        by_use=ask.by_use,
-        created=ask.created,
-        not_uploaded=ask.not_uploaded,
+        GalleryFilter(
+            filters=PageFilter(
+                hidden=ask.hidden,
+                by_use=ask.by_use,
+                created=ask.created or Created(),
+                not_uploaded=ask.not_uploaded,
+            ),
+            reader=ask.reader,
+        ),
     )
 
 

@@ -11,7 +11,7 @@ from redis.exceptions import RedisError
 from rq.timeouts import JobTimeoutException
 
 from ofmhelpers.acting import Acting, Via, acting
-from ofmhelpers.cache import QueueName, enqueue_to, running_job
+from ofmhelpers.cache import JobQueue, QueueName, running_job
 from ofmhelpers.db.documents.jobs import GenerationRecord, JobMeta
 from ofmhelpers.db.jobs import store
 from ofmhelpers.db.jobs.schema import DownloadResult
@@ -176,8 +176,7 @@ def start_job(  # noqa: PLR0913
     at_front: bool = False,
 ) -> str:
     job_id = store.create_job(task, params, actor=actor)
-    enqueue_to(
-        queue or QueueName.DEFAULT,
+    JobQueue(name=queue or QueueName.DEFAULT).put(
         run_job,
         (job_id, run, {"job_id": job_id, **kwargs}),
         job_timeout=job_timeout,
@@ -226,7 +225,7 @@ def _requeue(job_id: str, fn: Callable[..., Any], kwargs: dict[str, Any]) -> Non
     running = running_job()
     queue = running.queue if running else QueueName.DEFAULT
     timeout = running.timeout if running else None
-    enqueue_to(queue, run_job, (job_id, fn, kwargs), job_timeout=timeout)
+    JobQueue(name=queue).put(run_job, (job_id, fn, kwargs), job_timeout=timeout)
     logger.info("job %s back in line on %s", job_id, queue.value)
 
 
@@ -235,7 +234,10 @@ def _queue_previews(job_id: str) -> None:
     if job is None:
         return
     try:
-        enqueue_to(QueueName.PREVIEWS, warm_previews, (job.id, job.local_paths()))
+        JobQueue(name=QueueName.PREVIEWS).put(
+            warm_previews,
+            (job.id, job.local_paths()),
+        )
     except RedisError:
         logger.warning("could not queue previews of job %s", job_id, exc_info=True)
 

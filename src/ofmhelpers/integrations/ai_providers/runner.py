@@ -25,8 +25,6 @@ lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_EXT: dict[OutputKind, str] = {OutputKind.IMAGE: "png", OutputKind.VIDEO: "mp4"}
-
 
 def _task_id(
     provider: Provider,
@@ -105,7 +103,9 @@ class ResultNames(BaseModel):
     kind: OutputKind
 
     def path(self, url: str, index: int) -> Path:
-        ext = Path(urlparse(url).path).suffix.lstrip(".") or _DEFAULT_EXT[self.kind]
+        ext = (
+            Path(urlparse(url).path).suffix.lstrip(".") or self.kind.default_extension()
+        )
         suffix = f"_{index}" if self.count > 1 else ""
         safe_id = "".join(c if c.isalnum() or c in "-_" else "_" for c in self.task_id)
         out_dir = Path(settings.aigen.out_dir)

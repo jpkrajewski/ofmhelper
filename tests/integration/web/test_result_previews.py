@@ -263,11 +263,15 @@ def test_a_finished_job_queues_its_previews_on_the_previews_queue(
     monkeypatch,
 ):
     queued = []
-    monkeypatch.setattr(
-        jobs_store,
-        "enqueue_to",
-        lambda queue, fn, args: queued.append((queue, fn, args)),
-    )
+
+    class Line:
+        def __init__(self, name):
+            self.name = name
+
+        def put(self, fn, args):
+            queued.append((self.name, fn, args))
+
+    monkeypatch.setattr(jobs_store, "JobQueue", Line)
     pic = _picture(tmp_path / "r.png", 8, 8)
 
     job_id = _done_job(pic)
@@ -279,7 +283,15 @@ def test_a_finished_job_queues_its_previews_on_the_previews_queue(
 
 def test_a_failed_job_queues_nothing(monkeypatch):
     queued = []
-    monkeypatch.setattr(jobs_store, "enqueue_to", lambda *a: queued.append(a))
+
+    class Line:
+        def __init__(self, name):
+            self.name = name
+
+        def put(self, *a):
+            queued.append(a)
+
+    monkeypatch.setattr(jobs_store, "JobQueue", Line)
     job_id = create_job("fake_ai", {"prompt": "p"})
 
     def boom():
@@ -407,11 +419,15 @@ def test_backfill_queues_only_jobs_missing_previews(tmp_path, monkeypatch, no_wa
     create_job("fake_ai", {"prompt": "still running"})
 
     queued = []
-    monkeypatch.setattr(
-        preview_backfill,
-        "enqueue_to",
-        lambda queue, fn, args: queued.append(args[0]),
-    )
+
+    class Line:
+        def __init__(self, name):
+            self.name = name
+
+        def put(self, _fn, args):
+            queued.append(args[0])
+
+    monkeypatch.setattr(preview_backfill, "JobQueue", Line)
 
     assert preview_backfill.backfill() == 1
     assert queued == [old]

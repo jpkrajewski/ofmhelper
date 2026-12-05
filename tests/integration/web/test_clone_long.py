@@ -1401,11 +1401,15 @@ def test_recovery_leaves_a_running_long_clone_to_its_own_sweep(tmp_path, monkeyp
     )
     _remember(job_id, 0, "t1")
     queued: list[str] = []
-    monkeypatch.setattr(
-        recovery,
-        "enqueue_to",
-        lambda _queue, _run, args, job_timeout=None: queued.append(args[0]),
-    )
+
+    class Line:
+        def __init__(self, name) -> None:
+            self.name = name
+
+        def put(self, _run, args, **_options) -> None:
+            queued.append(args[0])
+
+    monkeypatch.setattr(recovery, "JobQueue", Line)
 
     assert recovery.run_recovery_once()[job_id] == "swept"
 
@@ -1735,6 +1739,15 @@ def test_a_red_first_piece_made_again_comes_back_green(client, tmp_path):
     assert green.green > green.red
 
 
+class _DownLine:
+    def __init__(self, name: Any) -> None:
+        self.name = name
+
+    def put(self, *args: Any, **kwargs: Any) -> None:
+        msg = "the queue is down"
+        raise RedisError(msg)
+
+
 def _queue_down(*args: Any, **kwargs: Any) -> None:
     msg = "the queue is down"
     raise RedisError(msg)
@@ -1783,7 +1796,7 @@ def test_a_first_step_that_cannot_be_queued_fails_the_run_and_the_sweep_leaves_i
     monkeypatch,
 ):
     wire = _wire(monkeypatch, tmp_path)
-    monkeypatch.setattr(clone_long_handlers, "enqueue_to", _queue_down)
+    monkeypatch.setattr(clone_long_handlers, "JobQueue", _DownLine)
     crashing = _crashing()
 
     answer = _post(crashing, _clip(tmp_path / "long.mp4", 3))

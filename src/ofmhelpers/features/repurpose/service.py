@@ -4,7 +4,7 @@ import logging
 import secrets
 from pathlib import Path
 
-from ofmhelpers.cache import QueueName, enqueue_to
+from ofmhelpers.cache import JobQueue, QueueName
 from ofmhelpers.config import settings
 from ofmhelpers.db.drive_uploads import store as upload_store
 from ofmhelpers.db.jobs.store import (
@@ -218,8 +218,7 @@ def start(
         job_id = create_job(TASK, {"dir": str(job_dir), **params}, actor=actor)
         if form.creator is not None:
             set_job_creator(job_id, form.creator)
-        enqueue_to(
-            QueueName.MEDIA,
+        JobQueue(name=QueueName.MEDIA).put(
             run_job,
             (
                 job_id,

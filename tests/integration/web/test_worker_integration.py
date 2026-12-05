@@ -15,7 +15,6 @@ from ofmhelpers.cache import (
     QueueName,
     active_job_ids,
     enqueue,
-    enqueue_to,
     get_queue,
     get_redis,
 )
@@ -130,8 +129,7 @@ def test_configured_worker_emits_one_json_record_after_a_real_fork(tmp_path):
 
 def _queue_run(queue: str) -> tuple[str, str]:
     job_id = create_job("clone_links", {})
-    rq_job = enqueue_to(
-        queue,
+    rq_job = JobQueue(name=queue).put(
         run_job,
         (job_id, worker_tasks.make_result, {"name": "out.mp4"}),
     )

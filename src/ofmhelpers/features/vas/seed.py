@@ -17,7 +17,7 @@ from ofmhelpers.db.documents.jobs import (
     JobStatus,
     TaskStatus,
 )
-from ofmhelpers.db.jobs.schema import Job, RecordedJob
+from ofmhelpers.db.jobs.schema import Job, PageFilter, RecordedJob
 from ofmhelpers.db.jobs.store import add_recorded, delete_recorded, list_jobs_page
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, User
@@ -101,7 +101,8 @@ def _team(va: User) -> frozenset[str]:
 
 
 def _real(task: str, team: frozenset[str]) -> list[Job]:
-    found = list_jobs_page({task}, 0, vas_constants().sources, team, status="done").jobs
+    done = PageFilter(status="done")
+    found = list_jobs_page({task}, 0, vas_constants().sources, team, done).jobs
     jobs_2: list[Job] = []
     for job in found:
         if not job.id.startswith(PREFIX) and job.result:

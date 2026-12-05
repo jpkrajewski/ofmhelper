@@ -271,21 +271,3 @@ def enqueue(
         kwargs,
         job_timeout=job_timeout,
     )
-
-
-def enqueue_to(  # noqa: PLR0913
-    queue: QueueName,
-    fn: Callable[..., Any],
-    args: tuple[Any, ...] = (),
-    kwargs: dict[str, Any] | None = None,
-    job_timeout: int | None = None,
-    *,
-    at_front: bool = False,
-) -> Job | None:
-    return JobQueue(name=queue).put(
-        fn,
-        args,
-        kwargs,
-        job_timeout=job_timeout,
-        at_front=at_front,
-    )

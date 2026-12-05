@@ -7,7 +7,7 @@ from pathlib import Path
 
 from rq.timeouts import JobTimeoutException
 
-from ofmhelpers.cache import QueueName, active_job_ids, enqueue_to
+from ofmhelpers.cache import JobQueue, QueueName, active_job_ids
 from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.store import get_job, record_failure
 from ofmhelpers.features.account.keys import Keys
@@ -167,8 +167,7 @@ def run_long_clone(
 
 
 def queue_step(job_id: str, api_key: str, assets_root: str) -> None:
-    enqueue_to(
-        QueueName.DEFAULT,
+    JobQueue(name=QueueName.DEFAULT).put(
         run_job,
         (
             job_id,

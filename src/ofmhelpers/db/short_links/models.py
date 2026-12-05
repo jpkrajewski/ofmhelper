@@ -1,11 +1,21 @@
 # Copyright (C) 2026 jpkrajewski
 
 from collections.abc import Callable, Mapping
+from datetime import datetime
 from typing import Any, Self
 from urllib.parse import urlencode
 lazy from datetime import date
 
-from pydantic import BaseModel, Field, HttpUrl, JsonValue, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    JsonValue,
+    field_validator,
+    model_validator,
+)
 
 from ofmhelpers.db.short_links.catalog import (
     DayStat,
@@ -296,15 +306,29 @@ class AssignLinkCreator(SelectedLinks):
 
 
 class SelfLink(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     remote_id: str | None = None
     slug: str
     domain: str
     url: str
     destination: str
-    active: bool
+    active: bool = Field(validation_alias=AliasChoices("active", "status"))
     adult: bool | None = None
     created_at: float | None = None
+
+    @field_validator("active", mode="before")
+    @classmethod
+    def _active(cls, value: str | int) -> bool:
+        return value is True or value == LinkStatus.ACTIVE
+
+    @field_validator("created_at", mode="before")
+    @classmethod
+    def _epoch(cls, value: datetime | float | None) -> float | None:
+        if isinstance(value, datetime):
+            return value.timestamp()
+        return value
 
     def as_remote(self) -> RemoteLink:
         return RemoteLink.model_validate(self.model_dump(exclude={"id"}))

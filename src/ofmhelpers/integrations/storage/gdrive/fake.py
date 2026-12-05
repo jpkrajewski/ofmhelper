@@ -39,7 +39,7 @@ from ofmhelpers.integrations.storage.models import (
 
 
 class FakeItem(BaseModel):
-    id: str
+    id: str = ""
     name: str
     mime_type: str = documents_constants().folder_mime
     parents: list[str] = Field(default_factory=list)
@@ -103,32 +103,11 @@ class FakeDrive(StorageClient):
                 fh.write(state.model_dump_json())
 
     @staticmethod
-    def _new(  # noqa: PLR0913
-        state: FakeDriveState,
-        name: str,
-        parents: list[str],
-        owner: str,
-        mime_type: str = documents_constants().folder_mime,
-        *,
-        has_thumbnail: bool = False,
-        created_time: datetime | None = None,
-        size: int | None = None,
-        sheet: DriveSheet | None = None,
-    ) -> FakeItem:
+    def _new(state: FakeDriveState, item: FakeItem) -> FakeItem:
         number = state.next_id
         state.next_id += 1
-        item = FakeItem(
-            id=f"fake{number:08d}",
-            created=number,
-            name=name,
-            parents=parents,
-            owner=owner,
-            mime_type=mime_type,
-            has_thumbnail=has_thumbnail,
-            created_time=created_time or datetime.now(UTC),
-            size=size,
-            sheet=sheet,
-        )
+        item.id = f"fake{number:08d}"
+        item.created = number
         state.items[item.id] = item
         return item
 
@@ -278,7 +257,10 @@ class FakeDrive(StorageClient):
                 msg = f"Creating {name!r}: Drive refused (fake outage)"
                 raise DriveError(msg)
             self._live(state, parent_id, f"Creating {name!r}")
-            made = self._new(state, name=name, parents=[parent_id], owner=owner)
+            made = self._new(
+                state,
+                FakeItem(name=name, parents=[parent_id], owner=owner),
+            )
             return DriveFolder(id=made.id, name=made.name)
 
     @override
@@ -333,11 +315,13 @@ class FakeDrive(StorageClient):
             self._live(state, parent_id, f"Making the sheet {name!r}")
             made = self._new(
                 state,
-                name=name,
-                mime_type=gdrive_constants().models_sheet_mime,
-                parents=[parent_id],
-                owner=owner,
-                sheet=read_xlsx(content),
+                FakeItem(
+                    name=name,
+                    mime_type=gdrive_constants().models_sheet_mime,
+                    parents=[parent_id],
+                    owner=owner,
+                    sheet=read_xlsx(content),
+                ),
             )
             return self._as_file(made)
 
@@ -404,11 +388,13 @@ class FakeDrive(StorageClient):
                 raise DriveError(msg)
             made = self._new(
                 state,
-                name=name,
-                mime_type=mime_type,
-                parents=[parent_id],
-                owner=owner,
-                size=size,
+                FakeItem(
+                    name=name,
+                    mime_type=mime_type,
+                    parents=[parent_id],
+                    owner=owner,
+                    size=size,
+                ),
             )
             return self._as_file(made)
 
@@ -430,9 +416,11 @@ class FakeDrive(StorageClient):
                 return item_id
             made = self._new(
                 state,
-                name=name,
-                parents=[parent] if parent else [],
-                owner=owner,
+                FakeItem(
+                    name=name,
+                    parents=[parent] if parent else [],
+                    owner=owner,
+                ),
             )
             if item_id is not None:
                 del state.items[made.id]
@@ -456,13 +444,15 @@ class FakeDrive(StorageClient):
         with self._state() as state:
             return self._new(
                 state,
-                name=name,
-                mime_type=mime_type,
-                parents=[parent],
-                owner=owner,
-                has_thumbnail=thumbnail,
-                created_time=created or datetime.now(UTC),
-                size=size,
+                FakeItem(
+                    name=name,
+                    mime_type=mime_type,
+                    parents=[parent],
+                    owner=owner,
+                    has_thumbnail=thumbnail,
+                    created_time=created or datetime.now(UTC),
+                    size=size,
+                ),
             ).id
 
     def add_sheet(
@@ -481,11 +471,13 @@ class FakeDrive(StorageClient):
                     return item.id
             return self._new(
                 state,
-                name=name,
-                mime_type=gdrive_constants().models_sheet_mime,
-                parents=[parent],
-                owner=owner,
-                sheet=content,
+                FakeItem(
+                    name=name,
+                    mime_type=gdrive_constants().models_sheet_mime,
+                    parents=[parent],
+                    owner=owner,
+                    sheet=content,
+                ),
             ).id
 
     @override
