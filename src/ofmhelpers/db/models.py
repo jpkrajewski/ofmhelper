@@ -2,8 +2,8 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
 
+from pydantic import JsonValue
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -24,10 +24,21 @@ from sqlalchemy import (
     text,
     true,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, column_property, mapped_column
 
+from ofmhelpers.db.documents.audit_log import AuditCell
+from ofmhelpers.db.documents.clone_ai_checks import Glitch
+from ofmhelpers.db.documents.distribution import ModelPreset
+from ofmhelpers.db.documents.drive_folders import AccountScan
+from ofmhelpers.db.documents.farm_macs import MacHealth
+from ofmhelpers.db.documents.jobs import JobMeta, JobPreview
+from ofmhelpers.db.documents.phone_revisions import PhoneSnapshot
+from ofmhelpers.db.documents.report_runs import ReportMarks
+from ofmhelpers.db.documents.short_links import Usage
+from ofmhelpers.db.documents.tracked_accounts import AccountMetrics, AccountProfile
 from ofmhelpers.db.encrypted import EncryptedText
+from ofmhelpers.db.farm_keys.keys import FarmKeyText
+from ofmhelpers.db.json_column import PydanticJSONB
 
 
 class Base(DeclarativeBase):
@@ -302,7 +313,10 @@ class ReportRunRow(Base):
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     ran_at: Mapped[float] = mapped_column(Float, nullable=False)
     sent: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    marks: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    marks: Mapped[ReportMarks] = mapped_column(
+        PydanticJSONB(ReportMarks),
+        nullable=False,
+    )
 
 
 class ChatWebhookRow(Base):
@@ -329,14 +343,24 @@ class JobRow(Base):
     created_at: Mapped[float] = mapped_column(Float, nullable=False)
     finished_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    params: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
-    result: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
-    preview: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
-    hidden_at: Mapped[float | None] = mapped_column(Float, nullable=True)
-    meta: Mapped[dict[str, Any]] = mapped_column(
-        JSONB,
+    params: Mapped[dict[str, JsonValue]] = mapped_column(
+        PydanticJSONB(dict[str, JsonValue]),
         nullable=False,
         default=dict,
+    )
+    result: Mapped[JsonValue] = mapped_column(
+        PydanticJSONB(JsonValue),
+        nullable=True,
+    )
+    preview: Mapped[JobPreview | None] = mapped_column(
+        PydanticJSONB(JobPreview),
+        nullable=True,
+    )
+    hidden_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    meta: Mapped[JobMeta] = mapped_column(
+        PydanticJSONB(JobMeta),
+        nullable=False,
+        default=JobMeta,
         server_default=text("'{}'::jsonb"),
     )
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
@@ -447,7 +471,10 @@ class WatchedProfileRow(Base):
     scanned_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     claimed_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    result: Mapped[dict[str, JsonValue] | None] = mapped_column(
+        PydanticJSONB(dict[str, JsonValue]),
+        nullable=True,
+    )
 
     __table_args__ = (Index("ix_watched_profiles_group_name", "group_name"),)
 
@@ -526,8 +553,14 @@ class TrackedAccountRow(Timestamps, Authored, Base):
         server_default="0",
     )
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    profile: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
-    metrics: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    profile: Mapped[AccountProfile | None] = mapped_column(
+        PydanticJSONB(AccountProfile),
+        nullable=True,
+    )
+    metrics: Mapped[AccountMetrics | None] = mapped_column(
+        PydanticJSONB(AccountMetrics),
+        nullable=True,
+    )
     covered_since: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     __table_args__ = (
@@ -579,7 +612,10 @@ class AccountSnapshotRow(Base):
     )
     taken_at: Mapped[float] = mapped_column(Float, nullable=False)
     followers: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    metrics: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    metrics: Mapped[AccountMetrics] = mapped_column(
+        PydanticJSONB(AccountMetrics),
+        nullable=False,
+    )
 
     __table_args__ = (
         Index("ix_account_snapshots_account_id_taken_at", "account_id", "taken_at"),
@@ -680,7 +716,10 @@ class DriveAccountFolderRow(Base):
     updated_at: Mapped[float] = mapped_column(Float, nullable=False)
     root_folder_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     posted_folder_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    scan: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    scan: Mapped[AccountScan | None] = mapped_column(
+        PydanticJSONB(AccountScan),
+        nullable=True,
+    )
     scanned_at: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
@@ -759,7 +798,10 @@ class IdempotencyKeyRow(Base):
     fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     response_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    response_body: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    response_body: Mapped[JsonValue] = mapped_column(
+        PydanticJSONB(JsonValue),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -882,7 +924,10 @@ class LinkSyncRow(Base):
     synced_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     claimed_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    usage: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    usage: Mapped[Usage | None] = mapped_column(
+        PydanticJSONB(Usage),
+        nullable=True,
+    )
 
 
 class SelfLinkDomainRow(Timestamps, Authored, Base):
@@ -937,11 +982,17 @@ class CloneAiCheckRow(Base):
     file_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     video: Mapped[str] = mapped_column(Text, nullable=False)
     video_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
-    stills_at: Mapped[list[float]] = mapped_column(JSONB, nullable=False)
+    stills_at: Mapped[list[float]] = mapped_column(
+        PydanticJSONB(list[float]),
+        nullable=False,
+    )
     frame_px: Mapped[int] = mapped_column(Integer, nullable=False)
     verdict: Mapped[str | None] = mapped_column(String(16), nullable=True)
     glitch_percent: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    glitches: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    glitches: Mapped[list[Glitch]] = mapped_column(
+        PydanticJSONB(list[Glitch]),
+        nullable=False,
+    )
     reasoning: Mapped[str] = mapped_column(Text, nullable=False)
     provider: Mapped[str] = mapped_column(String(64), nullable=False)
     model: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -1010,7 +1061,10 @@ class VideoJobRow(Timestamps, Base):
         primary_key=True,
     )
     state: Mapped[str] = mapped_column(Text, nullable=False)
-    plan: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    plan: Mapped[JsonValue] = mapped_column(
+        PydanticJSONB(JsonValue),
+        nullable=True,
+    )
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -1075,7 +1129,10 @@ class PicturePresetRow(Timestamps, Authored, Base):
     )
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
-    images: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    images: Mapped[list[str]] = mapped_column(
+        PydanticJSONB(list[str]),
+        nullable=False,
+    )
     aspect_ratio: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     __table_args__ = (
@@ -1114,7 +1171,10 @@ class PhoneRevisionRow(Base):
     )
     txid: Mapped[int] = mapped_column(BigInteger, nullable=False)
     change: Mapped[str] = mapped_column(Text, nullable=False)
-    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    snapshot: Mapped[PhoneSnapshot] = mapped_column(
+        PydanticJSONB(PhoneSnapshot),
+        nullable=False,
+    )
 
     __table_args__ = (
         UniqueConstraint(
@@ -1150,7 +1210,10 @@ class AuditLogRow(Base):
         nullable=False,
         server_default=text("txid_current()"),
     )
-    changes: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    changes: Mapped[dict[str, AuditCell]] = mapped_column(
+        PydanticJSONB(dict[str, AuditCell]),
+        nullable=False,
+    )
 
     __table_args__ = (
         CheckConstraint("op IN ('INSERT', 'UPDATE', 'DELETE')", name="ck_audit_log_op"),
@@ -1225,7 +1288,10 @@ class DistributionPresetRow(Timestamps, Authored, Base):
         nullable=False,
     )
     key: Mapped[str] = mapped_column(Text, nullable=False)
-    data: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    data: Mapped[ModelPreset] = mapped_column(
+        PydanticJSONB(ModelPreset),
+        nullable=False,
+    )
     link_id: Mapped[int | None] = mapped_column(
         ForeignKey("short_links.id", ondelete="SET NULL"),
         nullable=True,
@@ -1281,3 +1347,181 @@ class DistributionPostRow(Base):
         Index("ix_distribution_posts_channel_status", "channel_id", "status"),
         Index("ix_distribution_posts_file_status", "file_id", "status"),
     )
+
+
+class FarmMacRow(Base):
+    __tablename__ = "farm_macs"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    transport: Mapped[str] = mapped_column(Text, nullable=False)
+    public_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ticket_key: Mapped[str] = mapped_column(
+        FarmKeyText,
+        nullable=False,
+        deferred=True,
+    )
+    identity_sig: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default="",
+    )
+    revision: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default="0",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    enrolled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    last_seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    health: Mapped[MacHealth | None] = mapped_column(
+        PydanticJSONB(MacHealth),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'active', 'revoked')",
+            name="ck_farm_macs_status",
+        ),
+        CheckConstraint(
+            "transport IN ('ssh', 'frp', 'wireguard')",
+            name="ck_farm_macs_transport",
+        ),
+        CheckConstraint("seq BETWEEN 1 AND 250", name="ck_farm_macs_seq"),
+        UniqueConstraint("seq", name="uq_farm_macs_seq"),
+        Index(
+            "uq_farm_macs_public_key",
+            "public_key",
+            unique=True,
+            postgresql_where=text("public_key IS NOT NULL"),
+        ),
+    )
+
+
+class FarmEnrollCodeRow(Base):
+    __tablename__ = "farm_enroll_codes"
+
+    code_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    mac_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey("farm_macs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    __table_args__ = (Index("ix_farm_enroll_codes_mac", "mac_id"),)
+
+
+class FarmHandoffRow(Base):
+    __tablename__ = "farm_handoffs"
+
+    code_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    mac_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey("farm_macs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        Index("ix_farm_handoffs_user", "user_id"),
+        Index("ix_farm_handoffs_mac", "mac_id"),
+    )
+
+
+class FarmSessionRow(Base):
+    __tablename__ = "farm_sessions"
+
+    id_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    credential_stamp: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default="",
+    )
+    client_address: Mapped[str] = mapped_column(Text, nullable=False)
+    user_agent: Mapped[str] = mapped_column(Text, nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        Index("ix_farm_sessions_user", "user_id"),
+        Index("ix_farm_sessions_expires", "expires_at"),
+    )
+
+
+class FarmAuditRow(Base):
+    __tablename__ = "farm_audit"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    happened_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    user_email: Mapped[str] = mapped_column(Text, nullable=False)
+    mac_id: Mapped[str] = mapped_column(Text, nullable=False)
+    method: Mapped[str] = mapped_column(Text, nullable=False)
+    path: Mapped[str] = mapped_column(Text, nullable=False)
+    client_address: Mapped[str] = mapped_column(Text, nullable=False)
+    websocket: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=false(),
+    )
+
+    __table_args__ = (Index("ix_farm_audit_happened", "happened_at"),)

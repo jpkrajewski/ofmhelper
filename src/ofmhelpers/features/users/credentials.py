@@ -6,6 +6,7 @@ import time
 from ofmhelpers.config import settings
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, normalized_email
+from ofmhelpers.features.users.errors import PasswordRejectedError, WrongPasswordError
 from ofmhelpers.integrations.signin.passwords import (
     hash_password,
     link_hash,
@@ -13,12 +14,6 @@ from ofmhelpers.integrations.signin.passwords import (
     verify_password,
 )
 lazy from ofmhelpers.db.users.schema import User
-
-
-class PasswordRejectedError(ValueError): ...
-
-
-class WrongPasswordError(PasswordRejectedError): ...
 
 
 def _is_admin_password(password: str) -> bool:
@@ -47,7 +42,11 @@ def password_sign_in(email: str, password: str) -> User | None:
 
 
 def _vas_of(owner_id: int) -> list[User]:
-    return [va for va in users.vas_of(owner_id) if va.has_password]
+    items: list[User] = []
+    for assistant in users.vas_of(owner_id):
+        if assistant.has_password:
+            items.append(assistant)
+    return items
 
 
 def va_sign_in(employer_email: str, password: str) -> User | None:
@@ -57,7 +56,10 @@ def va_sign_in(employer_email: str, password: str) -> User | None:
     if not vas:
         verify_password(password, "")
         return None
-    found = [va for va in vas if verify_password(password, users.password_hash(va.id))]
+    found = []
+    for vas_item in vas:
+        if verify_password(password, users.password_hash(vas_item.id)):
+            found.append(vas_item)
     return users.admit(found[0]) if found else None
 
 
@@ -74,7 +76,7 @@ def _free_for(owner_id: int, user_id: int | None, password: str) -> str:
 
 
 def check_va_password(owner_id: int, password: str) -> None:
-    _free_for(owner_id, None, password)
+    _free_for(owner_id, user_id=None, password=password)
 
 
 def set_va_password(user_id: int, owner_id: int, password: str) -> None:

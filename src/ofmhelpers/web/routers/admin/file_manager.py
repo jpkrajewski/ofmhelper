@@ -11,7 +11,7 @@ from ofmhelpers.features.assets.models import FileUpload, MediaUpload
 from ofmhelpers.features.assets.store import strip_asset_hash_prefix
 from ofmhelpers.features.clone_links.constants import CloneLinksTask
 from ofmhelpers.features.files import disk, library
-from ofmhelpers.features.files.disk import DEFAULT_ROOT
+from ofmhelpers.features.files.constants import files_constants
 from ofmhelpers.features.files.library import UPLOADS, Library, Section
 from ofmhelpers.features.forms import FormModel
 from ofmhelpers.web.access import Area
@@ -53,14 +53,14 @@ FormText = Annotated[str, Form()]
 class DiskUploadForm(FormModel):
     files: list[FileUpload]
     path: str = ""
-    root: str = DEFAULT_ROOT
+    root: str = files_constants().default_root
 
 
 def _asset(user_id: int, path: str) -> Path:
     return library.asset(user_id, path)
 
 
-def _disk_file(path: str, root: str = DEFAULT_ROOT) -> Path:
+def _disk_file(path: str, root: str = files_constants().default_root) -> Path:
     return disk.file(root, path)
 
 
@@ -97,7 +97,7 @@ def files_page(
 
 
 @router.get("/assets/{user_id}")
-def asset_file(found: Asset, download: bool = False) -> Response:  # noqa: FBT001, FBT002
+def asset_file(found: Asset, *, download: bool = False) -> Response:
     name = strip_asset_hash_prefix(found.name)
     return _attachment(found, name) if download else media_response(found, name)
 
@@ -123,7 +123,7 @@ def asset_upload(
 
 
 @router.get("/runs/{job_id}/{index}")
-def run_file(job_id: str, index: int, download: bool = False) -> Response:  # noqa: FBT001, FBT002
+def run_file(job_id: str, index: int, *, download: bool = False) -> Response:
     found = library.run_file(job_id, index)
     return _attachment(found, found.name) if download else media_response(found)
 
@@ -149,7 +149,11 @@ def disk_upload(form: Annotated[DiskUploadForm, Form()]) -> Response:
 
 
 @router.get("/disk")
-def browse(request: Request, root: str = DEFAULT_ROOT, path: str = "") -> Response:
+def browse(
+    request: Request,
+    root: str = files_constants().default_root,
+    path: str = "",
+) -> Response:
     return render(request, "file_manager_disk.html", dict(disk.folder(root, path)))
 
 
@@ -169,14 +173,22 @@ def download(found: DiskFile) -> Response:
 
 
 @router.post("/delete")
-def delete_one(path: FormText, root: FormText = DEFAULT_ROOT) -> Response:
+def delete_one(
+    path: FormText,
+    root: FormText = "",
+) -> Response:
+    root = root or files_constants().default_root
     parent = disk.delete_one(root, path)
     query = urlencode({"root": root, "path": parent})
     return see_other(f"/file-manager/disk?{query}")
 
 
 @router.post("/delete-all")
-def delete_all(path: FormText = "", root: FormText = DEFAULT_ROOT) -> Response:
+def delete_all(
+    path: FormText = "",
+    root: FormText = "",
+) -> Response:
+    root = root or files_constants().default_root
     disk.delete_all(root, path)
     query = urlencode({"root": root, "path": path})
     return see_other(f"/file-manager/disk?{query}")

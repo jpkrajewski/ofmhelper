@@ -11,8 +11,9 @@ from spoof_draws import drawn_step
 from ofmhelpers.cache import QueueName
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.devices.models import DeviceFields, LoginFields
+from ofmhelpers.db.documents.jobs import GenerationRecord, JobMeta
 from ofmhelpers.db.drive_uploads import store as upload_store
-from ofmhelpers.db.jobs.schema import GenerationRecord, JobCost, JobMeta
+from ofmhelpers.db.jobs.schema import JobCost
 from ofmhelpers.db.jobs.store import (
     create_job,
     get_job,
@@ -49,10 +50,14 @@ def roots(tmp_path, monkeypatch):
 def queued(monkeypatch):
     calls: list[tuple[QueueName, dict]] = []
 
-    def enqueue_to(queue, _run_job, args, **_options):
-        calls.append((queue, args[2]))
+    class Line:
+        def __init__(self, name):
+            self.name = name
 
-    monkeypatch.setattr(repurpose, "enqueue_to", enqueue_to)
+        def put(self, _run_job, args, **_options):
+            calls.append((self.name, args[2]))
+
+    monkeypatch.setattr(repurpose, "JobQueue", Line)
     return calls
 
 

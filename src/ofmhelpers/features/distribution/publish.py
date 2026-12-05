@@ -13,7 +13,9 @@ from ofmhelpers.config import settings
 from ofmhelpers.db.distribution import store
 from ofmhelpers.db.distribution.schema import Channel, Post, PostKind, PostStatus
 from ofmhelpers.features.assets.store import uploads_root
+from ofmhelpers.features.distribution.constants import distribution_constants
 from ofmhelpers.features.distribution.presets import preset_of
+from ofmhelpers.features.jobs.constants import jobs_constants
 from ofmhelpers.features.refusals import NotFoundError
 from ofmhelpers.features.storage.client import storage_of
 from ofmhelpers.integrations.pinterest import (
@@ -31,9 +33,6 @@ lazy from ofmhelpers.features.storage.service import StorageServiceReview
 logger = logging.getLogger(__name__)
 
 TASK = "pinterest"
-NO_POST = "No such post"
-NOT_CLAIMED = "This post is not being pinned (it was retried meanwhile)"
-NO_MODEL = "This file's model has no preset"
 
 
 class PublishedPin(BaseModel):
@@ -50,18 +49,18 @@ def publish_post(*, post_id: int, job_id: str = "") -> PublishedPin:  # noqa: AR
     repo = store.repository()
     post = repo.post(post_id)
     if post is None:
-        raise NotFoundError(NO_POST)
-    if post.status is PostStatus.published and post.remote_id:
+        raise NotFoundError(distribution_constants().no_post)
+    if post.status is PostStatus.PUBLISHED and post.remote_id:
         return PublishedPin(
             post_id=post.id,
             pin_id=post.remote_id,
             url=pin_url(post.remote_id),
         )
-    if post.status is not PostStatus.publishing:
-        raise NotFoundError(NOT_CLAIMED)
+    if post.status is not PostStatus.PUBLISHING:
+        raise NotFoundError(distribution_constants().not_claimed)
     channel = repo.channel(post.channel_id)
     if channel is None:
-        raise NotFoundError(NO_POST)
+        raise NotFoundError(distribution_constants().no_post)
     with logfire.span(
         "pinterest pin @{account}",
         account=channel.account_name,
@@ -87,8 +86,8 @@ def _publish(
     repo = store.repository()
     model = preset_of(channel.user_id, post.preset)
     if model is None:
-        repo.failed(post.id, NO_MODEL)
-        raise NotFoundError(NO_MODEL)
+        repo.failed(post.id, distribution_constants().no_model)
+        raise NotFoundError(distribution_constants().no_model)
     here = uploads_root() / "distribution" / str(post.id)
     start = time.monotonic()
     try:
@@ -135,7 +134,7 @@ def _publish(
         )
         raise
     except Exception as exc:
-        repo.failed(post.id, str(exc) or type(exc).__name__)
+        repo.failed(post.id, str(exc) or jobs_constants().fallback)
         logger.warning(
             "pinterest @%s: %s failed (try %s): %s",
             channel.account_name,
@@ -161,14 +160,14 @@ def _publish(
 
 
 def _pause_if_failing(channel: Channel) -> None:
-    n = settings.distribution.failures_before_pause
-    if store.repository().failed_in_a_row(channel.id, n):
+    failures_before_pause = settings.distribution.failures_before_pause
+    if store.repository().failed_in_a_row(channel.id, failures_before_pause):
         wait_s = settings.distribution.rate_limit_pause_s
         store.repository().set_resume(channel.id, time.time() + wait_s)
         logger.warning(
             "pinterest @%s: last %s pins failed, account waits %.0f s",
             channel.account_name,
-            n,
+            failures_before_pause,
             wait_s,
         )
 
@@ -194,7 +193,7 @@ def _download(review: StorageServiceReview, post: Post, here: Path) -> Path:
 
 def _media(client: PinterestClient, path: Path, kind: PostKind, here: Path) -> Media:
     timeout_s = settings.distribution.ffmpeg_timeout_s
-    if kind is PostKind.image:
+    if kind is PostKind.IMAGE:
         with Image.open(path) as im:
             width, height = im.size
         upload_id = client.upload(path)

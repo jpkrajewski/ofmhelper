@@ -9,13 +9,15 @@ from pydantic import BaseModel
 from ofmhelpers.cache import JobQueue, QueueName
 from ofmhelpers.cache.lock import locked
 from ofmhelpers.config import settings
+from ofmhelpers.db.documents.drive_folders import DriveFile
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.drive_folders.models import DriveBoard, DriveCard
-from ofmhelpers.db.drive_folders.schema import DriveFile
-from ofmhelpers.db.jobs.schema import Job, JobStatus
+from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.db.jobs.store import list_batch
 from ofmhelpers.db.users.store import refresh_token
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.refusals import NotFoundError, RefusedError
+from ofmhelpers.features.threads.constants import threads_constants
 from ofmhelpers.features.threads.tasks import (
     TASK,
     Pictures,
@@ -24,11 +26,7 @@ from ofmhelpers.features.threads.tasks import (
 )
 lazy from ofmhelpers.features.storage.service import StorageServiceFolders
 
-NO_FOLDER = "No such account folder"
-NO_REEL = "No such reel"
-NO_PICTURE = "No such picture"
 NO_DRIVE = "Connect Google Drive first"
-_START_LOCK_S = 10
 
 
 class ReelPictures(BaseModel):
@@ -38,15 +36,15 @@ class ReelPictures(BaseModel):
 
     @property
     def making(self) -> bool:
-        return self.job is not None and self.job.status is JobStatus.running
+        return self.job is not None and self.job.status is JobStatus.RUNNING
 
     @property
     def failed(self) -> bool:
-        return self.job is not None and self.job.status is JobStatus.failed
+        return self.job is not None and self.job.status is JobStatus.FAILED
 
     @staticmethod
     def made_of(job: Job | None) -> Pictures | None:
-        if job is None or job.status is not JobStatus.done:
+        if job is None or job.status is not JobStatus.DONE:
             return None
         return Pictures.model_validate(job.result)
 
@@ -58,7 +56,7 @@ class ReelPictures(BaseModel):
     def place(self) -> float:
         if self.job is None:
             return 3e10
-        group = {JobStatus.running: 0, JobStatus.done: 1, JobStatus.failed: 2}
+        group = {JobStatus.RUNNING: 0, JobStatus.DONE: 1, JobStatus.FAILED: 2}
         when = self.job.finished_at or self.job.created_at
         return group[self.job.status] * 1e10 - when
 
@@ -102,8 +100,8 @@ class Threads:
         for card in cards.cards:
             jobs = list_batch(TASK, str(card.target.login_id), str(uid))
             progress[card.target.login_id] = ThreadsProgress(
-                making=sum(1 for job in jobs if job.status is JobStatus.running),
-                made=sum(1 for job in jobs if job.status is JobStatus.done),
+                making=sum(1 for job in jobs if job.status is JobStatus.RUNNING),
+                made=sum(1 for job in jobs if job.status is JobStatus.DONE),
             )
         return PhoneCards(board=cards, progress=progress)
 
@@ -117,31 +115,37 @@ class Threads:
             None,
         )
         if found is None or not found.account_folder_id:
-            raise NotFoundError(NO_FOLDER)
+            raise NotFoundError(threads_constants().no_folder)
         return found
 
     def _all_jobs(self) -> list[Job]:
         return list_batch(TASK, str(self.login_id), str(self.uid))
 
     def _jobs(self) -> MappingProxyType[str, Job]:
-        return MappingProxyType({job.params["key"]: job for job in self._all_jobs()})
+        mapping = {}
+        for job in self._all_jobs():
+            mapping[job.params["key"]] = job
+        return MappingProxyType(mapping)
 
     def open(self) -> ThreadsFolder:
         card = self._card()
         jobs = self._jobs()
         line = JobQueue(name=QueueName.MEDIA).line()
-        reels = [
-            ReelPictures(
-                reel=f,
-                job=jobs.get(f.id),
-                ahead=line.ahead(jobs[f.id].id) if f.id in jobs else None,
-            )
-            for f in card.scan.posted
-            if f.kind == "video"
-        ]
+        reels = []
+        for posted_item in card.scan.posted:
+            if posted_item.kind == "video":
+                reels.append(
+                    ReelPictures(
+                        reel=posted_item,
+                        job=jobs.get(posted_item.id),
+                        ahead=line.ahead(jobs[posted_item.id].id)
+                        if posted_item.id in jobs
+                        else None,
+                    ),
+                )
         return ThreadsFolder(
             card=card,
-            reels=sorted(reels, key=lambda r: r.place),
+            reels=sorted(reels, key=lambda reel_item: reel_item.place),
             connected=bool(refresh_token(self.uid)),
         )
 
@@ -152,13 +156,13 @@ class Threads:
             None,
         )
         if reel is None:
-            raise NotFoundError(NO_REEL)
+            raise NotFoundError(threads_constants().no_reel)
         if not refresh_token(self.uid):
             raise RefusedError(NO_DRIVE)
         lock = f"threads:start:{self.uid}:{self.login_id}:{key}"
-        with locked(lock, _START_LOCK_S):
+        with locked(lock, threads_constants().start_lock_s):
             latest = self._jobs().get(key)
-            if latest is not None and latest.status is JobStatus.running:
+            if latest is not None and latest.status is JobStatus.RUNNING:
                 return
             run = PicturesRun(
                 login_id=self.login_id,
@@ -168,11 +172,15 @@ class Threads:
                 seed=secrets.token_hex(4),
                 preset=settings.threads.preset,
             )
+            params = run.model_dump()
+            params["batch"] = str(self.login_id)
+            kwargs = run.model_dump()
+            kwargs["user_id"] = self.uid
             start_job(
                 TASK,
-                {"batch": str(self.login_id), **run.model_dump()},
+                params,
                 make_pictures,
-                {**run.model_dump(), "user_id": self.uid},
+                kwargs,
                 actor=str(self.uid),
                 queue=QueueName.MEDIA,
                 job_timeout=settings.threads.job_timeout_s,
@@ -182,8 +190,8 @@ class Threads:
         latest = self._jobs().get(key)
         shown = ReelPictures.made_of(latest)
         if latest is None or shown is None or name not in shown.names:
-            raise NotFoundError(NO_PICTURE)
+            raise NotFoundError(threads_constants().no_picture)
         path = PicturesRun.model_validate(latest.params).here(self.uid) / name
         if not path.is_file():
-            raise NotFoundError(NO_PICTURE)
+            raise NotFoundError(threads_constants().no_picture)
         return path

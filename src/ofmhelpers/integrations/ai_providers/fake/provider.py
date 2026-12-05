@@ -6,24 +6,25 @@ import subprocess
 import time
 import uuid
 from pathlib import Path
+from typing import override
 
 from PIL import Image, ImageDraw
 
 from ofmhelpers.config import settings
-from ofmhelpers.integrations.ai_providers.base import (
-    Provider,
-    TaskState,
-    register_provider,
-)
+from ofmhelpers.db.documents.jobs import TaskStatus
+from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
+from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderGenerationError,
     ProviderInputError,
     ProviderUnavailableError,
 )
-from ofmhelpers.integrations.ai_providers.fake.constants import ChaosFailure
+from ofmhelpers.integrations.ai_providers.fake.constants import (
+    ChaosFailure,
+    fake_constants,
+)
+from ofmhelpers.integrations.ai_providers.schema import OutputKind
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
-
-_SCHEME = "fake://"
 
 
 def _workdir() -> Path:
@@ -62,8 +63,8 @@ def _tinted(source: Path, seconds: float, mix: str, out: Path) -> None:
 
 def _reference_video(payload: Payload) -> Path | None:
     for url in payload.get("reference_video_urls") or []:  # type: ignore[union-attr]
-        found = Path(str(url).removeprefix(_SCHEME))
-        if str(url).startswith(_SCHEME) and found.is_file():
+        found = Path(str(url).removeprefix(fake_constants().scheme))
+        if str(url).startswith(fake_constants().scheme) and found.is_file():
             return found
     return None
 
@@ -78,7 +79,7 @@ def _tries(kind: str, name: str) -> int:
 
 def _ffmpeg(command: list[str]) -> None:
     try:
-        subprocess.run(command, capture_output=True, check=True)  # noqa: S603
+        subprocess.run(command, capture_output=True, check=True)
     except FileNotFoundError as exc:
         msg = "Fake AI: ffmpeg isn't installed/on PATH, can't fake a video"
         raise ProviderInputError(msg) from exc
@@ -88,21 +89,22 @@ def _ffmpeg(command: list[str]) -> None:
         raise ProviderGenerationError(msg) from exc
 
 
-@register_provider
 class FakeProvider(Provider):
-    name = "fake"
+    name = ProviderType.FAKE
     label = "Fake AI (testing)"
-    rank = 1000
     needs_key = True
     testing = True
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         return None
 
-    def upload(self, path: Path, max_bytes: int | None = None) -> str:  # noqa: ARG002
-        return f"{_SCHEME}{path}"
+    @override
+    def upload(self, path: Path, max_bytes: int | None = None) -> str:
+        return f"{fake_constants().scheme}{path}"
 
+    @override
     def submit(self, spec: ModelSpec, payload: Payload, idempotency_key: str) -> str:
         del idempotency_key
         time.sleep(float(payload.get("delay") or 0))  # type: ignore[arg-type]
@@ -114,7 +116,7 @@ class FakeProvider(Provider):
         frame = _frame(str(payload.get("prompt", "")))
         out = _workdir() / f"{task_id}.png"
         frame.save(out)
-        if spec.kind == "video":
+        if spec.kind == OutputKind.VIDEO:
             video = out.with_suffix(".mp4")
             reference = _reference_video(payload)
             try:
@@ -131,48 +133,54 @@ class FakeProvider(Provider):
         del reference
         return "gg=1.5"
 
+    @override
     def status(self, task_id: str) -> TaskState:
         for suffix in (".mp4", ".png"):
             made = _workdir() / f"{task_id}{suffix}"
             if made.is_file():
-                return TaskState(state="done", urls=[f"{_SCHEME}{made.name}"])
-        return TaskState(state="failed", error="Fake AI: result went missing")
+                return TaskState(
+                    state=TaskStatus.DONE,
+                    urls=[f"{fake_constants().scheme}{made.name}"],
+                )
+        return TaskState(state=TaskStatus.FAILED, error="Fake AI: result went missing")
 
+    @override
     def download(self, url: str, dest: Path) -> Path:
-        (_workdir() / url.removeprefix(_SCHEME)).move(dest)
+        (_workdir() / url.removeprefix(fake_constants().scheme)).move(dest)
         return dest
 
 
-@register_provider
 class FakeRedFirstProvider(FakeProvider):
-    name = "fake_red_first"
+    name = ProviderType.FAKE_RED_FIRST
     label = "Fake AI: red first, then green"
-    rank = 1001
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         return "fake-red-first"
 
+    @override
     def tint(self, reference: Path) -> str:
         if _tries("red", str(reference)) == 1:
             return "rr=1.5:gg=0.6:bb=0.6"
         return "gg=1.5"
 
 
-@register_provider
 class FakeChaosProvider(FakeProvider):
-    name = "fake_chaos"
+    name = ProviderType.FAKE_CHAOS
     label = "Fake AI: every piece fails once"
-    rank = 1002
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         return "fake-chaos"
 
+    @override
     def tint(self, reference: Path) -> str:
         del reference
         return "rr=1:gg=1:bb=1"
 
+    @override
     def submit(self, spec: ModelSpec, payload: Payload, idempotency_key: str) -> str:
         reference = _reference_video(payload)
         if reference is None or _tries("chaos", str(reference)) > 1:
@@ -185,16 +193,18 @@ class FakeChaosProvider(FakeProvider):
         (_workdir() / f"{task_id}.{failure.value}").touch()
         return task_id
 
+    @override
     def status(self, task_id: str) -> TaskState:
         if (_workdir() / f"{task_id}.{ChaosFailure.MODERATION.value}").is_file():
             return TaskState(
-                state="failed",
+                state=TaskStatus.FAILED,
                 error="Fake AI: blocked by content moderation (DataInspectionFailed)",
             )
         return super().status(task_id)
 
+    @override
     def download(self, url: str, dest: Path) -> Path:
-        task_id = Path(url.removeprefix(_SCHEME)).stem
+        task_id = Path(url.removeprefix(fake_constants().scheme)).stem
         flaky = (_workdir() / f"{task_id}.{ChaosFailure.DOWNLOAD.value}").is_file()
         if flaky and _tries(ChaosFailure.DOWNLOAD.value, task_id) == 1:
             msg = "Fake AI: the download broke off"

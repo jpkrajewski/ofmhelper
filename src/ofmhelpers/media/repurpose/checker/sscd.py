@@ -1,9 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib.util
 from functools import lru_cache
 from pathlib import Path
-from typing import cast
 
 import numpy as np
 from PIL import Image, ImageOps
@@ -12,13 +10,12 @@ lazy import torch
 
 from ofmhelpers.config import settings
 from ofmhelpers.media.repurpose.checker import frames
+from ofmhelpers.media.repurpose.checker.constants import checker_constants
 from ofmhelpers.media.repurpose.checker.schema import DescriptorScore
 from ofmhelpers.media.repurpose.checker.sequence import best_line
 
-_SIZE = 288
 _MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 _STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-_BATCH = 16
 
 
 def threshold() -> float:
@@ -27,15 +24,13 @@ def threshold() -> float:
 
 def available() -> bool:
     path = settings.repurpose.sscd_model
-    if not path or not Path(path).is_file():
-        return False
-    return importlib.util.find_spec("torch") is not None
+    return path is not None and Path(path).is_file()
 
 
 @lru_cache(maxsize=1)
-def _model() -> torch.jit.ScriptModule:
-    torch.set_num_threads(settings.repurpose.sscd_threads)
-    return torch.jit.load(settings.repurpose.sscd_model).eval()
+def _model(path: str, threads: int) -> torch.jit.ScriptModule:
+    torch.set_num_threads(threads)
+    return torch.jit.load(path).eval()
 
 
 class _SourceDescriptors(BaseModel):
@@ -47,26 +42,35 @@ class _SourceDescriptors(BaseModel):
 
 def _batch(images: list[Image.Image]) -> np.ndarray:
     width, height = images[0].size
-    scale = _SIZE / min(width, height)
+    scale = checker_constants().sscd_size / min(width, height)
     size = (round(width * scale), round(height * scale))
+    items = []
+    for image in images:
+        items.append(
+            np.asarray(image.resize(size, Image.Resampling.BICUBIC), dtype=np.float32)
+            / 255,
+        )
     pixels = np.stack(
-        [
-            np.asarray(i.resize(size, Image.Resampling.BICUBIC), dtype=np.float32) / 255
-            for i in images
-        ],
+        items,
     )
     return ((pixels - _MEAN) / _STD).transpose(0, 3, 1, 2)
 
 
 def descriptors(images: list[Image.Image]) -> np.ndarray:
-    model = _model()
+    model = _model(
+        str(settings.repurpose.sscd_model),
+        settings.repurpose.sscd_threads,
+    )
     out = []
     with torch.no_grad():
-        for start in range(0, len(images), _BATCH):
-            batch = torch.from_numpy(_batch(images[start : start + _BATCH]))
+        for start in range(0, len(images), checker_constants().batch):
+            batch = torch.from_numpy(
+                _batch(images[start : start + checker_constants().batch]),
+            )
             out.append(model(batch).numpy())
     found = np.concatenate(out)
-    return cast("np.ndarray", found / np.linalg.norm(found, axis=1, keepdims=True))
+    normalized: np.ndarray = found / np.linalg.norm(found, axis=1, keepdims=True)
+    return normalized
 
 
 @lru_cache(maxsize=32)
@@ -88,10 +92,15 @@ def score(
 ) -> DescriptorScore:
     reference = _source(str(source), source.stat().st_mtime, source_fps, timeout_s)
     plain = descriptors(copy.images)
-    mirrored = descriptors([ImageOps.mirror(i) for i in copy.images])
+    mirror_results = []
+    for image in copy.images:
+        mirror_results.append(ImageOps.mirror(image))
+    mirrored = descriptors(mirror_results)
     similarity = np.maximum(plain @ reference.stored.T, mirrored @ reference.stored.T)
     cut = threshold()
-    nearest = [round(float(s), 3) for s in similarity.max(axis=1)]
+    nearest = []
+    for each_s in similarity.max(axis=1):
+        nearest.append(round(float(each_s), 3))
     return DescriptorScore(
         threshold=cut,
         nearest=nearest,

@@ -1,25 +1,23 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import json
 import re
 import threading
 from functools import lru_cache
-from typing import Any
+from typing import Any, override
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
 import requests
 
+from ofmhelpers.integrations.ai_providers.elyum.constants import elyum_constants
+from ofmhelpers.integrations.ai_providers.schema import OutputKind
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
+from ofmhelpers.utils.sequence import IdSequence
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
 
 FAKE_KEY = "ek_live_fake-elyum-key"
-HOST = "api.elyum.ai"
-FILES_HOST = "fake-files.elyum.ai"
-_FILES = "/v1/files"
-_GENERATIONS = "/v1/generations"
 _FILENAME = re.compile(rb'filename="([^"]+)"')
 
 
@@ -51,7 +49,7 @@ class FakeElyum:
         self.fail_next: tuple[str, str] | None = None
         self.lose_next = False
         self.uploads: list[str] = []
-        self._ids = itertools.count(1)
+        self._ids = IdSequence()
         self._lock = threading.Lock()
 
     def handle(self, request: requests.PreparedRequest) -> FakeReply:
@@ -62,14 +60,16 @@ class FakeElyum:
                 "Send an API key: Authorization: Bearer ek_live_…",
             )
         path = urlsplit(request.url or "").path
-        if request.method == "POST" and path == _FILES:
+        if request.method == "POST" and path == elyum_constants().files:
             return self._upload(request)
-        if request.method == "POST" and path == _GENERATIONS:
+        if request.method == "POST" and path == elyum_constants().generations:
             raw = request.body
             body = json.loads(raw if isinstance(raw, (str, bytes)) and raw else b"{}")
             return self._create(body, str(request.headers.get("Idempotency-Key", "")))
-        if request.method == "GET" and path.startswith(f"{_GENERATIONS}/"):
-            return self._get(path.removeprefix(f"{_GENERATIONS}/"))
+        if request.method == "GET" and path.startswith(
+            f"{elyum_constants().generations}/",
+        ):
+            return self._get(path.removeprefix(f"{elyum_constants().generations}/"))
         return error(404, "not_found", f"No route {request.method} {path}")
 
     def _upload(self, request: requests.PreparedRequest) -> FakeReply:
@@ -77,7 +77,7 @@ class FakeElyum:
         found = _FILENAME.search(raw)
         name = found.group(1).decode() if found else "upload"
         with self._lock:
-            number = next(self._ids)
+            number = self._ids.take()
             self.uploads.append(name)
         return FakeReply.json_body(
             {
@@ -103,7 +103,7 @@ class FakeElyum:
             self.created.append((body, key))
             if refused:
                 return error(*refused)
-            generation_id = f"g_{next(self._ids):06d}"
+            generation_id = f"g_{self._ids.take():06d}"
             failure, self.fail_next = self.fail_next, None
             self.generations[generation_id] = {
                 "id": generation_id,
@@ -138,7 +138,7 @@ class FakeElyum:
         suffix = "mp4" if _is_video(found["model"]) else "png"
         output = {
             "index": 0,
-            "url": f"https://{FILES_HOST}/output/{generation_id}.{suffix}",
+            "url": f"https://{elyum_constants().files_host}/output/{generation_id}.{suffix}",
             "type": "video" if suffix == "mp4" else "image",
         }
         return self._generation(
@@ -173,7 +173,7 @@ class FakeElyum:
 
 def _is_video(model: str) -> bool:
     spec = catalog().get(f"elyum:{model}")
-    return spec is not None and spec.kind == "video"
+    return spec is not None and spec.kind == OutputKind.VIDEO
 
 
 @lru_cache(maxsize=1)
@@ -182,6 +182,7 @@ def fake_elyum() -> FakeElyum:
 
 
 class ElyumFilesHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -199,6 +200,7 @@ class ElyumFilesHandler(FakeHandler):
 
 
 class ElyumApiHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -209,6 +211,6 @@ class ElyumApiHandler(FakeHandler):
 
 def routes() -> list[FakeRoute]:
     return [
-        FakeRoute(host=HOST, handler=ElyumApiHandler()),
-        FakeRoute(host=FILES_HOST, handler=ElyumFilesHandler()),
+        FakeRoute(host=elyum_constants().host, handler=ElyumApiHandler()),
+        FakeRoute(host=elyum_constants().files_host, handler=ElyumFilesHandler()),
     ]

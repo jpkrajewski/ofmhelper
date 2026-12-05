@@ -2,7 +2,8 @@
 
 import pytest
 
-from ofmhelpers.integrations.cookie_jar import CookieFileError, load_jar
+from ofmhelpers.integrations.cookie_jar import load_jar
+from ofmhelpers.integrations.errors import CookieFileError
 from ofmhelpers.integrations.pinterest import (
     PinterestClient,
     only_pinterest,

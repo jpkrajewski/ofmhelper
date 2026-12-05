@@ -1,8 +1,8 @@
 # Copyright (C) 2026 jpkrajewski
 
 import pytest
-from fastapi import HTTPException
 
+from ofmhelpers.features.refusals import AssetRefusedError
 from ofmhelpers.web.routers.task_helpers import safe_filename
 
 
@@ -23,6 +23,5 @@ def test_safe_filename_keeps_only_the_basename(sent, expected):
 
 @pytest.mark.parametrize("sent", ["", None, "..", ".", "../", "/"])
 def test_safe_filename_rejects_names_with_no_basename(sent):
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(AssetRefusedError):
         safe_filename(sent)
-    assert exc.value.status_code == 400

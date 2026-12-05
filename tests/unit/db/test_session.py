@@ -2,6 +2,7 @@
 
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 
 import pytest
 
@@ -63,7 +64,11 @@ def test_engine_is_constructed_once_for_concurrent_calls(monkeypatch):
     monkeypatch.setattr(session.event, "listen", listen)
     monkeypatch.setattr(session, "_EngineManager", SlowEngineManager)
     monkeypatch.setenv("OFM_DATABASE_URL", "postgresql://concurrent")
-    session._engine_manager.cache_clear()
+    monkeypatch.setattr(
+        session,
+        "_engine_manager",
+        lru_cache(maxsize=1)(SlowEngineManager),
+    )
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         engines = list(pool.map(lambda _: get_engine(), range(8)))

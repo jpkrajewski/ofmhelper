@@ -7,8 +7,7 @@ from http.cookiejar import LoadError, MozillaCookieJar
 from pathlib import Path
 lazy from collections.abc import Iterator
 
-
-class CookieFileError(ValueError): ...
+from ofmhelpers.integrations.errors import CookieFileError
 
 
 @contextmanager

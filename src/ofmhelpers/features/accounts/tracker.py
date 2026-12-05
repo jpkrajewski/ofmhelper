@@ -3,6 +3,7 @@
 import logging
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from typing import override
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict
@@ -21,6 +22,7 @@ from ofmhelpers.db.tracked_accounts.store import (
     track,
 )
 from ofmhelpers.integrations.socials import (
+    AccountRead,
     AccountStats,
     ScanTarget,
     get_platform,
@@ -91,15 +93,24 @@ def _targets(accounts: list[TrackedAccount]) -> list[ScanTarget]:
     return targets
 
 
-def _save(
-    account_id: int,
-    stats: AccountStats | None,
-    error: str | None = None,
-) -> None:
+def _save(account_id: int, stats: AccountStats) -> None:
     try:
-        record_scan(account_id, stats, error)
+        record_scan(account_id, stats)
     except Exception:
         logger.exception("saving the scan of account %d failed", account_id)
+
+
+class _ScanSaving(AccountRead):
+    @override
+    def read(self, key: str, stats: AccountStats) -> None:
+        _save(int(key), stats)
+
+
+def _save_failure(account_id: int, error: str) -> None:
+    try:
+        record_scan(account_id, stats=None, error=error)
+    except Exception:
+        logger.exception("saving the failed scan of account %d failed", account_id)
 
 
 def scan_accounts(platform_key: str, account_ids: list[int], start: int = 0) -> None:
@@ -112,7 +123,7 @@ def scan_accounts(platform_key: str, account_ids: list[int], start: int = 0) -> 
     answers = scan_through(
         platform.sources(start),
         _targets(accounts),
-        lambda key, stats: _save(int(key), stats),
+        _ScanSaving(),
     )
     for account in accounts:
         if str(account.id) in answers.stats:
@@ -120,7 +131,7 @@ def scan_accounts(platform_key: str, account_ids: list[int], start: int = 0) -> 
         refusal = answers.refusals.get(str(account.id))
         message = refusal.message if refusal and refusal.reached else UNREACHED
         logger.warning("%s @%s: not read: %s", platform_key, account.handle, message)
-        _save(account.id, None, message)
+        _save_failure(account.id, message)
     logger.info(
         "%s: %d of %d accounts read, by source %s",
         platform_key,
@@ -137,22 +148,28 @@ class _Batch(BaseModel):
 
 
 def _batches(due: list[int]) -> list[_Batch]:
-    platform_of = {a.id: a.platform for a in list_accounts()}
+    platform_of = {}
+    for account in list_accounts():
+        platform_of[account.id] = account.platform
     by_platform: dict[str, list[int]] = {}
     for account_id in due:
         if account_id in platform_of:
             by_platform.setdefault(platform_of[account_id], []).append(account_id)
     size = settings.accounts.batch_size
-    return [
-        _Batch(platform=platform, ids=ids[i : i + size])
-        for platform, ids in by_platform.items()
-        for i in range(0, len(ids), size)
-    ]
+    __batchs: list[_Batch] = []
+    for platform, ids in by_platform.items():
+        for index in range(0, len(ids), size):
+            __batchs.append(_Batch(platform=platform, ids=ids[index : index + size]))
+    return __batchs
 
 
 def queue_due_scans() -> list[int]:
-    s = settings.accounts
-    due = claim_due(_rescan_interval_s(), s.claim_ttl_s, s.max_rescan_interval_s)
+    accounts = settings.accounts
+    due = claim_due(
+        _rescan_interval_s(),
+        accounts.claim_ttl_s,
+        accounts.max_rescan_interval_s,
+    )
     if due:
         logger.info("rescanning %d tracked account(s)", len(due))
         for start, batch in enumerate(_batches(due)):
@@ -161,7 +178,10 @@ def queue_due_scans() -> list[int]:
 
 
 def rescan_limited(user_id: int) -> list[int]:
-    limited = [a.id for a in list_accounts(user_id) if a.metrics and a.metrics.limited]
+    limited = []
+    for account in list_accounts(user_id):
+        if account.metrics and account.metrics.limited:
+            limited.append(account.id)
     mark_due(limited)
     queue_due_scans()
     return limited
@@ -177,12 +197,17 @@ def sync_now(user_id: int) -> int:
 def _times_come(now: datetime) -> list[datetime]:
     zone = ZoneInfo(settings.accounts.scan_timezone)
     here = now.astimezone(zone)
-    found = [
-        datetime.combine(here.date() - timedelta(days=back), at, zone)
-        for back in (0, 1)
-        for at in settings.accounts.scan_time_list()
-    ]
-    return [at for at in found if at <= here]
+    found = []
+    for back in (0, 1):
+        for each_at in settings.accounts.scan_time_list():
+            found.append(
+                datetime.combine(here.date() - timedelta(days=back), each_at, zone),
+            )
+    items: list[datetime] = []
+    for found_item in found:
+        if found_item <= here:
+            items.append(found_item)
+    return items
 
 
 def _rescan_interval_s() -> float:

@@ -22,7 +22,7 @@ from ofmhelpers.features.chatting.webhooks import (
     sync_done_key,
 )
 from ofmhelpers.features.notifications import service as notifications
-from ofmhelpers.integrations.chat_source import ChatSourceError
+from ofmhelpers.integrations.errors import ChatSourceError
 lazy from ofmhelpers.db.chats.schema import ChatModel, ChatPlatform
 lazy from ofmhelpers.integrations.chat_source import ChatSource
 
@@ -72,7 +72,10 @@ def sync(
     cover_models(source, reached.found)
     failed = reached.failed
     if not failed:
-        remember_reached(platform, [model.username for model in reached.found])
+        usernames_2 = []
+        for found_item in reached.found:
+            usernames_2.append(found_item.username)
+        remember_reached(platform, usernames_2)
     read = 0
     changed = 0
     for model in reached.found:
@@ -133,11 +136,10 @@ def read_now(source: ChatSource, usernames: set[str]) -> set[str]:
 
 def _models_resting(platform: ChatPlatform) -> set[str]:
     late = time.time() - settings.chatting.unanswered_after_s
-    waiting = {
-        wait.model_username
-        for wait in chats.open_waits(before=late)
-        if wait.platform == platform
-    }
+    waiting = set()
+    for wait in chats.open_waits(before=late):
+        if wait.platform == platform:
+            waiting.add(wait.model_username)
     return models_delivering(platform) - waiting
 
 

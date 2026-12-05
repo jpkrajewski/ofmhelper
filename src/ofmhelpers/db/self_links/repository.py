@@ -2,11 +2,11 @@
 
 import time
 from datetime import UTC, date, datetime
-from typing import Any
 
 from sqlalchemy import Date, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
+lazy from sqlalchemy import ColumnElement
 lazy from sqlalchemy.orm import InstrumentedAttribute
 
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
@@ -18,18 +18,20 @@ from ofmhelpers.db.short_links.catalog import DayStat, HourStat
 from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.models import SelfLinkDays, SelfLinkHours
 from ofmhelpers.db.short_links.schema import (
+    DomainStatus,
+    LinkHitKind,
+    LinkStatus,
     SelfBreakdownRow,
+    SelfClick,
     SelfDomain,
     SelfLinkCount,
     SelfSeriesPoint,
     SelfTotals,
 )
 
-VIEW = "view"
-CLICK = "click"
 
-_VIEWS = func.count().filter(SelfLinkClickRow.kind == VIEW)
-_CLICKS = func.count().filter(SelfLinkClickRow.kind == CLICK)
+def _hits(kind: LinkHitKind) -> ColumnElement[int]:
+    return func.count().filter(SelfLinkClickRow.kind == kind)
 
 
 def _epoch(day: date) -> float:
@@ -42,7 +44,7 @@ class SelfLinkRepository(CachedRepository):
     @cached
     def active_hosts(self, owner: int | None = None) -> list[str]:
         dom = SelfLinkDomainRow
-        where = [dom.status == "active"]
+        where = [dom.status == DomainStatus.ACTIVE]
         if owner is not None:
             where.append((dom.owner_id == owner) | (dom.owner_id.is_(None)))
         with session_scope() as s:
@@ -117,17 +119,21 @@ class SelfLinkRepository(CachedRepository):
                         ShortLinkRow.provider == LinkProviderKey.SELF,
                         ShortLinkRow.domain == gone.host,
                         ShortLinkRow.user_id == gone.owner_id,
-                        ShortLinkRow.status == "active",
+                        ShortLinkRow.status == LinkStatus.ACTIVE,
                     )
-                    .values(status="inactive"),
+                    .values(status=LinkStatus.INACTIVE),
                 )
             s.execute(
                 delete(dom).where(dom.id == domain_id, *mine(dom.owner_id, owner)),
             )
 
-    def record_click(self, click: dict[str, Any]) -> None:
+    def record_click(self, click: SelfClick) -> None:
         with session_scope() as s:
-            s.execute(insert(SelfLinkClickRow).values(ts=time.time(), **click))
+            s.execute(
+                insert(SelfLinkClickRow)
+                .values(click.model_dump())
+                .values(ts=time.time()),
+            )
 
     def daily(self, link_ids: list[int], start: date, end: date) -> list[SelfLinkDays]:
         if not link_ids:
@@ -137,7 +143,12 @@ class SelfLinkRepository(CachedRepository):
         found: dict[int, SelfLinkDays] = {}
         with session_scope() as s:
             rows = s.execute(
-                select(click.link_id, day.label("d"), _VIEWS, _CLICKS)
+                select(
+                    click.link_id,
+                    day.label("d"),
+                    _hits(LinkHitKind.VIEW),
+                    _hits(LinkHitKind.CLICK),
+                )
                 .where(
                     click.link_id.in_(link_ids),
                     click.ts >= _epoch(start),
@@ -164,7 +175,12 @@ class SelfLinkRepository(CachedRepository):
         found: dict[int, SelfLinkHours] = {}
         with session_scope() as s:
             rows = s.execute(
-                select(click.link_id, hour.label("h"), _VIEWS, _CLICKS)
+                select(
+                    click.link_id,
+                    hour.label("h"),
+                    _hits(LinkHitKind.VIEW),
+                    _hits(LinkHitKind.CLICK),
+                )
                 .where(
                     click.link_id.in_(link_ids),
                     click.ts >= _epoch(day),
@@ -188,8 +204,8 @@ class SelfLinkRepository(CachedRepository):
         with session_scope() as s:
             row = s.execute(
                 select(
-                    _VIEWS.label("v"),
-                    _CLICKS.label("c"),
+                    _hits(LinkHitKind.VIEW).label("v"),
+                    _hits(LinkHitKind.CLICK).label("c"),
                     func.count(func.distinct(click.ip)).label("u"),
                 ).where(
                     click.link_id.in_(link_ids),
@@ -214,7 +230,11 @@ class SelfLinkRepository(CachedRepository):
         bucket = func.date_trunc("hour", stamp) if by_hour else cast(stamp, Date)
         with session_scope() as s:
             rows = s.execute(
-                select(bucket.label("b"), _VIEWS, _CLICKS)
+                select(
+                    bucket.label("b"),
+                    _hits(LinkHitKind.VIEW),
+                    _hits(LinkHitKind.CLICK),
+                )
                 .where(
                     click.link_id.in_(link_ids),
                     click.ts >= _epoch(start),
@@ -223,10 +243,16 @@ class SelfLinkRepository(CachedRepository):
                 .group_by(bucket)
                 .order_by(bucket),
             ).all()
-        return [
-            SelfSeriesPoint(bucket=b.isoformat(), views=int(views), clicks=int(clicks))
-            for b, views, clicks in rows
-        ]
+        self_series_points: list[SelfSeriesPoint] = []
+        for b, views, clicks in rows:
+            self_series_points.append(
+                SelfSeriesPoint(
+                    bucket=b.isoformat(),
+                    views=int(views),
+                    clicks=int(clicks),
+                ),
+            )
+        return self_series_points
 
     def breakdown(
         self,
@@ -244,7 +270,7 @@ class SelfLinkRepository(CachedRepository):
                 select(col.label("value"), func.count().label("clicks"))
                 .where(
                     click.link_id.in_(link_ids),
-                    click.kind == CLICK,
+                    click.kind == LinkHitKind.CLICK,
                     click.ts >= _epoch(start),
                     click.ts < _epoch(end) + 86400,
                     col.is_not(None),
@@ -253,9 +279,12 @@ class SelfLinkRepository(CachedRepository):
                 .order_by(func.count().desc())
                 .limit(limit),
             ).all()
-        return [
-            SelfBreakdownRow(value=value, clicks=int(clicks)) for value, clicks in rows
-        ]
+        self_breakdown_rows: list[SelfBreakdownRow] = []
+        for value, clicks in rows:
+            self_breakdown_rows.append(
+                SelfBreakdownRow(value=value, clicks=int(clicks)),
+            )
+        return self_breakdown_rows
 
     def per_link(
         self,
@@ -268,7 +297,7 @@ class SelfLinkRepository(CachedRepository):
         click = SelfLinkClickRow
         with session_scope() as s:
             rows = s.execute(
-                select(click.link_id, _VIEWS, _CLICKS)
+                select(click.link_id, _hits(LinkHitKind.VIEW), _hits(LinkHitKind.CLICK))
                 .where(
                     click.link_id.in_(link_ids),
                     click.ts >= _epoch(start),
@@ -276,7 +305,9 @@ class SelfLinkRepository(CachedRepository):
                 )
                 .group_by(click.link_id),
             ).all()
-        return [
-            SelfLinkCount(link_id=link_id, views=int(views), clicks=int(clicks))
-            for link_id, views, clicks in rows
-        ]
+        self_link_counts: list[SelfLinkCount] = []
+        for link_id, views, clicks in rows:
+            self_link_counts.append(
+                SelfLinkCount(link_id=link_id, views=int(views), clicks=int(clicks)),
+            )
+        return self_link_counts

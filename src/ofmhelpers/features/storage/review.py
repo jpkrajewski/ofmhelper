@@ -130,13 +130,12 @@ class StorageServiceReview:
         drive = self._drive()
         if not self.read_live:
             return ReviewPlace(drive=drive, folder_id=self.folders.ensure_root())
-        c = self.constants
-        name = f"{c.dev_prefix}{c.root_name}"
-        named = [
-            f
-            for f in drive.children("root", folders_only=True)
-            if f.name.strip().casefold() == name.casefold()
-        ]
+        constants_item = self.constants
+        name = f"{constants_item.dev_prefix}{constants_item.root_name}"
+        named = []
+        for folder in drive.children("root", folders_only=True):
+            if folder.name.strip().casefold() == name.casefold():
+                named.append(folder)
         root = named[-1].id if named else drive.create_folder("root", name).id
         return ReviewPlace(drive=ScopedDrive(drive, root), folder_id=root)
 

@@ -33,13 +33,15 @@ from ofmhelpers.features.signin import state as signin_state
 from ofmhelpers.features.signin.outcome import signed_out
 from ofmhelpers.features.signin.state import take_verifier, unseal
 from ofmhelpers.features.users import credentials
+from ofmhelpers.features.users.errors import PasswordRejectedError
 from ofmhelpers.features.users.viewing import signed_in_user
 from ofmhelpers.integrations.fanvue import fake as fanvue_fake
-from ofmhelpers.integrations.senders.telegram.fake import TOKEN, fake_telegram
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
+from ofmhelpers.integrations.senders.telegram.fake import fake_telegram
 from ofmhelpers.integrations.senders.telegram.inbox import Start
 from ofmhelpers.integrations.signin import SignInError
 from ofmhelpers.integrations.signin import google as google_module
-from ofmhelpers.integrations.signin.base import TokenReply
+from ofmhelpers.integrations.signin.base import CodeGrant, TokenReply
 from ofmhelpers.integrations.signin.google import Google
 from ofmhelpers.integrations.signin.passwords import verify_password
 from ofmhelpers.web.main import app
@@ -101,18 +103,17 @@ def test_google_sign_in_carries_a_pkce_pair_from_start_to_exchange(monkeypatch):
     payload = urlsafe_b64decode(started.cookie.split(".")[0] + "==")
     assert verifier.encode() not in payload
 
-    sent: dict[str, str] = {}
+    sent: list[CodeGrant] = []
 
-    def record(url: str, data: dict[str, str], what: str) -> TokenReply:
-        sent.update(data)
+    def record(url: str, grant: CodeGrant, what: str) -> TokenReply:
+        sent.append(grant)
         return TokenReply(id_token="x")
 
     monkeypatch.setattr(google_module, "token_request", record)
     Google().exchange("code", "http://x/cb", verifier)
-    assert sent["code_verifier"] == verifier
-    sent.clear()
+    assert sent[-1].code_verifier == verifier
     Google().exchange("code", "http://x/cb", "")
-    assert "code_verifier" not in sent
+    assert "code_verifier" not in sent[-1].model_dump(exclude_none=True)
 
 
 def _callback(started, state: str) -> flow.Callback:
@@ -277,7 +278,7 @@ def test_a_rejected_password_keeps_the_link_for_another_try():
     user = make_user("link-retry@example.com")
     token = credentials.password_link(user.id)
 
-    with pytest.raises(credentials.PasswordRejectedError):
+    with pytest.raises(PasswordRejectedError):
         credentials.set_password_with_link(token, "a long password", "different one")
 
     assert credentials.link_owner(token) is not None
@@ -300,7 +301,10 @@ def test_a_password_changed_behind_the_cache_ends_the_session_at_once():
 
 @pytest.fixture
 def telegram_on(fake_externals, monkeypatch):
-    monkeypatch.setenv("OFM_TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv(
+        "OFM_TELEGRAM_BOT_TOKEN",
+        telegram_constants().fake_bot_credential,
+    )
     monkeypatch.setenv("OFM_TELEGRAM_CHAT_IDS", "111")
     monkeypatch.setenv("OFM_EVENTS_SENDERS_OFF", "")
 

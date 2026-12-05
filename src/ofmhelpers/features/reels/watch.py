@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-import random
+import secrets
 import time
 
 import requests
@@ -13,10 +13,12 @@ from ofmhelpers.db.watched_profiles.store import (
     claim_due,
     get_watched,
     list_watched,
+    record_failed_scan,
     record_scan,
     replace_result,
     unwatch_unscanned,
 )
+from ofmhelpers.features.reels.errors import OfflineError
 from ofmhelpers.integrations.instagram import (
     InstagramClient,
     InstagramError,
@@ -45,9 +47,6 @@ _DEAD_PROXY = (
 )
 
 
-class _OfflineError(Exception): ...
-
-
 def _is_new(username: str) -> bool:
     watched = get_watched(username)
     return watched is not None and watched.result is None
@@ -66,15 +65,15 @@ def _confirmed_gone(username: str, answered: list[BaseException]) -> bool:
 
 
 def scan_watched(username: str, proxy: str | None = None) -> ProfileReels | None:
-    s = settings.instagram
+    instagram = settings.instagram
     try:
         found = scan_profile(
             InstagramClient(proxy, login_cookies.for_watched(username)),
             username,
-            s.min_views,
-            s.max_duration_s,
-            s.max_age_days * 86400,
-            s.reels_per_profile,
+            instagram.min_views,
+            instagram.max_duration_s,
+            instagram.max_age_days * 86400,
+            instagram.reels_per_profile,
         )
     except _RETRYABLE:
         raise
@@ -83,11 +82,11 @@ def scan_watched(username: str, proxy: str | None = None) -> ProfileReels | None
             _reject(username, "private")
         else:
             logger.warning("@%s not scanned: %s", username, exc, exc_info=True)
-            record_scan(username, None, str(exc))
+            record_failed_scan(username, str(exc))
         return None
     except InstagramError as exc:
         logger.warning("@%s not scanned: %s", username, exc, exc_info=True)
-        record_scan(username, None, str(exc))
+        record_failed_scan(username, str(exc))
         return None
     record_scan(username, found)
     return found
@@ -107,41 +106,47 @@ def _scan_rotating(username: str, pool: ProxyPool, tries: int) -> None:
     failures: list[BaseException] = []
     for attempt in range(tries):
         if attempt:
-            time.sleep(random.uniform(0, settings.instagram.retry_jitter_s))  # noqa: S311
+            jitter = secrets.SystemRandom().uniform(
+                0,
+                settings.instagram.retry_jitter_s,
+            )
+            time.sleep(jitter)
         proxy = pool.next()
         try:
             scan_watched(username, proxy)
         except _RETRYABLE as exc:
             failures.append(exc)
             if isinstance(exc, requests.ConnectionError) and proxy is None:
-                raise _OfflineError from exc
+                raise OfflineError from exc
             if isinstance(exc, _DEAD_PROXY):
                 pool.drop(proxy)
-            logger.info(
-                "@%s: try %d failed (%s)",
-                username,
-                attempt + 1,
-                type(exc).__name__,
-            )
+            logger.info("@%s: try %d failed: %s", username, attempt + 1, exc)
         else:
             return
+    _settle_failures(username, failures)
+
+
+def _settle_failures(username: str, failures: list[BaseException]) -> None:
     if all(isinstance(f, InstagramRateLimitedError) for f in failures):
         raise failures[-1]
-    answered = [f for f in failures if not isinstance(f, requests.RequestException)]
+    answered = []
+    for failure in failures:
+        if not isinstance(failure, requests.RequestException):
+            answered.append(failure)
     if not answered:
         logger.warning("@%s: no try reached Instagram; retried later", username)
         return
     if _is_new(username) and _confirmed_gone(username, answered):
         _reject(username, "account deleted or renamed")
         return
-    record_scan(username, None, _failure(answered))
+    record_failed_scan(username, _failure(answered))
 
 
 def scan_all(usernames: list[str]) -> None:
-    s = settings.instagram
-    pool = ProxyPool(s.proxy_urls)
+    instagram = settings.instagram
+    pool = ProxyPool(instagram.proxy_urls)
     for done, username in enumerate(usernames):
-        tries = 1 + min(s.proxy_retries, max(len(pool) - 1, 0))
+        tries = 1 + min(instagram.proxy_retries, max(len(pool) - 1, 0))
         try:
             _scan_rotating(username, pool, tries)
         except InstagramRateLimitedError:
@@ -152,7 +157,7 @@ def scan_all(usernames: list[str]) -> None:
                 exc_info=True,
             )
             return
-        except _OfflineError:
+        except OfflineError:
             logger.warning(
                 "network down after %d of %d profiles; the rest retry later",
                 done,
@@ -182,19 +187,24 @@ def unlock_gated(user_id: int) -> None:
             continue
         client = InstagramClient(cookies=login_cookies.for_watched(watched.username))
         try:
-            reels = [_unlocked(client, r) for r in result.reels]
+            reels = []
+            for reel in result.reels:
+                reels.append(_unlocked(client, reel))
         except requests.RequestException:
             logger.warning("unlocking @%s failed", watched.username, exc_info=True)
             continue
-        kept = [r for r in reels if r.duration_s is None or r.duration_s <= max_s]
+        kept = []
+        for each_r in reels:
+            if each_r.duration_s is None or each_r.duration_s <= max_s:
+                kept.append(each_r)
         result.reels = kept
         replace_result(watched.username, result)
 
 
 def queue_due_scans() -> list[str]:
-    s = settings.instagram
-    interval = s.rescan_interval_s if s.rescan_enabled else None
-    due = claim_due(interval, s.rescan_claim_ttl_s)
+    instagram = settings.instagram
+    interval = instagram.rescan_interval_s if instagram.rescan_enabled else None
+    due = claim_due(interval, instagram.rescan_claim_ttl_s)
     if due:
         logger.info("rescanning %d watched profile(s)", len(due))
         enqueue(scan_all, (due,))

@@ -12,11 +12,11 @@ from fastapi.testclient import TestClient
 from signin import sign_in
 
 from ofmhelpers.media.uniqify import (
-    PRESETS,
     MetadataMode,
     Strength,
     VariantParams,
     generate_variants,
+    strength_preset,
 )
 from ofmhelpers.web.main import app
 from ofmhelpers.web.routers.video_tools import uniqify
@@ -75,14 +75,14 @@ def client():
 
 
 def test_presets_are_two_percent_stronger_than_the_original_tool():
-    hard = PRESETS[Strength.HARD]
+    hard = strength_preset(Strength.HARD)
     assert hard.speed == pytest.approx((1 - 0.06 * 1.02, 1 + 0.06 * 1.02))
     assert hard.brightness == pytest.approx((-0.03 * 1.02, 0.03 * 1.02))
     assert hard.noise == pytest.approx((0.0, 9.0 * 1.02))
 
 
 def test_sampled_params_stay_inside_the_preset():
-    preset = PRESETS[Strength.EXTREME]
+    preset = strength_preset(Strength.EXTREME)
     rng = random.Random(1)  # noqa: S311 - jitter, not cryptography
     for _ in range(50):
         p = VariantParams.sample(preset, rng, mirror_pct=0, trim_secs=0.5)
@@ -94,7 +94,8 @@ def test_sampled_params_stay_inside_the_preset():
 def test_mirror_pct_100_mirrors_every_copy():
     rng = random.Random(1)  # noqa: S311 - jitter, not cryptography
     params = [
-        VariantParams.sample(PRESETS[Strength.MEDIUM], rng, 100, 0) for _ in range(10)
+        VariantParams.sample(strength_preset(Strength.MEDIUM), rng, 100, 0)
+        for _ in range(10)
     ]
     assert all(p.mirror for p in params)
     assert all("hflip" in p.video_filter() for p in params)

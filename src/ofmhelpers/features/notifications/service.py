@@ -14,13 +14,19 @@ from ofmhelpers.cache.redis import get_redis, subscriber
 from ofmhelpers.config import settings
 from ofmhelpers.db.chats import store as chats
 from ofmhelpers.db.chats.schema import ChatPlatform, DeliveryKind, StoredNotification
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.drive_folders import store as drive_folders
-from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.jobs.store import list_jobs_page
 from ofmhelpers.db.video_jobs import store as video_jobs
 from ofmhelpers.features.clone_long.constants import CloneLongTask, clone_long_constants
 from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
-from ofmhelpers.features.notifications.schema import Notification, Notifications, Reader
+from ofmhelpers.features.notifications.constants import notifications_constants
+from ofmhelpers.features.notifications.schema import (
+    Notification,
+    NotificationKind,
+    Notifications,
+    Reader,
+)
 lazy from ofmhelpers.db.chats.schema import OpenWait
 lazy from ofmhelpers.db.drive_folders.models import DriveTarget
 lazy from ofmhelpers.db.jobs.schema import Job
@@ -31,15 +37,11 @@ lazy from ofmhelpers.features.trials.schema import Made
 logger = logging.getLogger(__name__)
 
 _CHANNEL = "notifications"
-_CHATS = "chats"
-_RESUBSCRIBE_S = 3.0
-_CENTS = 100
 _WORDS = {
     DeliveryKind.MASS: "Mass message sent",
     DeliveryKind.SUBSCRIBED: "New subscriber",
 }
 _THREADS, _TRIALS = "threads", "trials"
-_JOBS_READ = 50
 
 
 def _moment(timestamp: float) -> datetime:
@@ -47,7 +49,7 @@ def _moment(timestamp: float) -> datetime:
 
 
 def money(cents: int | None, currency: str | None) -> str:
-    amount = (cents or 0) / _CENTS
+    amount = (cents or 0) / notifications_constants().cents
     text = f"{amount:.0f}" if amount.is_integer() else f"{amount:.2f}"
     return f"${text}" if currency in (None, "USD") else f"{currency} {text}"
 
@@ -68,7 +70,7 @@ def _reconnects(now: float) -> list[Notification]:
                     Notification(
                         id=item_id,
                         event_ids=[item_id],
-                        kind="warn",
+                        kind=NotificationKind.WARN,
                         title=f"@{account.username}",
                         text=f"Connect {platform.label} again",
                         url=f"/chatting/{platform.value}",
@@ -83,18 +85,23 @@ def _waits(now: float) -> list[Notification]:
     per_model: dict[tuple[ChatPlatform, str], list[OpenWait]] = {}
     for wait in sorted(chats.open_waits(before=now - late), key=lambda w: w.started_at):
         per_model.setdefault((wait.platform, wait.model_username), []).append(wait)
-    return [
-        Notification(
-            id=f"waits:{platform.value}:{username}",
-            event_ids=[wait.id for wait in waits],
-            kind="warn",
-            title=f"@{username}",
-            text=f"Chats unanswered ({len(waits)})",
-            url=platform.model_page(username),
-            at=_moment(waits[-1].started_at + late),
+    notifications: list[Notification] = []
+    for (platform, username), waits in per_model.items():
+        event_ids = []
+        for each_wait in waits:
+            event_ids.append(each_wait.id)
+        notifications.append(
+            Notification(
+                id=f"waits:{platform.value}:{username}",
+                event_ids=event_ids,
+                kind=NotificationKind.WARN,
+                title=f"@{username}",
+                text=f"Chats unanswered ({len(waits)})",
+                url=platform.model_page(username),
+                at=_moment(waits[-1].started_at + late),
+            ),
         )
-        for (platform, username), waits in per_model.items()
-    ]
+    return notifications
 
 
 def _chat_events(now: float) -> list[Notification]:
@@ -132,7 +139,7 @@ def _made(made: Made) -> str:
 
 
 def _job(job: Job, accounts: list[DriveTarget]) -> Notification | None:
-    done = job.status is JobStatus.done
+    done = job.status is JobStatus.DONE
     if job.task == _THREADS:
         threads = _ThreadsSet.model_validate(job.params)
         login_id, page = threads.login_id, _THREADS
@@ -149,7 +156,7 @@ def _job(job: Job, accounts: list[DriveTarget]) -> Notification | None:
     return Notification(
         id=item_id,
         event_ids=[item_id],
-        kind="info" if done else "warn",
+        kind=NotificationKind.INFO if done else NotificationKind.WARN,
         title=f"@{handle}" if handle else page.title(),
         text=text,
         url=f"/{page}/{login_id}",
@@ -174,7 +181,7 @@ def _tries(workflow: StoredVideoJob) -> int:
 def _long_clone_text(job: Job, workflow: StoredVideoJob) -> str | None:
     texts = clone_long_constants()
     count = len(workflow.pieces)
-    if job.status is JobStatus.failed and count:
+    if job.status is JobStatus.FAILED and count:
         how = (
             texts.refused_word
             if workflow.state == JobState.REFUSED
@@ -201,7 +208,11 @@ def _long_clone(job: Job, workflow: StoredVideoJob) -> Notification | None:
     return Notification(
         id=item_id,
         event_ids=[item_id],
-        kind="warn" if job.status is JobStatus.failed else "info",
+        kind=(
+            NotificationKind.WARN
+            if job.status is JobStatus.FAILED
+            else NotificationKind.INFO
+        ),
         title=clone_long_constants().label,
         text=text,
         url=clone_long_constants().prefix,
@@ -225,12 +236,14 @@ def _long_clones(jobs: list[Job]) -> list[Notification]:
 def _jobs(user_id: int, now: float) -> list[Notification]:
     since = now - settings.chatting.notification_shown_s
     tasks = {_THREADS, _TRIALS, CloneLongTask.RUN}
-    page = list_jobs_page(tasks, 0, _JOBS_READ, str(user_id))
-    ended = [
-        job
-        for job in page.jobs
-        if job.status is not JobStatus.running and (job.finished_at or 0) >= since
-    ]
+    page = list_jobs_page(tasks, 0, notifications_constants().jobs_read, str(user_id))
+    ended = []
+    for each_job in page.jobs:
+        if (
+            each_job.status is not JobStatus.RUNNING
+            and (each_job.finished_at or 0) >= since
+        ):
+            ended.append(each_job)
     if not ended:
         return []
     accounts = drive_folders.targets(user_id)
@@ -247,16 +260,21 @@ def read(reader: Reader) -> Notifications:
     found = _jobs(reader.user_id, now)
     if reader.chats:
         found += _reconnects(now) + _waits(now) + _chat_events(now)
-    return Notifications(items=sorted(found, key=lambda n: n.at, reverse=True))
+    return Notifications(
+        items=sorted(found, key=lambda found_item: found_item.at, reverse=True),
+    )
 
 
 def changed(user_id: int | None = None) -> None:
     try:
-        get_redis().publish(_CHANNEL, _CHATS if user_id is None else str(user_id))
+        get_redis().publish(
+            _CHANNEL,
+            notifications_constants().chats if user_id is None else str(user_id),
+        )
     except RedisError:
         logger.warning(
             "notifications change of %s not sent",
-            user_id or _CHATS,
+            user_id or notifications_constants().chats,
             exc_info=True,
         )
 
@@ -277,7 +295,7 @@ class _Changes:
                                 queue.put_nowait(message["data"].decode())
             except Exception:
                 logger.exception("notifications: subscription lost, subscribing again")
-                await asyncio.sleep(_RESUBSCRIBE_S)
+                await asyncio.sleep(notifications_constants().resubscribe_s)
 
     def join(self) -> asyncio.Queue[str]:
         queue: asyncio.Queue[str] = asyncio.Queue()
@@ -302,7 +320,7 @@ def _changes() -> _Changes:
 
 def _channels_of(reader: Reader) -> set[str]:
     own = str(reader.user_id)
-    return {own, _CHATS} if reader.chats else {own}
+    return {own, notifications_constants().chats} if reader.chats else {own}
 
 
 async def _next_change_of(reader: Reader, queue: asyncio.Queue[str]) -> None:

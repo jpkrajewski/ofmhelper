@@ -1,12 +1,13 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-from typing import Annotated
+from typing import Annotated, override
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from starlette.datastructures import UploadFile
 
+from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.features.assets.models import (
     MediaUpload,
     validate_audio_upload,
@@ -27,7 +28,7 @@ from ofmhelpers.features.refusals import NotFoundError
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, Actor, AssetsRoot, OwnerId
 from ofmhelpers.web.idempotency import Idempotent, IdempotentRoute
-from ofmhelpers.web.routers.task_helpers import add_job_routes
+from ofmhelpers.web.routers.task_helpers import JobPage, PendingText, add_job_routes
 from ofmhelpers.web.templates_config import render_polled
 
 __all__ = ["TASK", "describe", "router", "run_ai"]
@@ -56,11 +57,11 @@ async def _form(request: Request) -> service.AiInput:
     }
     uploads: dict[str, list[MediaUpload]] = {}
     for field in spec.media_fields:
-        uploads[field.name] = [
-            validators[FileKind(field.kind)](value)
-            for value in data.getlist(field.name)
-            if isinstance(value, UploadFile)
-        ]
+        items: list[MediaUpload] = []
+        for value in data.getlist(field.name):
+            if isinstance(value, UploadFile):
+                items.append(validators[FileKind(field.kind)](value))
+        uploads[field.name] = items
     return service.AiInput(data=data, uploads=uploads)
 
 
@@ -80,14 +81,22 @@ def run(
     owner_id: OwnerId,
     actor: Actor,
 ) -> JobsQueued:
-    return start_runs(form, assets_root, owner_id, actor, run_ai)
+    return start_runs(form, assets_root, owner_id, actor)
+
+
+class AiPending(PendingText):
+    @override
+    def text(self, job: Job) -> str:
+        return pending_message(job)
 
 
 add_job_routes(
     router,
-    "AI generation",
-    pending_message,
-    back_url="/generate",
-    back_label="generate another",
-    show_inputs=True,
+    JobPage(
+        title="AI generation",
+        back_url="/generate",
+        back_label="generate another",
+        show_inputs=True,
+    ),
+    AiPending(),
 )

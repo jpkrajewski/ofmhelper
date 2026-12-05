@@ -1,8 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib
-
-import pytest
 from redis import Redis
 from redis.exceptions import RedisError
 from repo_paths import SRC
@@ -21,13 +18,9 @@ def test_only_one_module_constructs_a_redis_connection():
 
 
 def test_the_old_module_locations_are_gone():
-    for name in (
-        "ofmhelpers.web.queue",
-        "ofmhelpers.web.ratelimit",
-        "ofmhelpers.db.cache",
-    ):
-        with pytest.raises(ModuleNotFoundError):
-            importlib.import_module(name)
+    for relative in ("web/queue", "web/ratelimit", "db/cache"):
+        assert not (SRC / f"{relative}.py").exists()
+        assert not (SRC / relative).exists()
 
 
 def test_get_redis_is_one_connection_per_url():

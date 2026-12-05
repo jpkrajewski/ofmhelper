@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 lazy from pathlib import Path
 
-lazy from ofmhelpers.db.drive_folders.schema import DriveFile
+lazy from ofmhelpers.db.documents.drive_folders import DriveFile
 lazy from ofmhelpers.integrations.storage.models import (
     DriveDownload,
     DriveFolder,
@@ -12,29 +12,6 @@ lazy from ofmhelpers.integrations.storage.models import (
     DriveStorage,
     DriveThumb,
 )
-
-
-class DriveError(Exception): ...
-
-
-class FolderGoneError(DriveError): ...
-
-
-class FolderTrashedError(FolderGoneError): ...
-
-
-RECONNECT = "Reconnect Google Drive on your Account page"
-
-
-class DriveAuthError(DriveError):
-    def __init__(self, message: str = RECONNECT) -> None:
-        super().__init__(message)
-
-
-class DriveFullError(DriveError): ...
-
-
-class DriveNotSetUpError(DriveError): ...
 
 
 class StorageClient(ABC):

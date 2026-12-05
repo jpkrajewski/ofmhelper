@@ -4,7 +4,7 @@ import logging
 import secrets
 from pathlib import Path
 
-from ofmhelpers.cache import QueueName, enqueue_to
+from ofmhelpers.cache import JobQueue, QueueName
 from ofmhelpers.config import settings
 from ofmhelpers.db.drive_uploads import store as upload_store
 from ofmhelpers.db.jobs.store import (
@@ -26,6 +26,7 @@ from ofmhelpers.features.repurpose.constants import (
     DEFAULT_COPIES,
     MirrorChoice,
     SpoofRefusal,
+    repurpose_constants,
 )
 from ofmhelpers.features.repurpose.executions import JobExecutions
 from ofmhelpers.features.repurpose.models import (
@@ -48,9 +49,6 @@ logger = logging.getLogger(__name__)
 TASK = StorageTask.SPOOFED
 PREFIX = "/spoof"
 FILES_PREFIX = f"{PREFIX}/files"
-DEVICE_LABEL = "iPhone 16 Pro Max"
-PIPELINE = "spoof"
-NO_VIDEO = "Pick one video"
 NOT_FOUND = "Job not found"
 
 
@@ -77,7 +75,9 @@ def run_repurpose(
             seed,
         )
     copy = Path(job_dir) / _copy_name(seed)
-    pipeline = Pipeline.paths(source, copy).seed(seed).load(PIPELINE)
+    pipeline = (
+        Pipeline.paths(source, copy).seed(seed).load(repurpose_constants().pipeline)
+    )
     mirror_chance = MirrorChoice(mirror).mirror_chance
     if mirror_chance is not None:
         pipeline.video(VideoSettings(mirror=mirror_chance))
@@ -128,9 +128,15 @@ def _card(
 
 def cards(jobs: list[Job], creators: list[Creator]) -> list[RepurposeCard]:
     uploads: dict[str, list[DriveUpload]] = {}
-    for upload in upload_store.for_jobs([j.id for j in jobs]):
+    items = []
+    for job in jobs:
+        items.append(job.id)
+    for upload in upload_store.for_jobs(items):
         uploads.setdefault(upload.job_id, []).append(upload)
-    return [_card(j, uploads.get(j.id, []), creators) for j in jobs]
+    _cards: list[RepurposeCard] = []
+    for each_j in jobs:
+        _cards.append(_card(each_j, uploads.get(each_j.id, []), creators))
+    return _cards
 
 
 def cards_of(job_id: str, user: SessionUser) -> list[RepurposeCard]:
@@ -178,7 +184,7 @@ def page_view(
         cards=cards(recent, creators),
         **dict(drive_picker(uploads)),
         prefill_video=keep_videos(shown.video, assets_root)[:1],
-        device_label=DEVICE_LABEL,
+        device_label=repurpose_constants().device_label,
         default_copies=DEFAULT_COPIES,
         max_copies=settings.repurpose.max_copies,
         creators=creators,
@@ -203,7 +209,7 @@ def start(
         user_id=owner_id,
     )
     if len(paths) != 1:
-        raise RefusedError(NO_VIDEO)
+        raise RefusedError(repurpose_constants().no_video)
     job_ids = []
     for _ in range(form.copies):
         job_dir = make_job_dir(upload_root())
@@ -212,8 +218,7 @@ def start(
         job_id = create_job(TASK, {"dir": str(job_dir), **params}, actor=actor)
         if form.creator is not None:
             set_job_creator(job_id, form.creator)
-        enqueue_to(
-            QueueName.MEDIA,
+        JobQueue(name=QueueName.MEDIA).put(
             run_job,
             (
                 job_id,

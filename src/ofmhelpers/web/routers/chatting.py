@@ -22,6 +22,7 @@ from ofmhelpers.web.dependencies import (
     Zone,
 )
 from ofmhelpers.web.responses import see_other
+from ofmhelpers.web.routers.constants import routers_constants
 from ofmhelpers.web.templates_config import render
 
 router = APIRouter(
@@ -29,11 +30,6 @@ router = APIRouter(
     tags=["chatting"],
     dependencies=[Access(Area.CHATTING)],
 )
-
-_NOTES = {
-    "connected": ("Fanvue connected.", "ok"),
-    "failed": ("Could not connect Fanvue. Try again.", "fail"),
-}
 
 
 @router.get("")
@@ -81,7 +77,7 @@ def models(
             "models": models_of(platform),
             "can_connect": is_fanvue and can_connect(),
             "reconnect": accounts_to_reconnect(platform),
-            "note": _NOTES.get(note or ""),
+            "note": routers_constants().notes.get(note or ""),
         },
     )
 

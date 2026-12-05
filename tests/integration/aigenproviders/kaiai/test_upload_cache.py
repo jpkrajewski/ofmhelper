@@ -42,7 +42,7 @@ def _cached(client: KieAIClient, path) -> str | None:
     return get_text(_key(client, path))
 
 
-def _mock_post_response(url="https://tempfile.example/refs/ref.png", success=True):
+def _mock_post_response(*, url="https://tempfile.example/refs/ref.png", success=True):
     return response({"success": success, "data": {"downloadUrl": url}})
 
 

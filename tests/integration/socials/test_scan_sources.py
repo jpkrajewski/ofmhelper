@@ -8,12 +8,8 @@ from ofmhelpers.cache.redis import get_redis
 from ofmhelpers.db.tracked_accounts import store
 from ofmhelpers.db.tracked_accounts.schema import TrackedAccount
 from ofmhelpers.features.accounts import tracker as account_tracker
-from ofmhelpers.integrations.apify.fake import (
-    BROKE_KEY,
-    PROFILE_SCRAPER,
-    REEL_SCRAPER,
-    fake_apify,
-)
+from ofmhelpers.integrations.apify.constants import apify_constants
+from ofmhelpers.integrations.apify.fake import fake_apify
 from ofmhelpers.integrations.instagram.fake import fake_instagram
 from ofmhelpers.integrations.socials.client_source import ProxySource
 from ofmhelpers.integrations.socials.platforms import instagram_apify
@@ -65,9 +61,9 @@ def test_apify_reads_every_account_and_only_the_last_7_days(fakes):
         "apify",
     )
     assert _proxy_reads() == []
-    (profiles,) = _runs(PROFILE_SCRAPER)
+    (profiles,) = _runs(apify_constants().profile_scraper)
     assert sorted(profiles["usernames"]) == sorted((*PUBLIC, "closed_doors"))
-    (reels,) = _runs(REEL_SCRAPER)
+    (reels,) = _runs(apify_constants().reel_scraper)
     assert sorted(reels["username"]) == sorted(PUBLIC)
     assert reels["onlyPostsNewerThan"] == "7 days"
     assert not any(reels[k] for k in reels if k.startswith("include"))
@@ -88,16 +84,19 @@ def test_without_apify_keys_the_proxy_client_reads(fakes, monkeypatch):
 
 
 def test_a_key_out_of_credit_is_skipped_for_the_next(fakes, monkeypatch):
-    monkeypatch.setenv("APIFY_API_KEYS", f"{BROKE_KEY},{KEY_B}")
+    monkeypatch.setenv("APIFY_API_KEYS", f"{apify_constants().broke_key},{KEY_B}")
     accounts = _scan(*PUBLIC)
 
     assert {_source(a) for a in accounts.values()} == {"apify"}
-    assert ("POST", f"/v2/acts/{PROFILE_SCRAPER}/runs") in fakes.calls
+    assert ("POST", f"/v2/acts/{apify_constants().profile_scraper}/runs") in fakes.calls
 
 
 def test_every_key_out_of_credit_falls_back_to_the_proxy_client(fakes, monkeypatch):
-    monkeypatch.setenv("APIFY_API_KEYS", f"{BROKE_KEY},{BROKE_KEY}x")
-    fakes.credit_left[f"{BROKE_KEY}x"] = 0.001
+    monkeypatch.setenv(
+        "APIFY_API_KEYS",
+        f"{apify_constants().broke_key},{apify_constants().broke_key}x",
+    )
+    fakes.credit_left[f"{apify_constants().broke_key}x"] = 0.001
     accounts = _scan(*PUBLIC)
 
     assert {_source(a) for a in accounts.values()} == {"proxy"}
@@ -116,11 +115,14 @@ def test_a_key_takes_only_what_its_credit_covers_the_next_key_the_rest(
     accounts = _scan(*PUBLIC)
 
     assert {_source(a) for a in accounts.values()} == {"apify"}
-    assert [len(r["usernames"]) for r in _runs(PROFILE_SCRAPER)] == [2, 1]
+    assert [len(r["usernames"]) for r in _runs(apify_constants().profile_scraper)] == [
+        2,
+        1,
+    ]
 
 
 def test_half_a_reel_run_sends_its_accounts_on_never_half_saved(fakes, monkeypatch):
-    fakes.cut_short.add(REEL_SCRAPER)
+    fakes.cut_short.add(apify_constants().reel_scraper)
     accounts = _scan(*PUBLIC, "closed_doors")
 
     assert {h: _source(a) for h, a in accounts.items()} == {
@@ -138,7 +140,7 @@ def test_an_account_apify_cannot_find_goes_to_the_proxy_not_another_key(
     accounts = _scan("sheep_love33", "no_such_account")
 
     assert _source(accounts["sheep_love33"]) == "apify"
-    assert len(_runs(PROFILE_SCRAPER)) == 1
+    assert len(_runs(apify_constants().profile_scraper)) == 1
     assert "no_such_account" in _proxy_reads()
     assert accounts["no_such_account"].error is not None
 
@@ -174,10 +176,10 @@ def test_a_failed_reel_run_keeps_the_paid_profiles_and_sends_only_public_on(
 ):
     monkeypatch.setenv("APIFY_API_KEYS", f"{KEY_A},{KEY_B}")
     fakes.credit_left[KEY_B] = 4.0
-    fakes.cut_short.add(REEL_SCRAPER)
+    fakes.cut_short.add(apify_constants().reel_scraper)
     accounts = _scan(*PUBLIC, "closed_doors")
 
-    first, second = _runs(PROFILE_SCRAPER)
+    first, second = _runs(apify_constants().profile_scraper)
     assert sorted(first["usernames"]) == sorted((*PUBLIC, "closed_doors"))
     assert sorted(second["usernames"]) == sorted(PUBLIC)
     assert _source(accounts["closed_doors"]) == "apify"

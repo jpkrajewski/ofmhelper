@@ -3,46 +3,24 @@
 from datetime import date
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import BaseModel
 
 
 class PostKind(StrEnum):
-    image = "image"
-    video = "video"
+    IMAGE = "image"
+    VIDEO = "video"
 
 
 class PostSource(StrEnum):
-    posted = "posted"
-    threads = "threads"
+    POSTED = "posted"
+    THREADS = "threads"
 
 
 class PostStatus(StrEnum):
-    queued = "queued"
-    publishing = "publishing"
-    published = "published"
-    failed = "failed"
-
-
-class ModelPreset(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    key: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")
-    creator: str
-    title: str = Field(max_length=100)
-    board: str = Field(max_length=50)
-    target: str
-    destination: HttpUrl
-    domain: str
-    slug: str
-    instagram: list[str] = Field(default_factory=list)
-    descriptions: list[str] = Field(min_length=1)
-
-    def checked(self) -> ModelPreset:
-        too_long = [d for d in self.descriptions if len(d) > 500]  # noqa: PLR2004
-        if too_long:
-            msg = f"{self.key}: {len(too_long)} description(s) over 500 characters"
-            raise ValueError(msg)
-        return self
+    QUEUED = "queued"
+    PUBLISHING = "publishing"
+    PUBLISHED = "published"
+    FAILED = "failed"
 
 
 class ModelLink(BaseModel):

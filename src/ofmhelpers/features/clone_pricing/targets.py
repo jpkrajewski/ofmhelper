@@ -1,15 +1,10 @@
 # Copyright (C) 2026 jpkrajewski
 
-from functools import lru_cache
-from pathlib import Path
-from types import MappingProxyType
 from typing import Any
-lazy from collections.abc import Iterable
 
 from pydantic import (
     BaseModel,
     ConfigDict,
-    TypeAdapter,
     field_validator,
     model_serializer,
 )
@@ -17,8 +12,6 @@ from pydantic import (
 from ofmhelpers.config.settings import WebSettings
 from ofmhelpers.integrations.ai_providers.catalog import get_spec
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec
-
-DEFAULT_RESOLUTION = "720P"
 
 
 class PriceRate(BaseModel):
@@ -64,20 +57,6 @@ class CloneTarget(BaseModel):
         )
 
 
-@lru_cache(maxsize=1)
-def clone_targets() -> MappingProxyType[str, CloneTarget]:
-    raw = Path(__file__).with_name("targets.json").read_text(encoding="utf-8")
-    rows = TypeAdapter(dict[str, CloneTarget]).validate_json(raw)
-    return MappingProxyType(rows)
-
-
-def offered_resolutions(
-    targets: Iterable[CloneTarget] | None = None,
-) -> list[str]:
-    rows = clone_targets().values() if targets is None else targets
-    return list(dict.fromkeys(*row.resolutions for row in rows))
-
-
 class CloneValues(BaseModel):
     target: CloneTarget
     prompt: str
@@ -102,23 +81,3 @@ class CloneValues(BaseModel):
         if target.aspect:
             values[target.aspect] = self.aspect_ratio
         return values
-
-
-def clone_values(  # noqa: PLR0913, PLR0917
-    target: CloneTarget,
-    prompt: str,
-    resolution: str,
-    duration: int,
-    audio: bool,  # noqa: FBT001
-    images: list[str],
-    video: str,
-) -> CloneValues:
-    return CloneValues(
-        target=target,
-        prompt=prompt,
-        resolution=resolution,
-        duration=duration,
-        audio=audio,
-        images=images,
-        video=video,
-    )

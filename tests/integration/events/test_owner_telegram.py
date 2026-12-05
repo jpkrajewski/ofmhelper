@@ -17,7 +17,8 @@ from ofmhelpers.features.events import Event
 from ofmhelpers.features.events.dispatch import dispatch
 from ofmhelpers.features.reports import asks
 from ofmhelpers.integrations.senders.telegram import client as telegram_client_module
-from ofmhelpers.integrations.senders.telegram.fake import TOKEN, fake_telegram
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
+from ofmhelpers.integrations.senders.telegram.fake import fake_telegram
 from ofmhelpers.web.main import app
 
 AGENCY_CHAT = "111"
@@ -26,7 +27,10 @@ OWNER = "owner@example.com"
 
 @pytest.fixture(autouse=True)
 def _telegram(fake_externals, monkeypatch):
-    monkeypatch.setenv("OFM_TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv(
+        "OFM_TELEGRAM_BOT_TOKEN",
+        telegram_constants().fake_bot_credential,
+    )
     monkeypatch.setenv("OFM_TELEGRAM_CHAT_IDS", AGENCY_CHAT)
     monkeypatch.setenv("OFM_EVENTS_SENDERS_OFF", "")
 
@@ -45,6 +49,7 @@ def _sent_to() -> list[tuple[str, str]]:
 
 
 def test_a_person_links_their_chat_from_account_and_is_told_there():
+    reader = asks.AskReader()
     client = TestClient(app)
     owner = sign_in(client, OWNER)
     page = client.get("/account").text
@@ -52,7 +57,7 @@ def test_a_person_links_their_chat_from_account_and_is_told_there():
 
     token = _connect(client)
     fake_telegram().wrote(555, text=f"/start {token}")
-    asks.answer_asks()
+    reader.answer_asks()
 
     assert event_targets.of(owner.id, "telegram") == "555"
     assert _sent_to() == [("555", "Connected")]
@@ -63,19 +68,21 @@ def test_a_person_links_their_chat_from_account_and_is_told_there():
 
 
 def test_a_link_works_once():
+    reader = asks.AskReader()
     client = TestClient(app)
     owner = sign_in(client, OWNER)
     token = _connect(client)
     fake_telegram().wrote(555, text=f"/start {token}")
     fake_telegram().wrote(777, text=f"/start {token}")
 
-    asks.answer_asks()
+    reader.answer_asks()
 
     assert event_targets.of(owner.id, "telegram") == "555"
     assert _sent_to() == [("555", "Connected"), ("777", "This link is used or too old")]
 
 
 def test_a_link_of_a_person_deleted_since_is_refused_and_read_once():
+    reader = asks.AskReader()
     get_redis().set(
         "telegram:link:gone-person",
         PendingLink(
@@ -86,8 +93,8 @@ def test_a_link_of_a_person_deleted_since_is_refused_and_read_once():
     )
     fake_telegram().wrote(555, text="/start gone-person")
 
-    asks.answer_asks()
-    asks.answer_asks()
+    reader.answer_asks()
+    reader.answer_asks()
 
     assert event_targets.of(987_654_321, "telegram") is None
     assert _sent_to() == [("555", "This link is used or too old")]
@@ -103,11 +110,18 @@ def test_the_bot_keeps_one_connection_for_its_calls(monkeypatch):
         return session
 
     monkeypatch.setattr(telegram_client_module.requests, "Session", counted)
-    client = telegram_client_module.telegram_client(TOKEN)
+    client = telegram_client_module.telegram_client(
+        telegram_constants().fake_bot_credential,
+    )
 
     client.me()
     client.send_message(AGENCY_CHAT, "one")
-    telegram_client_module.telegram_client(TOKEN).send_message(AGENCY_CHAT, "two")
+    telegram_client_module.telegram_client(
+        telegram_constants().fake_bot_credential,
+    ).send_message(
+        AGENCY_CHAT,
+        "two",
+    )
 
     assert len(made) == 1
     assert [m.text for m in fake_telegram().sent] == ["one", "two"]

@@ -13,7 +13,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel, ConfigDict, model_serializer
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from ofmhelpers.features.generate.service import GenerateRefusedError
+from ofmhelpers.features.generate.errors import GenerateRefusedError
+from ofmhelpers.features.phones.errors import SecretsUnreadableError
 from ofmhelpers.features.refusals import (
     AssetRefusedError,
     CloneRefusedError,
@@ -26,13 +27,12 @@ from ofmhelpers.features.refusals import (
     UnavailableError,
 )
 from ofmhelpers.features.refusals import NotFoundError as MissingError
-from ofmhelpers.features.trials.folder import NotFoundError
+from ofmhelpers.features.trials.errors import NotFoundError
+from ofmhelpers.web.constants import web_constants
 from ofmhelpers.web.middleware import AuthMiddleware
-from ofmhelpers.web.middleware.frame_guard import FRAME_HEADERS
+from ofmhelpers.web.middleware.constants import middleware_constants
 
 logger = logging.getLogger(__name__)
-
-MESSAGE = "Something went wrong. Try again."
 
 REFUSALS: frozendict[type[Exception], int] = frozendict(
     {
@@ -46,6 +46,7 @@ REFUSALS: frozendict[type[Exception], int] = frozendict(
         NotFoundError: 404,
         ConflictError: 409,
         TooSoonError: 429,
+        SecretsUnreadableError: 500,
         UnavailableError: 502,
         TryAgainError: 503,
     },
@@ -55,19 +56,22 @@ REFUSALS: frozendict[type[Exception], int] = frozendict(
 async def unhandled(request: Request, exc: Exception) -> Response:
     logger.error("%s %s crashed", request.method, request.url.path, exc_info=exc)
     if AuthMiddleware.is_fetch(request):
-        return JSONResponse({"detail": MESSAGE}, status_code=500)
+        return JSONResponse({"detail": web_constants().message}, status_code=500)
     return HTMLResponse(
-        f"<p>{MESSAGE}</p>",
+        f"<p>{web_constants().message}</p>",
         status_code=500,
-        headers=dict(FRAME_HEADERS),
+        headers=dict(middleware_constants().frame_headers),
     )
 
 
 async def invalid_request(_request: Request, exc: RequestValidationError) -> Response:
-    errors = [
-        {key: value for key, value in error.items() if key != "input"}
-        for error in exc.errors()
-    ]
+    errors = []
+    for error in exc.errors():
+        mapping_2 = {}
+        for key, value in error.items():
+            if key != "input":
+                mapping_2[key] = value
+        errors.append(mapping_2)
     return JSONResponse({"detail": jsonable_encoder(errors)}, status_code=422)
 
 
@@ -107,11 +111,14 @@ class ExceptionHandlers(BaseModel):
 
 
 def exception_handlers() -> ExceptionHandlers:
+    mapping: dict[int | type[Exception], Handler] = {}
+    for error, status in REFUSALS.items():
+        mapping[error] = _refusal(status)
     return ExceptionHandlers(
         handlers={
             Exception: unhandled,
             StarletteHTTPException: http_error,
             RequestValidationError: invalid_request,
-            **{error: _refusal(status) for error, status in REFUSALS.items()},
+            **mapping,
         },
     )

@@ -16,13 +16,14 @@ def list_watched(
     group: str | None = None,
     owner: int | None = None,
 ) -> list[WatchedProfile]:
-    profiles = [
-        p for p in _repository().list_all(owner) if group is None or p.group == group
-    ]
+    profiles = []
+    for each_p in _repository().list_all(owner):
+        if group is None or each_p.group == group:
+            profiles.append(each_p)
     if owner is None:
         first: dict[str, WatchedProfile] = {}
-        for p in profiles:
-            first.setdefault(p.username, p)
+        for profile in profiles:
+            first.setdefault(profile.username, profile)
         profiles = list(first.values())
     return profiles
 
@@ -40,9 +41,11 @@ def get_watched(username: str) -> WatchedProfile | None:
 
 
 def watchers(username: str) -> list[int]:
-    return [
-        row.user_id for row in _repository().list_all(None) if row.username == username
-    ]
+    user_ids: list[int] = []
+    for row in _repository().list_all(owner=None):
+        if row.username == username:
+            user_ids.append(row.user_id)
+    return user_ids
 
 
 def watch(
@@ -78,17 +81,13 @@ def claim_due(interval_s: float | None, claim_ttl_s: float) -> list[str]:
     return _repository().claim_due(interval_s, claim_ttl_s)
 
 
-def record_scan(
-    username: str,
-    result: ProfileReels | None,
-    error: str | None = None,
-) -> None:
-    _repository().record_scan(
-        username,
-        result.model_dump(mode="json") if result else None,
-        error,
-    )
+def record_scan(username: str, result: ProfileReels) -> None:
+    _repository().record_scan(username, result)
+
+
+def record_failed_scan(username: str, error: str) -> None:
+    _repository().record_failed_scan(username, error)
 
 
 def replace_result(username: str, result: ProfileReels) -> None:
-    _repository().replace_result(username, result.model_dump(mode="json"))
+    _repository().replace_result(username, result)

@@ -1,14 +1,11 @@
 # Copyright (C) 2026 jpkrajewski
 
-import re
 lazy from pathlib import Path
 
 from ofmhelpers.media.ffmpeg import binary, run_log
 from ofmhelpers.media.repurpose.command import input_args
+from ofmhelpers.media.repurpose.constants import repurpose_constants
 lazy from ofmhelpers.media.repurpose.transformations.video import Timeline
-
-_MEAN_VOLUME = re.compile(r"mean_volume: (-?[\d.]+) dB")
-_MAKEUP_MAX_DB = 30.0
 
 
 def mean_volume_db(
@@ -33,7 +30,7 @@ def mean_volume_db(
         ],
         timeout_s,
     )
-    match = _MEAN_VOLUME.search(log)
+    match = repurpose_constants().mean_volume.search(log)
     if match is None:
         msg = "volumedetect printed no mean volume"
         raise RuntimeError(msg)
@@ -43,4 +40,7 @@ def mean_volume_db(
 def makeup_db(src: Path, timeline: Timeline, af: str, timeout_s: int) -> float:
     source = mean_volume_db(src, timeline, "anull", timeout_s)
     processed = mean_volume_db(src, timeline, af, timeout_s)
-    return round(min(_MAKEUP_MAX_DB, max(0.0, source - processed)), 2)
+    return round(
+        min(repurpose_constants().makeup_max_db, max(0.0, source - processed)),
+        2,
+    )

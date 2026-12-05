@@ -102,7 +102,8 @@ def test_a_hidden_follower_count_and_hidden_spotlights_read_as_hidden(
     client,
     monkeypatch,
 ):
-    quiet = snapchat_fake.PROFILES[0].model_copy(update={"subscribers": 0})
+    quiet = snapchat_fake.PROFILES[0].model_copy()
+    quiet.subscribers = 0
     monkeypatch.setattr(snapchat_fake, "PROFILES", (quiet,))
     (snap,) = _ids("snapchat", "fake_snap")
     account_tracker.scan_accounts("snapchat", [snap])
@@ -130,7 +131,8 @@ def test_a_count_shown_after_being_hidden_grows_from_itself_not_zero(
     monkeypatch,
 ):
     original = snapchat_fake.PROFILES[0]
-    quiet = original.model_copy(update={"subscribers": 0})
+    quiet = original.model_copy()
+    quiet.subscribers = 0
     monkeypatch.setattr(snapchat_fake, "PROFILES", (quiet,))
     (snap,) = _ids("snapchat", "fake_snap")
     account_tracker.scan_accounts("snapchat", [snap])
@@ -149,9 +151,9 @@ def test_an_unknown_platform_shows_an_empty_page(client):
 
 
 def test_a_hidden_count_leaves_the_shown_ones_in_the_total(client, monkeypatch):
-    quiet = snapchat_fake.PROFILES[0].model_copy(
-        update={"username": "quiet_snap", "subscribers": 0},
-    )
+    quiet = snapchat_fake.PROFILES[0].model_copy()
+    quiet.username = "quiet_snap"
+    quiet.subscribers = 0
     monkeypatch.setattr(snapchat_fake, "PROFILES", (snapchat_fake.PROFILES[0], quiet))
     ids = _ids("snapchat", "fake_snap", "quiet_snap")
     account_tracker.scan_accounts("snapchat", ids)

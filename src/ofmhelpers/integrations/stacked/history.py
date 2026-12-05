@@ -6,13 +6,12 @@ lazy from datetime import datetime
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.chats.schema import ChatEvent, ChatRead
+from ofmhelpers.integrations.stacked.constants import stacked_constants
 from ofmhelpers.integrations.stacked.errors import StackedError
 lazy from ofmhelpers.integrations.stacked.client import StackedClient
 lazy from ofmhelpers.integrations.stacked.models import Message
 
 logger = logging.getLogger(__name__)
-
-_MS_PER_S = 1000
 
 
 def _new_messages(
@@ -59,11 +58,14 @@ def _reaction_reply(messages: list[Message], creator_user_id: str) -> ChatEvent 
     )
     if newest is None:
         return None
-    mine = [r for r in newest.reactions if creator_user_id in r.user_ids]
+    mine = []
+    for reaction in newest.reactions:
+        if creator_user_id in reaction.user_ids:
+            mine.append(reaction)
     if not mine:
         return None
     sent = newest.created_at.timestamp()
-    put = max((r.updated_at or 0) for r in mine) / _MS_PER_S
+    put = max((r.updated_at or 0) for r in mine) / stacked_constants().ms_per_s
     return ChatEvent(
         message_id=f"{newest.message_id}:reaction",
         from_fan=False,
@@ -126,10 +128,14 @@ def new_reads(  # noqa: PLR0913, PLR0917
         )
         reaction = _reaction_reply(messages, creator_user_id)
         if changed or reaction:
+            events_2 = []
+            for event in [*events, reaction]:
+                if event is not None:
+                    events_2.append(event)
             yield ChatRead(
                 channel_id=channel,
                 model_username=username,
                 fan_name=fan.nickname or fan.display_name or fan.user_id,
                 last_message_id=str(last.message_id),
-                events=[event for event in [*events, reaction] if event is not None],
+                events=events_2,
             )

@@ -3,7 +3,6 @@
 import re
 import subprocess
 import uuid
-from itertools import pairwise
 from urllib.parse import quote
 lazy from pathlib import Path
 
@@ -106,7 +105,11 @@ def test_each_frame_step_moves_the_marker_by_one_frame(va: Session, clip: Path):
     va.page.keyboard.press("Shift+ArrowRight")
     expect(va.page.locator("#edit-at")).not_to_have_text(before)
 
-    steps = [b[0] * 25 + b[1] - (a[0] * 25 + a[1]) for a, b in pairwise(seen)]
+    steps: list[int] = []
+    for index in range(1, len(seen)):
+        earlier = seen[index - 1]
+        later = seen[index]
+        steps.append(later[0] * 25 + later[1] - (earlier[0] * 25 + earlier[1]))
     assert steps == [1, 1, 1, 1]
     assert _timecode(va)[0] == seen[-1][0] + 1
     assert va.js_errors == []

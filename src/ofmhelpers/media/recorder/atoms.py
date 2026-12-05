@@ -3,6 +3,7 @@
 import struct
 
 from ofmhelpers.media.mov_atoms import Atom
+from ofmhelpers.media.recorder.constants import recorder_constants
 from ofmhelpers.media.recorder.models import (
     DataType,
     DeviceProfile,
@@ -12,9 +13,7 @@ from ofmhelpers.media.recorder.models import (
 )
 
 _FULL_BOX = bytes(4)
-_KEY_NAMESPACE = b"mdta"
 _META_HDLR = _FULL_BOX + bytes(4) + b"mdta" + bytes(12) + bytes(2)
-_SELF_REFERENCE = 1
 
 
 def pack_language(code: str) -> int:
@@ -42,20 +41,24 @@ def meta(keys: list[MetadataKey], recording: Recording) -> Atom | None:
     if not present:
         return None
     names = b"".join(
-        Atom(type=_KEY_NAMESPACE, payload=k.key.encode()).to_bytes() for k, _ in present
+        Atom(type=recorder_constants().key_namespace, payload=k.key.encode()).to_bytes()
+        for k, _ in present
     )
-    items = [
-        Atom(
-            type=struct.pack(">I", index),
-            children=[
-                Atom(
-                    type=b"data",
-                    payload=struct.pack(">I", k.data_type) + _locale(k.locale) + v,
-                ),
-            ],
+    items = []
+    for index, (each_k, each_v) in enumerate(present, start=1):
+        items.append(
+            Atom(
+                type=struct.pack(">I", index),
+                children=[
+                    Atom(
+                        type=b"data",
+                        payload=struct.pack(">I", each_k.data_type)
+                        + _locale(each_k.locale)
+                        + each_v,
+                    ),
+                ],
+            ),
         )
-        for index, (k, v) in enumerate(present, start=1)
-    ]
     return Atom(
         type=b"meta",
         children=[
@@ -87,14 +90,14 @@ def media_handler(profile: DeviceProfile, kind: str, name: str) -> Atom:
 
 
 def data_handler(profile: DeviceProfile) -> Atom:
-    h = profile.handlers
+    handlers = profile.handlers
     payload = (
         _FULL_BOX
         + b"dhlr"
-        + h.data_reference.encode()
-        + h.vendor.encode()
+        + handlers.data_reference.encode()
+        + handlers.vendor.encode()
         + bytes(8)
-        + _pascal(h.data)
+        + _pascal(handlers.data)
     )
     return Atom(type=b"hdlr", payload=payload)
 
@@ -102,7 +105,7 @@ def data_handler(profile: DeviceProfile) -> Atom:
 def data_information(profile: DeviceProfile) -> Atom:
     entry = Atom(
         type=profile.handlers.data_reference.encode(),
-        payload=struct.pack(">I", _SELF_REFERENCE),
+        payload=struct.pack(">I", recorder_constants().self_reference),
     )
     dref = Atom(
         type=b"dref",
@@ -112,13 +115,13 @@ def data_information(profile: DeviceProfile) -> Atom:
 
 
 def video_media_header(profile: DeviceProfile) -> Atom:
-    v = profile.video
+    video = profile.video
     payload = struct.pack(">I", 1) + struct.pack(
         ">HHHH",
-        v.graphics_mode,
-        v.op_color,
-        v.op_color,
-        v.op_color,
+        video.graphics_mode,
+        video.op_color,
+        video.op_color,
+        video.op_color,
     )
     return Atom(type=b"vmhd", payload=payload)
 

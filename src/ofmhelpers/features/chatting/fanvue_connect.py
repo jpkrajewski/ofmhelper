@@ -9,15 +9,15 @@ from ofmhelpers.cache import delete_text, get_redis
 from ofmhelpers.config import settings
 from ofmhelpers.db.chats import store as chats
 from ofmhelpers.db.chats.schema import ChatAccount, ChatPlatform
+from ofmhelpers.features.chatting.constants import chatting_constants
 from ofmhelpers.features.chatting.webhooks import sync_done_key
-from ofmhelpers.integrations.chat_source import ChatSourceError
+from ofmhelpers.integrations.errors import ChatSourceError
 from ofmhelpers.integrations.fanvue import FanvueClient, oauth
 from ofmhelpers.integrations.pkce import pkce_pair
 
 logger = logging.getLogger(__name__)
 
 _PLATFORM = ChatPlatform.FANVUE
-_AGENCY_ROLES = frozenset({"agency", "agency_admin"})
 
 
 def _state_key(state: str) -> str:
@@ -86,7 +86,7 @@ def finish(user_id: int, session_id: str, code: str, state: str) -> bool:
         ChatAccount(
             account_id=me.uuid,
             username=me.handle,
-            is_agency=bool(_AGENCY_ROLES & set(me.roles)),
+            is_agency=bool(chatting_constants().agency_roles & set(me.roles)),
         ),
         tokens,
     )

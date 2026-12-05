@@ -7,13 +7,16 @@ from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
+from typing import override
 lazy from collections.abc import Callable, Generator
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.documents.jobs import TaskStatus
 from ofmhelpers.features.clone_long.constants import clone_long_constants
-from ofmhelpers.features.clone_long.domain.exceptions import (
+from ofmhelpers.features.clone_long.domain.models import ProviderCapabilities
+from ofmhelpers.features.clone_long.errors import (
     GenerationRateLimitedError,
     GenerationRefusedError,
     GenerationTimeoutError,
@@ -24,19 +27,14 @@ from ofmhelpers.features.clone_long.domain.exceptions import (
     ProviderNotOfferedError,
     SubmitMaybeMadeError,
 )
-from ofmhelpers.features.clone_long.domain.models import ProviderCapabilities
-from ofmhelpers.features.clone_pricing.targets import (
-    CloneTarget,
-    CloneValues,
-    clone_targets,
-    offered_resolutions,
-)
+from ofmhelpers.features.clone_pricing.loaders import clone_targets, offered_resolutions
+from ofmhelpers.features.clone_pricing.targets import CloneTarget, CloneValues
 from ofmhelpers.features.jobs.schema import error_reason
 from ofmhelpers.integrations.ai_providers import runner, self_heal, tasks
 from ofmhelpers.integrations.ai_providers.base import (
     Provider,
     TaskState,
-    provider_class,
+    callback_url_for,
     uploader,
 )
 from ofmhelpers.integrations.ai_providers.errors import (
@@ -49,6 +47,7 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 lazy from ofmhelpers.integrations.ai_providers.spec import Fields, ModelSpec, Payload
 
 logger = logging.getLogger(__name__)
@@ -62,7 +61,7 @@ def long_clone_targets() -> MappingProxyType[str, CloneTarget]:
 def _offered_targets(*, production: bool) -> MappingProxyType[str, CloneTarget]:
     found: dict[str, CloneTarget] = {}
     for name, target in clone_targets().items():
-        testing = provider_class(name).testing
+        testing = ProviderFactory().provider_class(name).testing
         if target.long_clone and not (production and testing):
             found[name] = target
     return MappingProxyType(found)
@@ -176,6 +175,7 @@ class WanGenerationGateway(GenerationGateway):
         self.spec: ModelSpec = target.spec
         self.job_id = job_id
 
+    @override
     def capabilities(self) -> ProviderCapabilities:
         target = self.target
         properties = self.spec.properties
@@ -204,10 +204,12 @@ class WanGenerationGateway(GenerationGateway):
             supports_idempotency=self.provider.idempotent_submit,
         )
 
+    @override
     def check(self, request: GenerationRequest) -> None:
         with normalized_errors():
             self.spec.check(self._values(request).model_dump())
 
+    @override
     def submit(
         self,
         request: GenerationRequest,
@@ -267,8 +269,11 @@ class WanGenerationGateway(GenerationGateway):
 
     def _finds_lost_submit(self, idempotency_slot: int) -> bool:
         key = self_heal.job_key(self.job_id, idempotency_slot)
-        return self.provider.idempotent_submit or bool(self.provider.callback_url(key))
+        return self.provider.idempotent_submit or bool(
+            callback_url_for(self.provider, key),
+        )
 
+    @override
     def track(self, task: GenerationTask, idempotency_slot: int) -> None:
         tasks.remember(
             tasks.ProviderTask(
@@ -281,24 +286,33 @@ class WanGenerationGateway(GenerationGateway):
             ),
         )
 
+    @override
     def recall(self, idempotency_slot: int) -> GenerationTask | None:
         remembered = tasks.recall(self.job_id, idempotency_slot)
         if remembered is None or remembered.model != self.spec.key:
             return None
         return GenerationTask(id=remembered.task_id)
 
+    @override
     def get_status(self, task_id: str) -> GenerationState:
         with normalized_errors():
             return _state(self.provider.status(task_id))
 
+    @override
     def wait(self, task_id: str) -> GenerationState:
         with normalized_errors():
             return _state(runner.wait(self.provider, task_id, self.spec.kind))
 
+    @override
     def settle(self, idempotency_slot: int, state: GenerationState) -> None:
-        done = "done" if state.status == GenerationStatus.SUCCEEDED else "failed"
+        done = (
+            TaskStatus.DONE
+            if state.status == GenerationStatus.SUCCEEDED
+            else TaskStatus.FAILED
+        )
         tasks.settle(self.job_id, idempotency_slot, done, state.cost_usd)
 
+    @override
     def download(self, task_id: str, destination: Path) -> Path:
         state = self.get_status(task_id)
         if not state.urls:
@@ -328,9 +342,9 @@ class WanGenerationGateway(GenerationGateway):
 
 
 def _state(raw: TaskState) -> GenerationState:
-    if raw.state == "pending":
+    if raw.state == TaskStatus.PENDING:
         status = GenerationStatus.RUNNING
-    elif raw.state == "done":
+    elif raw.state == TaskStatus.DONE:
         status = GenerationStatus.SUCCEEDED if raw.urls else GenerationStatus.RUNNING
     elif error_reason(raw.error) == clone_long_constants().flagged_reason:
         status = GenerationStatus.REFUSED

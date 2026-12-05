@@ -1,0 +1,7 @@
+:include .gitignore
+.git/
+.venv/
+node_modules/
+.semgrep/
+tests/fixtures/
+src/ofmhelpers/web/static/vendor/

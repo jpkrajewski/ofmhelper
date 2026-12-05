@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Farm</title>
+</head>
+<body>
+<main>
+<h1>Farm</h1>
+<p>{{ email }}</p>
+<ul>
+{% for view in views %}
+{% if view.mac.status == "active" %}
+<li>
+<a href="/m/{{ view.mac.id }}/">{{ view.mac.name }}</a>
+{% if view.online %}online{% else %}offline{% endif %}
+{% if view.iphones is not none %} · {{ view.iphones }} phones{% endif %}
+</li>
+{% endif %}
+{% endfor %}
+</ul>
+</main>
+</body>
+</html>

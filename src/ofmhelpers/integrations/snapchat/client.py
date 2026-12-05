@@ -1,13 +1,20 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-import re
 from http import HTTPStatus
 
 from pydantic import ValidationError
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations import outbound
+from ofmhelpers.integrations.snapchat.constants import snapchat_constants
+from ofmhelpers.integrations.snapchat.errors import (
+    SnapchatError,
+    SnapchatNotFoundError,
+    SnapchatNotPublicError,
+    SnapchatRateLimitedError,
+    SnapchatUnavailableError,
+)
 from ofmhelpers.integrations.snapchat.schema import (
     NextData,
     ProfileProps,
@@ -18,30 +25,9 @@ from ofmhelpers.integrations.snapchat.schema import (
 
 logger = logging.getLogger(__name__)
 
-ROOT = "https://www.snapchat.com"
-_NEXT_DATA = re.compile(
-    r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>',
-    re.DOTALL,
-)
-
-
-class SnapchatError(Exception): ...
-
-
-class SnapchatNotFoundError(SnapchatError): ...
-
-
-class SnapchatNotPublicError(SnapchatError): ...
-
-
-class SnapchatRateLimitedError(SnapchatError): ...
-
-
-class SnapchatUnavailableError(SnapchatError): ...
-
 
 def profile_props(html: str) -> ProfileProps:
-    found = _NEXT_DATA.search(html)
+    found = snapchat_constants().next_data.search(html)
     if found is None:
         msg = "Snapchat changed its profile page (no page data)"
         raise SnapchatError(msg)
@@ -56,17 +42,19 @@ def _posts(username: str, props: ProfileProps) -> list[SpotlightPost]:
     if len(props.highlights) != len(props.spotlights):
         msg = "Snapchat changed its profile page (Spotlight lists differ)"
         raise SnapchatError(msg)
-    return [
-        SpotlightPost(
-            id=h.story_id.value,
-            url=f"{ROOT}/@{username}/spotlight/{h.story_id.value}",
-            views=s.views,
-            posted_at=s.video.uploaded_ms / 1000,
-            thumbnail_url=s.video.thumbnail_url,
-        )
-        for h, s in zip(props.highlights, props.spotlights, strict=False)
-        if h.story_id and h.story_id.value and s.video.uploaded_ms > 0
-    ]
+    spotlight_posts: list[SpotlightPost] = []
+    for h, s in zip(props.highlights, props.spotlights, strict=False):
+        if h.story_id and h.story_id.value and s.video.uploaded_ms > 0:
+            spotlight_posts.append(
+                SpotlightPost(
+                    id=h.story_id.value,
+                    url=f"{snapchat_constants().root}/@{username}/spotlight/{h.story_id.value}",
+                    views=s.views,
+                    posted_at=s.video.uploaded_ms / 1000,
+                    thumbnail_url=s.video.thumbnail_url,
+                ),
+            )
+    return spotlight_posts
 
 
 class SnapchatClient:
@@ -74,20 +62,20 @@ class SnapchatClient:
         self._session = outbound.page_session(settings.snapchat, proxy)
 
     def profile(self, username: str) -> SnapchatProfile:
-        r = self._session.get(
-            f"{ROOT}/@{username}",
+        _session = self._session.get(
+            f"{snapchat_constants().root}/@{username}",
             timeout=settings.snapchat.timeout_s,
         )
-        if r.status_code == HTTPStatus.NOT_FOUND:
+        if _session.status_code == HTTPStatus.NOT_FOUND:
             msg = f"@{username} is not on Snapchat"
             raise SnapchatNotFoundError(msg)
-        if r.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+        if _session.status_code == HTTPStatus.TOO_MANY_REQUESTS:
             msg = "Snapchat asked to slow down"
             raise SnapchatRateLimitedError(msg)
-        if r.status_code >= HTTPStatus.BAD_REQUEST:
-            msg = f"Snapchat answered {r.status_code}"
+        if _session.status_code >= HTTPStatus.BAD_REQUEST:
+            msg = f"Snapchat answered {_session.status_code}"
             raise SnapchatUnavailableError(msg)
-        props = profile_props(r.text)
+        props = profile_props(_session.text)
         if not props.user.case:
             msg = f"@{username} is not on Snapchat"
             raise SnapchatNotFoundError(msg)

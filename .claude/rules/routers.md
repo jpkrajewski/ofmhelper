@@ -12,16 +12,15 @@ Before the first edit here: load the `fastapi` skill. Depth: `rest-api` skill (Z
 ## Shape of a route
 - A route is: parameters -> parsed and checked by `Depends` / `Query` / `Path` / `Form` / `Body` -> ONE call into `features/` -> return the response or the Pydantic object. At most 25 lines.
 - No `ofmhelpers.db` import, no `ofmhelpers.integrations` import, no loop over data, no parsing, no transforming, no business rule. That lives in `features/<page>/`.
-- The route body makes no queue call (`enqueue`, `JobQueue`). The feature starts the work; a dependency may hand the queue to the feature (`_encodes` in `video_tools/trials.py`).
-- Dependencies are written `Annotated[T, Depends(...)]` and given a name (`CurrentUser`, `Scope`). Never `= Depends(...)` as a default. Shared by several routers: `web/dependencies.py`; used by one router: in that router.
+- Dependencies are written `Annotated[T, Depends(...)]` and given a name (`CurrentUser`, `Scope`). Shared by several routers: `web/dependencies.py`; used by one router: in that router.
 - A dependency loads AND checks (exists, belongs to this user) and raises there; dependencies build on each other.
 - 3+ routes repeating the same lookup (same path parameter, same user and scope) = ONE dependency that builds the feature object once (`Trials` in `video_tools/trials.py`). Ruff `FAST003` cannot see a path parameter behind a dependency alias: add that router to its per-file ignore in `pyproject.toml`. One or two routes: the path parameter stays on the route and the lookup is one plain feature call that raises.
 - Every route declares what it returns: a return type or `response_model=`. Not both with the same class.
-- Request data is typed: a form of 3+ fields or one shared by routes is a model (`Annotated[XSubmission, Form()]`, `features/forms.py`; a paid form is composed, never inherited: `CloneForm(paid_form=PaidForm, submitted=CloneSubmission)` built by one router dependency from `PaidFormFields` + the one flat form model, `generation/clone.py` `_clone_form`); 1-2 fields stay `Annotated[str, Form()]`. Never `request.form()` / `request.json()` in a route body; a form whose fields come from data (`/ai/run`) is read in a dependency. A webhook reading raw bytes for a signature is fine.
+- Request data is typed: a form of 3+ fields or one shared by routes is a model (`Annotated[XSubmission, Form()]`, `features/forms.py`; a paid form is composed, never inherited: `CloneForm(paid_form=PaidForm, submitted=CloneSubmission)` built by one router dependency from `PaidFormFields` + the one flat form model, `generation/clone.py` `_clone_form`); 1-2 fields stay `Annotated[str, Form()]`. A form whose fields come from data (`/ai/run`) is read in a dependency. A webhook reading raw bytes for a signature is fine.
 - A `/run` route and any route doing blocking I/O is `def`, not `async def` (`test_run_routes_off_event_loop.py`).
 - Work that must survive, retry or be seen goes on a queue through a feature call, never `BackgroundTasks`.
-- No `except Exception` that swallows. Cleanup-and-re-raise (the pay-twice guard) belongs in the feature, not the route.
-- A refusal worded for the page is an `HTTPException` or a feature error with a plain sentence. Never `detail=str(exc)` of an outside service's error.
+- Cleanup-and-re-raise (the pay-twice guard) belongs in the feature, not the route.
+- A refusal worded for the page is an `HTTPException` or a feature error with a plain sentence.
 
 ## HTTP, for new and changed routes (Zalando MUST, FastAPI form)
 Existing URLs are not renamed (bookmarks, provider callbacks) unless the owner asks.

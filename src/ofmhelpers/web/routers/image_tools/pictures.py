@@ -36,14 +36,15 @@ from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import (
     Access,
     Actor,
-    ApiKeys,
     AssetsRoot,
+    Caller,
     OwnerId,
     PaidFormReader,
     Viewing,
 )
-from ofmhelpers.web.gallery import Gallery, GalleryParams
-from ofmhelpers.web.routers.task_helpers import add_job_routes
+from ofmhelpers.web.gallery import Gallery, GalleryPageSize, GalleryParams
+from ofmhelpers.web.routers.image_tools.constants import image_tools_constants
+from ofmhelpers.web.routers.task_helpers import FixedText, JobPage, add_job_routes
 from ofmhelpers.web.templates_config import render, render_polled
 lazy from ofmhelpers.web.routers.registry import task_card
 
@@ -68,9 +69,7 @@ router: APIRouter = APIRouter(
     dependencies=[Access(Area.PICTURES)],
 )
 
-gallery = Gallery({TASK})
-
-_IMAGE_CACHE = {"Cache-Control": "private, max-age=60"}
+gallery = Gallery({TASK}, GalleryPageSize())
 
 
 class PresetDeleted(BaseModel):
@@ -78,28 +77,29 @@ class PresetDeleted(BaseModel):
 
 
 def _cards(jobs: list[Job]) -> list[TaskCard]:
-    return [task_card(job) for job in jobs]
+    task_cards: list[TaskCard] = []
+    for job in jobs:
+        task_cards.append(task_card(job))
+    return task_cards
 
 
 @router.get("")
-def page(  # noqa: PLR0913, PLR0917
+def page(
     request: Request,
     owner_id: OwnerId,
-    actor: Actor,
-    viewer: Viewing,
-    api_keys: ApiKeys,
+    caller: Caller,
     preset: Annotated[int | None, Query()] = None,
 ) -> Response:
-    first = gallery.page(viewer)
+    first = gallery.page(caller.viewer)
     return render(
         request,
         "pictures.html",
         {
-            "api_keys": api_keys,
+            "api_keys": caller.api_keys,
             "gallery": _cards(first.jobs),
             "next_offset": first.next_offset,
-            "hidden_count": gallery.hidden_count(viewer),
-            **dict(service.form_view(owner_id, actor, preset)),
+            "hidden_count": gallery.hidden_count(caller.viewer),
+            **dict(service.form_view(owner_id, caller.actor, preset)),
         },
     )
 
@@ -128,7 +128,7 @@ def preset_image(preset_id: int, index: int, owner_id: OwnerId) -> FileResponse:
     return FileResponse(
         service.image_thumb(preset_id, index, owner_id),
         media_type="image/webp",
-        headers=_IMAGE_CACHE,
+        headers=image_tools_constants().image_cache,
     )
 
 
@@ -179,18 +179,20 @@ def run(
     owner_id: OwnerId,
     assets_root: AssetsRoot,
 ) -> JobsQueued:
-    return service.start(form, run_picture, actor, owner_id, assets_root)
+    return service.start(form, actor, owner_id, assets_root)
 
 
 def describe(job: Job) -> str:
-    return service.describe_preset(job.params)
+    return service.describe_preset(job)
 
 
 add_job_routes(
     router,
-    LABEL,
-    lambda _job: "Generating picture…",
-    back_url="/pictures",
-    back_label="make more",
-    show_inputs=True,
+    JobPage(
+        title=LABEL,
+        back_url="/pictures",
+        back_label="make more",
+        show_inputs=True,
+    ),
+    FixedText("Generating picture…"),
 )

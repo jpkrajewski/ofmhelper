@@ -27,11 +27,11 @@ def _end(span: SessionSpan, last_seen_at: float | None) -> float:
 
 def _split(user_id: int, start: float, end: float, zone: ZoneInfo) -> list[DayHours]:
     found = []
-    at = datetime.fromtimestamp(start, zone)
+    fromtimestamp = datetime.fromtimestamp(start, zone)
     stop = datetime.fromtimestamp(end, zone)
-    while at < stop:
+    while fromtimestamp < stop:
         midnight = datetime.combine(
-            at.date() + timedelta(days=1),
+            fromtimestamp.date() + timedelta(days=1),
             datetime.min.time(),
             zone,
         )
@@ -39,11 +39,11 @@ def _split(user_id: int, start: float, end: float, zone: ZoneInfo) -> list[DayHo
         found.append(
             DayHours(
                 user_id=user_id,
-                day=at.date(),
-                seconds=upto.timestamp() - at.timestamp(),
+                day=fromtimestamp.date(),
+                seconds=upto.timestamp() - fromtimestamp.timestamp(),
             ),
         )
-        at = upto
+        fromtimestamp = upto
     return found
 
 
@@ -52,17 +52,19 @@ def day_hours(
     vas: list[User],
     zone: ZoneInfo,
 ) -> list[DayHours]:
-    seen = {va.id: va.last_seen_at for va in vas}
+    seen = {}
+    for vas_item in vas:
+        seen[vas_item.id] = vas_item.last_seen_at
     totals: dict[tuple[int, date], float] = {}
     for span in spans:
         end = _end(span, seen.get(span.user_id))
         for part in _split(span.user_id, span.start_at, end, zone):
             key = (part.user_id, part.day)
             totals[key] = totals.get(key, 0.0) + part.seconds
-    return [
-        DayHours(user_id=user_id, day=day, seconds=seconds)
-        for (user_id, day), seconds in totals.items()
-    ]
+    day_hours_list: list[DayHours] = []
+    for (user_id, day), seconds in totals.items():
+        day_hours_list.append(DayHours(user_id=user_id, day=day, seconds=seconds))
+    return day_hours_list
 
 
 def worded(seconds: float) -> str:

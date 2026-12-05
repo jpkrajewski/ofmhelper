@@ -2,21 +2,21 @@
 
 from datetime import UTC, date, datetime, timedelta
 
-from ofmhelpers.db.report_runs.schema import DayCount, ReportMarks
+from ofmhelpers.db.documents.report_runs import DayCount, ReportMarks
 lazy from ofmhelpers.db.short_links.models import ShortLink
 
 
 def marks(links: list[ShortLink], now: float) -> ReportMarks:
     since = _utc_day(now) - timedelta(days=1)
+    links_2 = {}
+    for link in links:
+        mapping = {}
+        for day in link.days:
+            if day.day >= since:
+                mapping[day.day] = DayCount(views=day.views, clicks=day.clicks)
+        links_2[link.id] = mapping
     return ReportMarks(
-        links={
-            link.id: {
-                d.day: DayCount(views=d.views, clicks=d.clicks)
-                for d in link.days
-                if d.day >= since
-            }
-            for link in links
-        },
+        links=links_2,
     )
 
 

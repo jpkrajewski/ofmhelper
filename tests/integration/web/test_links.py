@@ -6,6 +6,7 @@ lazy import logging
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import JsonValue
 from signin import sign_in, sign_in_agency
 from sqlalchemy import func, text
 from statements import counting
@@ -23,10 +24,9 @@ from ofmhelpers.features.links import keys as link_keys
 from ofmhelpers.features.links import sync as link_sync
 from ofmhelpers.integrations.outbound import FakeReply
 from ofmhelpers.integrations.short_links import NewLink
+from ofmhelpers.integrations.short_links.constants import short_links_constants
 from ofmhelpers.integrations.short_links.errors import LinkError
 from ofmhelpers.integrations.short_links.fake import (
-    BOUNCY_FAKE_KEY,
-    OOPSIE_FAKE_KEY,
     FakeBouncy,
     FakeOopsie,
     fake_bouncy,
@@ -42,8 +42,8 @@ FANVUE = "https://www.fanvue.com/walker_dane"
 
 @pytest.fixture(autouse=True)
 def _fakes(fake_externals, monkeypatch):
-    monkeypatch.setenv("OOPSIE_API_KEY_ADMIN", OOPSIE_FAKE_KEY)
-    monkeypatch.setenv("BOUNCY_API_KEY_ADMIN", BOUNCY_FAKE_KEY)
+    monkeypatch.setenv("OOPSIE_API_KEY_ADMIN", short_links_constants().oopsie_fake_key)
+    monkeypatch.setenv("BOUNCY_API_KEY_ADMIN", short_links_constants().bouncy_fake_key)
 
 
 @pytest.fixture
@@ -105,7 +105,7 @@ def test_a_user_without_their_own_key_gets_no_env_key(client):
 
 def test_a_user_with_their_own_key_makes_links_on_it(client):
     user = sign_in(client)
-    users.set_api_key(user.id, "bouncy", BOUNCY_FAKE_KEY)
+    users.set_api_key(user.id, "bouncy", short_links_constants().bouncy_fake_key)
     ids = _accounts(user.id, "Dane", "dane.walker")
     assert _generate(client, ids).json() == {"count": 1}
     assert _links(user.id)["dane-walker"].status == "active"
@@ -350,6 +350,18 @@ def test_a_provider_error_is_kept_on_the_sync(client, admin, monkeypatch):
     assert "Bouncy: Bouncy refused the API key" in client.get("/links").text
 
 
+def test_a_failed_sync_keeps_the_usage_of_the_last_good_one(client, admin):
+    fake_oopsie().add_page("danywalking", "https://onlyfans.com/x")
+    link_sync.sync_now(admin.id)
+
+    short_links.sync_failed(admin.id, "oopsie", "Sync failed: try again later")
+
+    state = _oopsie_state(admin.id)
+    assert state.error == "Sync failed: try again later"
+    assert state.usage is not None
+    assert (state.usage.used, state.usage.limit) == (1, 50)
+
+
 def test_two_sweeps_never_claim_the_same_sync(admin):
     pairs = [LinkSyncKey(user_id=admin.id, provider="oopsie")]
     assert short_links.claim_due(pairs) == pairs
@@ -470,9 +482,14 @@ def test_account_page_takes_link_provider_keys_and_syncs(client):
     assert 'name="key_oopsie"' in page.text
     assert 'name="key_bouncy"' in page.text
     fake_oopsie().add_page("mine", "https://onlyfans.com/me")
-    saved = client.post("/account/keys", data={"key_oopsie": OOPSIE_FAKE_KEY})
+    saved = client.post(
+        "/account/keys",
+        data={"key_oopsie": short_links_constants().oopsie_fake_key},
+    )
     assert "Oopsie key saved." in saved.text
-    assert users.api_keys(user.id).get("oopsie") == OOPSIE_FAKE_KEY
+    assert (
+        users.api_keys(user.id).get("oopsie") == short_links_constants().oopsie_fake_key
+    )
     assert set(_links(user.id)) == {"mine"}
 
 
@@ -480,7 +497,9 @@ def test_only_the_agency_admin_runs_on_the_env_keys(client, admin):
     other = users.add_user(UserForm(email="second.admin@example.com", role=Role.ADMIN))
     assert link_keys.api_key(other.id, "bouncy") is None
     agency = users.agency_id()
-    assert link_keys.api_key(agency, "bouncy") == BOUNCY_FAKE_KEY
+    assert (
+        link_keys.api_key(agency, "bouncy") == short_links_constants().bouncy_fake_key
+    )
     assert (
         link_keys.KeyedProvider(user_id=other.id, provider="bouncy")
         not in link_keys.keyed()
@@ -545,7 +564,7 @@ def test_an_unexpected_error_fails_one_link_and_the_rest_go_on(
         if x.account_id
     )
     assert statuses[0] == ("active", "")
-    assert statuses[1] == ("failed", "Failed (RuntimeError): boom")
+    assert statuses[1] == ("failed", "Failed: boom")
 
 
 def test_a_sync_on_an_odd_answer_is_recorded_not_lost(client, admin, monkeypatch):
@@ -588,7 +607,10 @@ def test_a_lost_delete_goes_back_to_its_status_and_a_done_one_goes(
 def test_one_key_waits_its_turn_across_clients(monkeypatch):
     waits: list[float] = []
     monkeypatch.setattr("time.sleep", waits.append)
-    first, second = OopsieProvider(OOPSIE_FAKE_KEY), OopsieProvider(OOPSIE_FAKE_KEY)
+    first, second = (
+        OopsieProvider(short_links_constants().oopsie_fake_key),
+        OopsieProvider(short_links_constants().oopsie_fake_key),
+    )
     first._wait_turn(1.05)
     second._wait_turn(1.05)
     assert waits
@@ -774,7 +796,11 @@ def _has_trace(record: logging.LogRecord) -> bool:
     return record.exc_info is not None
 
 
-def _answering(monkeypatch, fake: type, body: object) -> None:
+def _answering(
+    monkeypatch,
+    fake: type,
+    body: dict[str, JsonValue] | list[JsonValue],
+) -> None:
     monkeypatch.setattr(
         fake,
         "handle",
@@ -792,7 +818,7 @@ def _answering(monkeypatch, fake: type, body: object) -> None:
 )
 def test_a_malformed_bouncy_answer_is_a_link_error(monkeypatch, caplog, call, body):
     _answering(monkeypatch, FakeBouncy, body)
-    provider = BouncyProvider(BOUNCY_FAKE_KEY)
+    provider = BouncyProvider(short_links_constants().bouncy_fake_key)
 
     with pytest.raises(LinkError) as refused:
         call(provider)
@@ -813,7 +839,7 @@ def test_a_malformed_bouncy_answer_is_a_link_error(monkeypatch, caplog, call, bo
 )
 def test_a_malformed_oopsie_answer_is_a_link_error(monkeypatch, caplog, call, body):
     _answering(monkeypatch, FakeOopsie, body)
-    provider = OopsieProvider(OOPSIE_FAKE_KEY)
+    provider = OopsieProvider(short_links_constants().oopsie_fake_key)
 
     with pytest.raises(LinkError) as refused:
         call(provider)
@@ -956,7 +982,7 @@ def test_a_bouncy_link_whose_create_answer_is_unreadable_is_still_gated(monkeypa
     monkeypatch.setattr(FakeBouncy, "handle", no_created_at)
 
     with pytest.raises(LinkError, match="sent an answer we could not read"):
-        BouncyProvider(BOUNCY_FAKE_KEY).create(
+        BouncyProvider(short_links_constants().bouncy_fake_key).create(
             NewLink(slug="half-read", domain="bouncy.ai", destination=FANVUE),
         )
 
@@ -998,7 +1024,7 @@ def test_an_oopsie_write_holds_the_page_lock_from_read_to_patch(monkeypatch, wri
     redis = _RecordingRedis()
     monkeypatch.setattr(oopsie_provider, "get_redis", lambda: redis)
 
-    write(OopsieProvider(OOPSIE_FAKE_KEY))
+    write(OopsieProvider(short_links_constants().oopsie_fake_key))
 
     assert redis.keys == ["links:write:oopsie:ungated 120/120"]
     assert redis.held == [["GET /api/pages/ungated", "PATCH /api/pages/ungated"]]
@@ -1022,7 +1048,10 @@ def test_an_oopsie_write_waits_out_a_busy_page_and_never_writes_unlocked(monkeyp
     monkeypatch.setattr(oopsie_provider, "get_redis", lambda: redis)
 
     with pytest.raises(LinkError, match="being changed right now"):
-        OopsieProvider(OOPSIE_FAKE_KEY).set_destination("busy", STACKED)
+        OopsieProvider(short_links_constants().oopsie_fake_key).set_destination(
+            "busy",
+            STACKED,
+        )
 
     assert redis.keys == ["links:write:oopsie:busy 120/120"]
     assert "PATCH /api/pages/busy" not in fake_oopsie().calls
@@ -1037,7 +1066,7 @@ def test_an_html_error_page_shows_a_plain_sentence_not_its_markup(monkeypatch):
     )
 
     with pytest.raises(LinkError) as refused:
-        BouncyProvider(BOUNCY_FAKE_KEY).list_links()
+        BouncyProvider(short_links_constants().bouncy_fake_key).list_links()
 
     assert str(refused.value) == "Bouncy could not list links: Bouncy answered HTTP 502"
 
@@ -1051,7 +1080,7 @@ def test_an_unreadable_answer_never_carries_its_body_in_the_error(monkeypatch, c
     )
 
     with pytest.raises(LinkError) as refused:
-        BouncyProvider(BOUNCY_FAKE_KEY).list_links()
+        BouncyProvider(short_links_constants().bouncy_fake_key).list_links()
 
     assert secret not in str(refused.value)
     assert secret not in str(refused.value.__cause__)

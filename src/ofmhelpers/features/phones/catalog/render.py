@@ -11,6 +11,7 @@ from ofmhelpers.db.devices.catalog.schema import (
     PhoneModel,
     SizeClass,
 )
+from ofmhelpers.features.phones.catalog.constants import catalog_constants
 
 _BODY: dict[SizeClass, tuple[float, float, float]] = {
     SizeClass.COMPACT: (67.3, 138.4, 9.0),
@@ -18,9 +19,6 @@ _BODY: dict[SizeClass, tuple[float, float, float]] = {
     SizeClass.STANDARD: (71.5, 147.0, 11.0),
     SizeClass.MAX: (77.6, 160.8, 12.0),
 }
-_CANVAS = (90.0, 170.0)
-_UNKNOWN = "#4b4b57"
-_LIGHT_LUMA = 150
 
 
 class _Rgb(BaseModel):
@@ -44,12 +42,18 @@ def _blend(x: int, y: int, t: float) -> int:
 
 def _mix(a: str, b: str, t: float) -> str:
     ca, cb = _Rgb.parse(a), _Rgb.parse(b)
-    return f"#{_blend(ca.r, cb.r, t):02x}{_blend(ca.g, cb.g, t):02x}{_blend(ca.b, cb.b, t):02x}"  # noqa: E501
+    red = _blend(ca.r, cb.r, t)
+    green = _blend(ca.g, cb.g, t)
+    blue = _blend(ca.b, cb.b, t)
+    return f"#{red:02x}{green:02x}{blue:02x}"
 
 
 def _light(hex_color: str) -> bool:
-    c = _Rgb.parse(hex_color)
-    return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b > _LIGHT_LUMA
+    parse = _Rgb.parse(hex_color)
+    return (
+        0.299 * parse.r + 0.587 * parse.g + 0.114 * parse.b
+        > catalog_constants().light_luma
+    )
 
 
 class _Pen:
@@ -214,10 +218,10 @@ _LAYOUTS: dict[CameraLayout, Callable[[_Camera], None]] = {
 
 @lru_cache(maxsize=512)
 def render(model: PhoneModel | None, finish: Finish | None) -> str:
-    color = finish.hex if finish else _UNKNOWN
+    color = finish.hex if finish else catalog_constants().unknown
     size = model.size if model else SizeClass.STANDARD
     w, h, r = _BODY[size]
-    cw, ch = _CANVAS
+    cw, ch = catalog_constants().canvas
     x, y = (cw - w) / 2, (ch - h) / 2
     pen = _Pen(color)
     shine = _mix(color, "#ffffff", 0.22)

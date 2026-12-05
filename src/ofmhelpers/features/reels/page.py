@@ -4,7 +4,6 @@ import logging
 import shutil
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from functools import partial
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -32,6 +31,7 @@ from ofmhelpers.features.assets.store import (
     uploads_root,
 )
 from ofmhelpers.features.redirect import Redirect
+from ofmhelpers.features.reels.constants import reels_constants
 from ofmhelpers.features.reels.thumbs import reel_thumb, thumb_path
 from ofmhelpers.features.reels.watch import queue_due_scans
 from ofmhelpers.features.refusals import (
@@ -50,10 +50,6 @@ from ofmhelpers.monitoring.telemetry import in_this_trace
 logger = logging.getLogger(__name__)
 
 _DOWNLOADS = TypeAdapter(list[ReelDownload])
-
-_RATIO_STEPS = (2, 3, 5, 10)
-
-_MILLION = 1_000_000
 
 
 class WatchAdded(BaseModel):
@@ -79,10 +75,29 @@ class Filters(BaseModel):
             and (not self.ratio or item.reel.ratio >= self.ratio)
         )
 
-    def url(self, path: str, changes: dict[str, str | int | None] | None = None) -> str:
-        values = self.model_dump()
-        values.update(changes or {})
-        query = {k: v for k, v in values.items() if v}
+    def in_group(self, group: str) -> Filters:
+        return Filters(group=group, rank=self.rank, ratio=self.ratio)
+
+    def any_group(self) -> Filters:
+        return Filters(rank=self.rank, ratio=self.ratio)
+
+    def of_rank(self, rank: str) -> Filters:
+        return Filters(group=self.group, rank=rank, ratio=self.ratio)
+
+    def any_rank(self) -> Filters:
+        return Filters(group=self.group, ratio=self.ratio)
+
+    def of_ratio(self, ratio: int) -> Filters:
+        return Filters(group=self.group, rank=self.rank, ratio=ratio)
+
+    def any_ratio(self) -> Filters:
+        return Filters(group=self.group, rank=self.rank)
+
+    def url(self, path: str) -> str:
+        query = {}
+        for k, v in self.model_dump().items():
+            if v:
+                query[k] = v
         return path + (f"?{urlencode(query)}" if query else "")
 
 
@@ -121,11 +136,10 @@ def _filters(group: str | None, rank: str | None, ratio: int | None) -> Filters:
 
 def _feed_page(filters: Filters, offset: int, owner: int | None) -> FeedPage:
     size = settings.instagram.feed_page_size
-    feed = [
-        item
-        for item in FeedItem.of(list_watched(filters.group, owner))
-        if filters.includes(item)
-    ]
+    feed = []
+    for item in FeedItem.of(list_watched(filters.group, owner)):
+        if filters.includes(item):
+            feed.append(item)
     next_offset = offset + size
     return FeedPage(
         feed=feed[offset:next_offset],
@@ -134,61 +148,77 @@ def _feed_page(filters: Filters, offset: int, owner: int | None) -> FeedPage:
 
 
 def _group_links(filters: Filters, owner: int | None) -> list[FilterLink]:
+    filter_links = []
+    for group in list_groups(owner):
+        filter_links.append(
+            FilterLink(
+                label=group,
+                href=filters.in_group(group).url("/reels"),
+                current=group == filters.group,
+            ),
+        )
     return [
         FilterLink(
             label="All",
-            href=filters.url("/reels", {"group": None}),
+            href=filters.any_group().url("/reels"),
             current=not filters.group,
         ),
-    ] + [
-        FilterLink(
-            label=g,
-            href=filters.url("/reels", {"group": g}),
-            current=g == filters.group,
-        )
-        for g in list_groups(owner)
+        *filter_links,
     ]
 
 
 def _short(views: int) -> str:
-    return f"{views // _MILLION}M" if views >= _MILLION else f"{views // 1000}k"
+    return (
+        f"{views // reels_constants().million}M"
+        if views >= reels_constants().million
+        else f"{views // 1000}k"
+    )
 
 
 def _rank_links(filters: Filters) -> list[FilterLink]:
-    ceilings = [None] + [floor for floor, _ in VIEW_TIERS[:-1]]
+    floors = []
+    for each_floor, _ in VIEW_TIERS[:-1]:
+        floors.append(each_floor)
+    ceilings = [None, *floors]
+    filter_links = []
+    for (each_floor_2, name), ceiling in zip(VIEW_TIERS, ceilings, strict=True):
+        filter_links.append(
+            FilterLink(
+                label=f"{name} {_short(each_floor_2)}+"
+                if ceiling is None
+                else f"{name} {_short(ceiling)}\N{EN DASH}{_short(each_floor_2)}",
+                tier=name,
+                href=filters.of_rank(name).url("/reels"),
+                current=name == filters.rank,
+            ),
+        )
     return [
         FilterLink(
             label="All",
-            href=filters.url("/reels", {"rank": None}),
+            href=filters.any_rank().url("/reels"),
             current=not filters.rank,
         ),
-    ] + [
-        FilterLink(
-            label=f"{name} {_short(floor)}+"
-            if ceiling is None
-            else f"{name} {_short(ceiling)}\N{EN DASH}{_short(floor)}",
-            tier=name,
-            href=filters.url("/reels", {"rank": name}),
-            current=name == filters.rank,
-        )
-        for (floor, name), ceiling in zip(VIEW_TIERS, ceilings, strict=True)
+        *filter_links,
     ]
 
 
 def _ratio_links(filters: Filters) -> list[FilterLink]:
+    filter_links = []
+    for ratio_step in reels_constants().ratio_steps:
+        filter_links.append(
+            FilterLink(
+                label=f"\N{MULTIPLICATION SIGN}{ratio_step}+",
+                href=filters.of_ratio(ratio_step).url("/reels"),
+                current=ratio_step == filters.ratio,
+            ),
+        )
     return [
         FilterLink(
             label="Any",
-            href=filters.url("/reels", {"ratio": None}),
+            href=filters.any_ratio().url("/reels"),
             current=not filters.ratio,
         ),
-    ] + [
-        FilterLink(
-            label=f"\N{MULTIPLICATION SIGN}{n}+",
-            href=filters.url("/reels", {"ratio": n}),
-            current=n == filters.ratio,
-        )
-        for n in _RATIO_STEPS
+        *filter_links,
     ]
 
 
@@ -228,7 +258,7 @@ def feed_page(
 
 def cover(code: str, scope: int) -> Path:
     found = next(
-        (i.reel for i in FeedItem.of(list_watched(None, scope)) if i.reel.code == code),
+        (i.reel for i in FeedItem.of(list_watched(owner=scope)) if i.reel.code == code),
         None,
     )
     path: Path | None = thumb_path(code) if found else None
@@ -265,7 +295,10 @@ def add(profiles: str, group: str, owner_id: int) -> WatchAdded:
     if not usernames:
         msg = "Add at least one profile"
         raise RefusedError(msg)
-    added = [u for u in usernames if watch(u, form.group or None, user_id=owner_id)]
+    added = []
+    for username in usernames:
+        if watch(username, form.group or None, user_id=owner_id):
+            added.append(username)
     queue_due_scans()
     return WatchAdded(added=added, already_watched=len(usernames) - len(added))
 
@@ -304,8 +337,14 @@ class PickedFile(BaseModel):
         shutil.rmtree(self.folder, ignore_errors=True)
 
 
-def _download(client: InstagramClient, reel: ReelDownload, job_dir: Path) -> Path:
-    return client.download_video(str(reel.video_url), job_dir / f"{reel.code}.mp4")
+class _ReelDownloader:
+    def __init__(self, client: InstagramClient, job_dir: Path) -> None:
+        self._client = client
+        self._job_dir = job_dir
+
+    def __call__(self, reel: ReelDownload) -> Path:
+        dest = self._job_dir / f"{reel.code}.mp4"
+        return self._client.download_video(str(reel.video_url), dest)
 
 
 def _picked(reels: str, scope: int) -> list[ReelDownload]:
@@ -318,7 +357,9 @@ def _picked(reels: str, scope: int) -> list[ReelDownload]:
     if not 1 <= len(picked) <= max_videos:
         msg = f"Pick between 1 and {max_videos} reels"
         raise RefusedError(msg)
-    own = {item.reel.code for item in FeedItem.of(list_watched(None, scope))}
+    own: set[str] = set()
+    for item in FeedItem.of(list_watched(owner=scope)):
+        own.add(item.reel.code)
     if any(reel.code not in own for reel in picked):
         msg = "No such reel"
         raise NotFoundError(msg)
@@ -331,7 +372,7 @@ def _download_picked(reels: str, scope: int) -> list[Path]:
     job_dir = make_job_dir(uploads_root() / "reels")
     try:
         with ThreadPoolExecutor(settings.instagram.download_workers) as pool:
-            download = in_this_trace(partial(_download, client, job_dir=job_dir))
+            download = in_this_trace(_ReelDownloader(client, job_dir))
             return list(pool.map(download, picked))
     except (OSError, requests.RequestException) as exc:
         shutil.rmtree(job_dir, ignore_errors=True)
@@ -365,4 +406,7 @@ def clone(reels: str, scope: int, assets_root: Path) -> Redirect:
         ]
     finally:
         shutil.rmtree(files[0].parent, ignore_errors=True)
-    return Redirect(redirect="/clone?" + urlencode([("video", p) for p in paths]))
+    pairs = []
+    for path_item in paths:
+        pairs.append(("video", path_item))
+    return Redirect(redirect="/clone?" + urlencode(pairs))

@@ -10,7 +10,7 @@ from ofmhelpers.features.downloads.clean import run_clean as _run_clean
 from ofmhelpers.features.jobs.schema import JobQueued
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, Actor, AssetsRoot
-from ofmhelpers.web.routers.task_helpers import add_job_routes
+from ofmhelpers.web.routers.task_helpers import JobPage, ParamCount, add_job_routes
 
 __all__ = ["_run_clean", "router"]
 
@@ -35,8 +35,10 @@ def run(
 
 add_job_routes(
     router,
-    "Clean images",
-    lambda job: f"Cleaning {len(job.params['files'])} image(s)…",
-    back_url="/download-assets",
-    back_label="clean more images",
+    JobPage(
+        title="Clean images",
+        back_url="/download-assets",
+        back_label="clean more images",
+    ),
+    ParamCount("Cleaning {} image(s)…", "files"),
 )

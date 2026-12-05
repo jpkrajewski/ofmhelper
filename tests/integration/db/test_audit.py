@@ -5,8 +5,9 @@ import asyncio
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from pydantic import TypeAdapter
 from signin import make_user, sign_in
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import DBAPIError
 
 from ofmhelpers.acting import Acting, Via, acting
@@ -15,8 +16,15 @@ from ofmhelpers.db import audit
 from ofmhelpers.db.audit_log import store as audit_log
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.devices.models import DeviceFields, LoginFields
+from ofmhelpers.db.documents.audit_log import AuditCell, MaskedChange
+from ofmhelpers.db.documents.phone_revisions import (
+    FirstShapeDevice,
+    PhoneSnapshot,
+    SnapshotDevice,
+    SnapshotLogin,
+)
 from ofmhelpers.db.jobs.store import create_job, get_job
-from ofmhelpers.db.models import Authored, Base, Timestamps
+from ofmhelpers.db.models import Authored, Base, PhoneRevisionRow, Timestamps
 from ofmhelpers.db.phone_revisions import store as phone_revisions
 from ofmhelpers.db.session import get_engine, session_scope
 from ofmhelpers.db.users import store as user_store
@@ -40,8 +48,15 @@ def _phone(owner: int, label: str = "Phone 01") -> int:
     return devices.add_device(DeviceFields(label=label), owner)
 
 
-def _changes(table: str, row_id: object) -> list:
+def _changes(table: str, row_id: int | str) -> list:
     return list(reversed(audit_log.history(table, str(row_id))))
+
+
+def test_a_logged_number_reads_back_as_that_number_not_a_bool():
+    cell = TypeAdapter(AuditCell)
+    assert type(cell.validate_json("[1, 2]")[0]) is int
+    assert type(cell.validate_json("[false, true]")[0]) is bool
+    assert type(cell.validate_json("[2.0, 1.5]")[0]) is float
 
 
 def test_a_request_records_the_person_and_what_they_sent(owner):
@@ -113,7 +128,7 @@ def test_a_client_of_its_own_is_named(owner):
 
     entry = _changes("devices", phone)[-1]
     assert (entry.via, entry.actor_id) == ("sql:psql", None)
-    assert entry.changes == {"notes": ["", "by hand"]}
+    assert entry.changes == {"notes": ("", "by hand")}
 
 
 def test_secrets_are_recorded_only_as_set_or_changed(owner):
@@ -132,8 +147,8 @@ def test_secrets_are_recorded_only_as_set_or_changed(owner):
         )
 
     made, changed = _changes("logins", added.id)
-    assert made.changes["password"] == "set"
-    assert changed.changes == {"password": "changed"}
+    assert made.changes["password"] is MaskedChange.SET
+    assert changed.changes == {"password": MaskedChange.CHANGED}
     everything = text("SELECT changes::text FROM audit_log")
     with session_scope() as s:
         logged = " ".join(s.execute(everything).scalars())
@@ -280,3 +295,56 @@ def test_a_phone_revision_from_before_the_stamps_is_shown(owner):
     assert back.id == phone
     assert back.added_at == 1700000000.5
     assert [x.username for x in back.logins] == ["ann.ig"]
+
+
+def test_a_phone_revision_reads_back_in_the_snapshot_model_of_its_tables(owner):
+    phone = _phone(owner)
+    added = devices.add_login(
+        phone,
+        LoginFields(service="instagram", username="ann.ig"),
+        owner,
+    )
+    assert added is not None
+
+    with session_scope() as s:
+        newest = s.scalars(
+            select(PhoneRevisionRow)
+            .where(PhoneRevisionRow.user_id == owner)
+            .order_by(PhoneRevisionRow.id.desc())
+            .limit(1),
+        ).one()
+        snapshot = newest.snapshot
+
+    assert [type(device) for device in snapshot.devices] == [SnapshotDevice]
+    assert [type(login) for login in snapshot.logins] == [SnapshotLogin]
+    assert [(link.device_id, link.login_id) for link in snapshot.device_logins] == [
+        (phone, added.id),
+    ]
+
+
+def test_a_phone_revision_of_the_first_shape_keeps_that_shape():
+    stored = {
+        "devices": [
+            {
+                "id": 1,
+                "user_id": 1,
+                "label": "Phone 01",
+                "model_id": None,
+                "color_id": None,
+                "custom_model": "",
+                "owner": "",
+                "phone_number": "",
+                "notes": "",
+                "retired_at": None,
+                "added_at": 1700000000.5,
+                "updated_at": 1700000001.5,
+            },
+        ],
+        "logins": [],
+        "device_logins": [{"device_id": 1, "login_id": 2, "linked_at": 1700000000.5}],
+    }
+
+    snapshot = PhoneSnapshot.model_validate(stored)
+
+    assert [type(device) for device in snapshot.devices] == [FirstShapeDevice]
+    assert snapshot.model_dump(mode="json") == stored

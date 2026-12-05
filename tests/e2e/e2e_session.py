@@ -6,10 +6,11 @@ lazy from pathlib import Path
 import requests
 lazy from playwright.sync_api import Browser, Response, Route
 
-from ofmhelpers.integrations.ai_providers.kie.fake import RESULT_HOST, KieFilesHandler
+from ofmhelpers.integrations.ai_providers.kie.constants import kie_constants
+from ofmhelpers.integrations.ai_providers.kie.fake import KieFilesHandler
 from ofmhelpers.integrations.instagram.fake import cdn_reply
 from ofmhelpers.integrations.instagram.models import GLOBAL_CDN_HOST
-from ofmhelpers.integrations.snapchat.fake import CDN as SNAPCHAT_CDN
+from ofmhelpers.integrations.snapchat.constants import snapchat_constants
 from ofmhelpers.integrations.x.fake import CDN as X_CDN
 
 DEV_ROOT = "DEV - ALL ACCOUNTS"
@@ -52,9 +53,9 @@ def log_in(
 
 _CDN = re.compile(rf"^https://{re.escape(GLOBAL_CDN_HOST)}/")
 _FAKE_IMAGES = re.compile(
-    rf"^(?:{re.escape(SNAPCHAT_CDN)}|{re.escape(X_CDN)})/.+\.jpg$",
+    rf"^(?:{re.escape(snapchat_constants().cdn)}|{re.escape(X_CDN)})/.+\.jpg$",
 )
-_KIE_RESULTS = re.compile(rf"^https://{re.escape(RESULT_HOST)}/")
+_KIE_RESULTS = re.compile(rf"^https://{re.escape(kie_constants().result_host)}/")
 
 
 def _serve_kie_result(route: Route) -> None:

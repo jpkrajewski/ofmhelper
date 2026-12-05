@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class Download(BaseModel):
@@ -48,5 +48,5 @@ class SheetQueued(BaseModel):
 
 class DownloadsQueued(BaseModel):
     job_id: str | None = None
-    job_ids: list[str] = []
-    again: list[str] = []
+    job_ids: list[str] = Field(default_factory=list)
+    again: list[str] = Field(default_factory=list)

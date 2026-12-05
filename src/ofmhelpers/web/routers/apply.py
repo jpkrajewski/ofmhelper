@@ -9,11 +9,10 @@ from ofmhelpers.features.applications.service import Submitted, form_token, subm
 from ofmhelpers.web.middleware import AuthMiddleware
 from ofmhelpers.web.middleware.ratelimit import client_id
 from ofmhelpers.web.responses import see_other
+from ofmhelpers.web.routers.constants import routers_constants
 from ofmhelpers.web.templates_config import render
 
 router = APIRouter(tags=["apply"])
-
-_THANKS = "/?applied=1"
 
 
 @router.get("/")
@@ -29,4 +28,4 @@ def submit_application(
     posted: Annotated[Submitted, Form()],
 ) -> Response:
     submit(posted, client_id(request))
-    return see_other(_THANKS)
+    return see_other(routers_constants().thanks)

@@ -5,6 +5,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field
 
+from ofmhelpers.features.edit.constants import edit_constants
 from ofmhelpers.media.size import Size as Ratio
 
 
@@ -28,6 +29,12 @@ class Aspect(StrEnum):
         return "Original" if self is Aspect.ORIGINAL else self.value
 
 
+class PreparedKind(StrEnum):
+    PROXY = "proxy"
+    STRIP = "strip"
+    FRAMES = "frames"
+
+
 class Size(StrEnum):
     P720 = "720"
     P1080 = "1080"
@@ -42,23 +49,21 @@ class Size(StrEnum):
         return "4K" if self is Size.P2160 else f"{self.value}p"
 
 
-SPEEDS = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
-
-
 def _a_speed(value: float) -> float:
-    if value not in SPEEDS:
-        msg = f"speed must be one of {', '.join(f'{s:g}' for s in SPEEDS)}"
+    if value not in edit_constants().speeds:
+        msg = (
+            f"speed must be one "
+            f"of {', '.join(f'{s:g}' for s in edit_constants().speeds)}"
+        )
         raise ValueError(msg)
     return value
 
 
 Speed = Annotated[float, AfterValidator(_a_speed)]
 
-TURNS = (0, 90, 180, 270)
-
 
 def _a_turn(value: int) -> int:
-    if value not in TURNS:
+    if value not in edit_constants().turns:
         msg = "turn must be 0, 90, 180 or 270"
         raise ValueError(msg)
     return value

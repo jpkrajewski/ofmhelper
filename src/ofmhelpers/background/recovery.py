@@ -7,10 +7,10 @@ lazy from collections.abc import Callable
 
 from ofmhelpers.background.registry import KEPT_RUNNING, QUEUES, RESUMABLE
 from ofmhelpers.background.registry import RESTARTS as LOCAL_RESTARTS
-from ofmhelpers.cache import QueueName, enqueue_to
+from ofmhelpers.cache import JobQueue, QueueName
 from ofmhelpers.cache.queue import active_job_ids
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import Job, JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus, TaskStatus
 from ofmhelpers.db.jobs.store import fail_job, get_job, reopen_job, running_jobs
 from ofmhelpers.features.assets.store import assets_root_for_actor
 from ofmhelpers.features.clone_links.review import resume_reviews
@@ -19,8 +19,9 @@ from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.notifications import service as notifications
 from ofmhelpers.features.trials import folder as trials_folder
 from ofmhelpers.integrations.ai_providers import tasks
-from ofmhelpers.integrations.ai_providers.base import get_provider
 from ofmhelpers.integrations.ai_providers.errors import ProviderError
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
+lazy from ofmhelpers.db.jobs.schema import Job
 
 logger = logging.getLogger(__name__)
 
@@ -41,51 +42,65 @@ def _ended(job: Job) -> None:
 def _cut_off(job: Job, active: set[str] | None) -> bool:
     return (
         active is not None
-        and job.status == JobStatus.running
+        and job.status == JobStatus.RUNNING
         and job.id not in active
         and time.time() - job.created_at >= settings.web.recovery_orphan_grace_s
     )
 
 
-def settle_job(parts: list[tasks.ProviderTask], active: set[str] | None) -> str:  # noqa: C901, PLR0911
+def settle_job(parts: list[tasks.ProviderTask], active: set[str] | None) -> str:
     job_id = parts[0].job_id
     job = get_job(job_id)
-    if job is None or job.status == JobStatus.done:
+    if job is None or job.status == JobStatus.DONE:
         tasks.forget(job_id)
         return "forgotten"
+    held = _held(job, active)
+    if held is not None:
+        return held
+    if max(t.age_s for t in parts) > settings.aigen.resume_max_age_s:
+        tasks.forget(job_id)
+        return "expired"
+    return _asked_providers(job, parts)
+
+
+def _held(job: Job, active: set[str] | None) -> str | None:
     if job.task in KEPT_RUNNING:
         return "swept"
     if active is not None and job.id in active:
         return "running"
-    if job.status != JobStatus.failed and not _cut_off(job, active):
+    if job.status != JobStatus.FAILED and not _cut_off(job, active):
         return "running"
-    if max(t.age_s for t in parts) > settings.aigen.resume_max_age_s:
-        tasks.forget(job_id)
-        return "expired"
+    return None
+
+
+def _asked_providers(job: Job, parts: list[tasks.ProviderTask]) -> str:
     pending = False
     for task in parts:
-        provider = get_provider(task.provider, task.api_key)
+        provider = ProviderFactory().create(task.provider, task.api_key)
         state = provider.status(task.task_id)
-        if state.state == "failed":
-            tasks.forget(job_id)
+        if state.state == TaskStatus.FAILED:
+            tasks.forget(job.id)
             error = f"{provider.label} failed this generation: {state.error}"
             fail_job(job.id, error)
             _ended(job)
             if state.no_credits:
                 notices.out_of_money(job.id, provider.label, error)
             return "failed"
-        pending = pending or state.state == "pending"
+        pending = pending or state.state == TaskStatus.PENDING
     if pending:
         return "pending"
-    if tasks.waiting(job_id):
+    if tasks.waiting(job.id):
         return "waiting"
+    return _rerun(job, parts)
+
+
+def _rerun(job: Job, parts: list[tasks.ProviderTask]) -> str:
     run = RESUMABLE.get(job.task)
     if run is None:
-        tasks.forget(job_id)
+        tasks.forget(job.id)
         return "not resumable"
     reopen_job(job.id)
-    enqueue_to(
-        QUEUES.get(job.task, QueueName.DEFAULT),
+    JobQueue(name=QUEUES.get(job.task, QueueName.DEFAULT)).put(
         run_job,
         (
             job.id,
@@ -118,7 +133,7 @@ def fail_cut_off(
     remembered: set[str],
 ) -> MappingProxyType[str, str]:
     outcomes: dict[str, str] = {}
-    restarting = settings.web.restarting(settings.infra.production)
+    restarting = settings.web.restarting(production=settings.infra.production)
     for job in running_jobs():
         if (
             job.id in remembered
@@ -153,13 +168,19 @@ def run_recovery_once() -> MappingProxyType[str, str]:
         by_job.setdefault(task.job_id, []).append(task)
     for job_id, parts in by_job.items():
         try:
-            outcomes[job_id] = settle_job(sorted(parts, key=lambda t: t.part), active)
+            outcomes[job_id] = settle_job(
+                sorted(parts, key=lambda part: part.part),
+                active,
+            )
         except ProviderError:
             logger.warning("recovery: job %s check failed", job_id, exc_info=True)
         except Exception:
             logger.exception("recovery could not settle job %s", job_id)
     try:
-        cut_off = fail_cut_off(active_job_ids(), {t.job_id for t in remembered})
+        unique_job_ids = set()
+        for remembered_item in remembered:
+            unique_job_ids.add(remembered_item.job_id)
+        cut_off = fail_cut_off(active_job_ids(), unique_job_ids)
         outcomes |= cut_off
     except Exception:
         logger.exception("recovery could not check for cut-off jobs")

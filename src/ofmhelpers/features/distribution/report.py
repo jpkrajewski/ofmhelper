@@ -27,7 +27,7 @@ class ModelTotal(BaseModel):
     link_views: int = 0
     link_clicks: int = 0
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def views_per_linked_pin(self) -> float:
         linked = self.pins - self.ig_pins
@@ -54,10 +54,13 @@ def report(days: int, owner: int | None = None) -> Report:
     end = dt.datetime.now(dt.UTC).date()
     start = end - dt.timedelta(days=days - 1)
     by_day: dict[tuple[dt.date, str], ModelDay] = {}
-    per_account = {
-        c.id: AccountTotal(account=c.account_name, days=days, stopped=c.error)
-        for c in channels
-    }
+    per_account = {}
+    for channel in channels:
+        per_account[channel.id] = AccountTotal(
+            account=channel.account_name,
+            days=days,
+            stopped=channel.error,
+        )
     for pins in repo.pins_by_day(list(per_account), start):
         row = by_day.setdefault(
             (pins.day, pins.preset),
@@ -69,8 +72,13 @@ def report(days: int, owner: int | None = None) -> Report:
         account = per_account[pins.channel_id]
         account.pins += pins.published
         account.failed += pins.failed
-    owners = {c.user_id for c in channels}
-    links = {m.link_id: m.preset for o in owners for m in repo.model_links(o)}
+    owners = set()
+    for each_c in channels:
+        owners.add(each_c.user_id)
+    links = {}
+    for owner_item in owners:
+        for each_m in repo.model_links(owner_item):
+            links[each_m.link_id] = each_m.preset
     for link in self_links.days_of(list(links), start, end):
         model = links[link.link_id]
         for hit in link.days:
@@ -80,17 +88,29 @@ def report(days: int, owner: int | None = None) -> Report:
             )
             row.link_views += hit.views
             row.link_clicks += hit.clicks
-    ordered = sorted(by_day.values(), key=lambda r: (r.day, r.model))
-    models = sorted({r.model for r in ordered})
+    ordered = sorted(
+        by_day.values(),
+        key=lambda by_day_item: (by_day_item.day, by_day_item.model),
+    )
+    unique_models = set()
+    for ordered_item in ordered:
+        unique_models.add(ordered_item.model)
+    models = sorted(unique_models)
+    models_2 = []
+    for each_m_2 in models:
+        models_2.append(_model_total(each_m_2, ordered, days))
     return Report(
         days=ordered,
-        models=[_model_total(m, ordered, days) for m in models],
+        models=models_2,
         accounts=list(per_account.values()),
     )
 
 
 def _model_total(model: str, rows: list[ModelDay], days: int) -> ModelTotal:
-    mine = [r for r in rows if r.model == model]
+    mine = []
+    for row in rows:
+        if row.model == model:
+            mine.append(row)
     return ModelTotal(
         model=model,
         days=days,

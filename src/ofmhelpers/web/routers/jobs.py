@@ -12,4 +12,4 @@ router = APIRouter(prefix="/jobs", tags=["jobs"], dependencies=[Access(Area.JOBS
 
 @router.post("/{job_id}/hidden", dependencies=[Can(Action.HIDE)])
 def set_hidden(job_id: str, body: JobVisibility, actors: Actors) -> JobVisibility:
-    return own.set_hidden(job_id, actors, body.hidden)
+    return own.set_hidden(job_id, actors, hidden=body.hidden)

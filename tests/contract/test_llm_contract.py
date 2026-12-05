@@ -11,18 +11,17 @@ from ofmhelpers.integrations.llm import (
     LLMConfigError,
     LLMUnavailableError,
     Prompt,
-    get_llm,
-    llm_class,
 )
-from ofmhelpers.integrations.llm.cerebras.fake import FAKE_KEY as CEREBRAS_KEY
-from ofmhelpers.integrations.llm.gemini.fake import FAKE_KEY as GEMINI_KEY
-from ofmhelpers.integrations.llm.groq.fake import FAKE_KEY as GROQ_KEY
+from ofmhelpers.integrations.llm.cerebras.constants import cerebras_constants
+from ofmhelpers.integrations.llm.gemini.constants import gemini_constants
+from ofmhelpers.integrations.llm.groq.constants import groq_constants
+from ofmhelpers.integrations.llm.registry import LLMFactory
 from ofmhelpers.media import fake_media
 
 PROVIDERS = {
-    "gemini": ("GEMINI_API_KEY", GEMINI_KEY, "Gemini"),
-    "groq": ("GROQ_API_KEY", GROQ_KEY, "Groq"),
-    "cerebras": ("CEREBRAS_API_KEY", CEREBRAS_KEY, "Cerebras"),
+    "gemini": ("GEMINI_API_KEY", gemini_constants().fake_key, "Gemini"),
+    "groq": ("GROQ_API_KEY", groq_constants().fake_key, "Groq"),
+    "cerebras": ("CEREBRAS_API_KEY", cerebras_constants().fake_key, "Cerebras"),
 }
 
 
@@ -47,7 +46,7 @@ def provider(request, backend, monkeypatch) -> str:
     env, fake_key, _ = PROVIDERS[name]
     if backend == "fake":
         monkeypatch.setenv(env, fake_key)
-    elif not llm_class(name).default_key():
+    elif not LLMFactory().llm_class(name).default_key():
         pytest.skip(f"no {env} in .env")
     return name
 
@@ -66,7 +65,7 @@ def _ask[A: BaseModel](
     answer: type[A],
 ) -> A:
     try:
-        return get_llm(provider=provider).ask(prompt, answer)
+        return LLMFactory().create(provider=provider).ask(prompt, answer)
     except LLMUnavailableError as exc:
         if backend != "real":
             raise
@@ -103,8 +102,8 @@ def test_gemini_takes_a_video_too_big_to_inline_through_an_upload(
     monkeypatch,
 ):
     if backend == "fake":
-        monkeypatch.setenv("GEMINI_API_KEY", GEMINI_KEY)
-    elif not llm_class("gemini").default_key():
+        monkeypatch.setenv("GEMINI_API_KEY", gemini_constants().fake_key)
+    elif not LLMFactory().llm_class("gemini").default_key():
         pytest.skip("no GEMINI_API_KEY in .env")
     monkeypatch.setenv("OFM_LLM_INLINE_MAX_BYTES", "1")
     found = _ask(
@@ -119,7 +118,10 @@ def test_gemini_takes_a_video_too_big_to_inline_through_an_upload(
 def test_a_wrong_key_is_refused(provider):
     label = PROVIDERS[provider][2]
     with pytest.raises(LLMAuthError, match=f"{label}: wrong API key"):
-        get_llm(provider=provider, api_key="contract-test-invalid-key").ask(
+        LLMFactory().create(
+            provider=provider,
+            api_key="contract-test-invalid-key",
+        ).ask(
             Prompt.of(["Say hi"]),
             ImageFacts,
         )
@@ -127,7 +129,7 @@ def test_a_wrong_key_is_refused(provider):
 
 def test_an_unknown_model_is_a_setup_error(provider):
     with pytest.raises(LLMConfigError):
-        get_llm(provider=f"{provider}:no-such-model-0").ask(
+        LLMFactory().create(provider=f"{provider}:no-such-model-0").ask(
             Prompt.of(["Say hi"]),
             ImageFacts,
         )

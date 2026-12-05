@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import math
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -10,6 +9,7 @@ from urllib.parse import urlencode
 
 from pydantic import (
     AfterValidator,
+    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -18,17 +18,8 @@ from pydantic import (
     model_validator,
 )
 
-
-class AccountProfile(BaseModel):
-    handle: str
-    account_id: str = ""
-    display_name: str = ""
-    followers: int
-    followers_hidden: bool = False
-    following: int | None = None
-    is_private: bool = False
-    is_verified: bool = False
-    avatar_url: str = ""
+from ofmhelpers.db.documents.tracked_accounts import AccountMetrics, AccountProfile
+from ofmhelpers.db.tracked_accounts.constants import tracked_accounts_constants
 
 
 class PostViews(BaseModel):
@@ -37,7 +28,7 @@ class PostViews(BaseModel):
 
 
 class PostStat(PostViews):
-    id: str
+    id: str = Field(validation_alias=AliasChoices("post_id", "id"))
     url: str
     thumbnail_url: str = ""
 
@@ -57,7 +48,10 @@ class ViewWindow(BaseModel):
         covered_since: float | None,
     ) -> Self:
         since = as_of - days * 86400
-        recent = [p for p in posts if p.posted_at >= since]
+        recent = []
+        for post in posts:
+            if post.posted_at >= since:
+                recent.append(post)
         return cls(
             days=days,
             views=sum(p.views for p in recent),
@@ -66,19 +60,9 @@ class ViewWindow(BaseModel):
         )
 
 
-class AccountMetrics(BaseModel):
-    followers: int
-    following: int | None = None
-    posts_scanned: int = 0
-    views_scanned: int = 0
-    hidden_posts: int = 0
-    limited: bool = False
-    source: str = ""
-
-
 class AccountStats(BaseModel):
     profile: AccountProfile
-    posts: list[PostStat] = []
+    posts: list[PostStat] = Field(default_factory=list)
     hidden_posts: int = 0
     complete: bool = True
     since: float | None = None
@@ -86,7 +70,7 @@ class AccountStats(BaseModel):
     source: str = ""
     scanned_at: float
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def views_scanned(self) -> int:
         return sum(p.views for p in self.posts)
@@ -109,9 +93,6 @@ class AccountStats(BaseModel):
             limited=self.limited,
             source=self.source,
         )
-
-
-NO_CREATOR = "(none)"
 
 
 def _creator_name(value: str) -> str:
@@ -204,14 +185,14 @@ class TrackedAccount(BaseModel):
     error: str | None = None
     profile: AccountProfile | None = None
     metrics: AccountMetrics | None = None
-    baselines: list[Baseline] = []
+    baselines: list[Baseline] = Field(default_factory=list)
     first: Baseline | None = None
     last_scan_at: float | None
-    post_views: list[PostViews] = []
+    post_views: list[PostViews] = Field(default_factory=list)
     covered_since: float | None = None
-    posts: list[PostStat] = []
+    posts: list[PostStat] = Field(default_factory=list)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def status(self) -> AccountStatus:
         if self.error:
@@ -285,11 +266,22 @@ class TrackedAccount(BaseModel):
 
     def top_posts(self, days: int, limit: int) -> TopPosts:
         since = (self.scanned_at or time.time()) - days * 86400
-        recent = [p for p in self.posts if p.posted_at >= since]
+        recent = []
+        for post in self.posts:
+            if post.posted_at >= since:
+                recent.append(post)
         if recent:
-            ranked = sorted(recent, key=lambda p: p.views, reverse=True)
+            ranked = sorted(
+                recent,
+                key=lambda recent_item: recent_item.views,
+                reverse=True,
+            )
             return TopPosts(posts=ranked, in_period=True)
-        ranked = sorted(self.posts, key=lambda p: p.views, reverse=True)[:limit]
+        ranked = sorted(
+            self.posts,
+            key=lambda post_item: post_item.views,
+            reverse=True,
+        )[:limit]
         return TopPosts(posts=ranked, in_period=False)
 
 
@@ -321,13 +313,17 @@ class AccountQuery(BaseModel):
     @classmethod
     def _blank_is_unset(cls, data: JsonValue) -> JsonValue:
         if isinstance(data, Mapping):
-            return {k: v for k, v in data.items() if v != ""}
+            mapping = {}
+            for k, v in data.items():
+                if v != "":
+                    mapping[k] = v
+            return mapping
         return data
 
     def matches(self, a: TrackedAccount) -> bool:
         needle = self.q.strip().lstrip("@").lower()
         haystack = f"{a.handle} {a.name} {a.notes} {a.creator or ''}".lower()
-        if self.creator == NO_CREATOR:
+        if self.creator == tracked_accounts_constants().no_creator:
             creator_ok = a.creator is None
         else:
             creator_ok = not self.creator or a.creator == self.creator
@@ -374,8 +370,14 @@ class AccountQuery(BaseModel):
         if self.sort == AccountSort.NEWEST:
             return accounts if reverse else accounts[::-1]
         key = keys[self.sort]
-        known = [a for a in accounts if key(a) is not None]
-        unknown = [a for a in accounts if key(a) is None]
+        known = []
+        for account in accounts:
+            if key(account) is not None:
+                known.append(account)
+        unknown = []
+        for each_a in accounts:
+            if key(each_a) is None:
+                unknown.append(each_a)
         return sorted(known, key=key, reverse=reverse) + unknown
 
     def link(
@@ -387,9 +389,10 @@ class AccountQuery(BaseModel):
         data["page"] = 1
         data.update(changes or {})
         defaults = AccountQuery().model_dump(mode="json")
-        params = {
-            k: v for k, v in data.items() if v not in (None, "") and v != defaults[k]
-        }
+        params = {}
+        for k, v in data.items():
+            if v not in (None, "") and v != defaults[k]:
+                params[k] = v
         return path + (f"?{urlencode(params)}" if params else "")
 
 
@@ -465,13 +468,6 @@ class DailyRow(BaseModel):
     delta: int | None
 
 
-CHART_RAW_MAX_DAYS = 2
-CHART_MAX_TICKS = 5
-CHART_PAD = 0.08
-CHART_MAX_X_LABELS = 8
-_DAY_S = 86400
-
-
 def _nice_step(raw: float) -> int:
     if raw <= 1:
         return 1
@@ -507,14 +503,59 @@ class XTick(BaseModel):
     x: float
 
 
+def _runs(
+    points: list[ChartPoint],
+    slot: list[float],
+    gap_s: float,
+) -> list[list[ChartPoint]]:
+    runs: list[list[ChartPoint]] = [[points[0]]]
+    for index in range(1, len(points)):
+        if slot[index] - slot[index - 1] > gap_s:
+            runs.append([points[index]])
+        else:
+            runs[-1].append(points[index])
+    return runs
+
+
+def _gaps(points: list[ChartPoint], slot: list[float], gap_s: float) -> list[str]:
+    gaps: list[str] = []
+    for index in range(1, len(points)):
+        if slot[index] - slot[index - 1] > gap_s:
+            earlier = points[index - 1]
+            point = points[index]
+            gaps.append(
+                f"M{earlier.x:.2f} {earlier.y:.2f}L{point.x:.2f} {point.y:.2f}",
+            )
+    return gaps
+
+
+def _lines(runs: list[list[ChartPoint]]) -> list[str]:
+    lines = []
+    for run in runs:
+        if len(run) > 1:
+            lines.append("M" + "L".join(f"{p.x:.2f} {p.y:.2f}" for p in run))
+    return lines
+
+
+def _dots(points: list[ChartPoint], runs: list[list[ChartPoint]]) -> list[ChartPoint]:
+    dotted = {0, len(points) - 1}
+    for run in runs:
+        if len(run) == 1:
+            dotted.add(points.index(run[0]))
+    found = []
+    for index in sorted(dotted):
+        found.append(points[index])
+    return found
+
+
 class FollowerChart(BaseModel):
     daily: bool
-    points: list[ChartPoint] = []
-    lines: list[str] = []
-    gaps: list[str] = []
-    dots: list[ChartPoint] = []
-    y_ticks: list[YTick] = []
-    x_ticks: list[XTick] = []
+    points: list[ChartPoint] = Field(default_factory=list)
+    lines: list[str] = Field(default_factory=list)
+    gaps: list[str] = Field(default_factory=list)
+    dots: list[ChartPoint] = Field(default_factory=list)
+    y_ticks: list[YTick] = Field(default_factory=list)
+    x_ticks: list[XTick] = Field(default_factory=list)
 
     @property
     def ready(self) -> bool:
@@ -541,65 +582,71 @@ class FollowerChart(BaseModel):
         return pct_change(self.end.followers, self.start.followers)
 
     @classmethod
-    def of(cls, snaps: list[Snapshot], daily: bool, gap_s: float) -> Self:  # noqa: FBT001
+    def of(cls, snaps: list[Snapshot], *, daily: bool, gap_s: float) -> Self:
         if len(snaps) < 2:  # noqa: PLR2004
+            points_2 = []
+            for snap in snaps:
+                points_2.append(_point(snap, change=None, x=0, y=0))
             return cls(
                 daily=daily,
-                points=[_point(s, None, 0, 0) for s in snaps],
+                points=points_2,
             )
-        values = [s.followers for s in snaps]
+        values = []
+        for each_s in snaps:
+            values.append(each_s.followers)
         axis = _y_domain(min(values), max(values))
         low, high, step = axis.low, axis.high, axis.step
-        slot = [_day(s.taken_at) * _DAY_S if daily else s.taken_at for s in snaps]
-        t0 = slot[0]
-        span_t = (slot[-1] - t0) or 1
+        slot = []
+        for each_s_2 in snaps:
+            slot.append(
+                _day(each_s_2.taken_at) * tracked_accounts_constants().day_s
+                if daily
+                else each_s_2.taken_at,
+            )
+        slot_item = slot[0]
+        span_t = (slot[-1] - slot_item) or 1
 
         def x(t: float) -> float:
-            return (t - t0) / span_t * 100
+            return (t - slot_item) / span_t * 100
 
         def y(v: float) -> float:
             return (high - v) / (high - low) * 100
 
-        points = [
-            _point(
-                s,
-                s.followers - prev.followers if prev else None,
-                x(t),
-                y(s.followers),
+        points = []
+        for prev, each_s_3, each_t in zip([None, *snaps], snaps, slot, strict=False):
+            points.append(
+                _point(
+                    each_s_3,
+                    each_s_3.followers - prev.followers if prev else None,
+                    x(each_t),
+                    y(each_s_3.followers),
+                ),
             )
-            for prev, s, t in zip([None, *snaps], snaps, slot, strict=False)
-        ]
-        runs: list[list[ChartPoint]] = [[points[0]]]
-        gaps: list[str] = []
-        for i, (prev, p) in enumerate(itertools.pairwise(points)):
-            if slot[i + 1] - slot[i] > gap_s:
-                gaps.append(f"M{prev.x:.2f} {prev.y:.2f}L{p.x:.2f} {p.y:.2f}")
-                runs.append([p])
-            else:
-                runs[-1].append(p)
-        dotted = {0, len(points) - 1} | {
-            points.index(r[0]) for r in runs if len(r) == 1
-        }
+        runs = _runs(points, slot, gap_s)
+        gaps = _gaps(points, slot, gap_s)
+        lines_2 = _lines(runs)
+        dots_2 = _dots(points, runs)
+        y_ticks_2 = []
+        for each_v in range(-(-low // step) * step, high + 1, step):
+            y_ticks_2.append(YTick(label=tick_label(each_v, step, high), y=y(each_v)))
         return cls(
             daily=daily,
             points=points,
-            lines=[
-                "M" + "L".join(f"{p.x:.2f} {p.y:.2f}" for p in run)
-                for run in runs
-                if len(run) > 1
-            ],
+            lines=lines_2,
             gaps=gaps,
-            dots=[points[i] for i in sorted(dotted)],
-            y_ticks=[
-                YTick(label=tick_label(v, step, high), y=y(v))
-                for v in range(-(-low // step) * step, high + 1, step)
-            ],
-            x_ticks=(
-                _day_ticks(t0, span_t)
-                if daily
-                else [XTick(taken_at=t0 + span_t * f, x=f * 100) for f in (0, 0.5, 1)]
-            ),
+            dots=dots_2,
+            y_ticks=y_ticks_2,
+            x_ticks=_x_ticks(slot_item, span_t, daily=daily),
         )
+
+
+def _x_ticks(start: float, span_t: float, *, daily: bool) -> list[XTick]:
+    if daily:
+        return _day_ticks(start, span_t)
+    x_ticks: list[XTick] = []
+    for fraction in (0, 0.5, 1):
+        x_ticks.append(XTick(taken_at=start + span_t * fraction, x=fraction * 100))
+    return x_ticks
 
 
 def _point(snap: Snapshot, change: int | None, x: float, y: float) -> ChartPoint:
@@ -613,22 +660,29 @@ def _point(snap: Snapshot, change: int | None, x: float, y: float) -> ChartPoint
 
 
 def _day(t: float) -> int:
-    return int(t // _DAY_S)
+    return int(t // tracked_accounts_constants().day_s)
 
 
 def _day_ticks(t0: float, span_t: float) -> list[XTick]:
-    days = max(1, round(span_t / _DAY_S))
-    every = -(-(days + 1) // CHART_MAX_X_LABELS)
-    return [
-        XTick(taken_at=t0 + d * _DAY_S, x=d / days * 100)
-        for d in range(days % every, days + 1, every)
-    ]
+    days = max(1, round(span_t / tracked_accounts_constants().day_s))
+    every = -(-(days + 1) // tracked_accounts_constants().chart_max_x_labels)
+    x_ticks_2: list[XTick] = []
+    for index in range(days % every, days + 1, every):
+        x_ticks_2.append(
+            XTick(
+                taken_at=t0 + index * tracked_accounts_constants().day_s,
+                x=index / days * 100,
+            ),
+        )
+    return x_ticks_2
 
 
 def _steps() -> Iterator[int]:
     yield from (1, 2, 5)
-    for magnitude in itertools.count(1):
+    magnitude = 1
+    while True:
         yield from (int(m * 10**magnitude) for m in (1, 2, 2.5, 5))
+        magnitude += 1
 
 
 class _YAxis(BaseModel):
@@ -644,7 +698,7 @@ def _y_domain(low: int, high: int) -> _YAxis:
         step = _nice_step(max(1, high * 0.02))
         bottom = max(0, low - step)
         return _YAxis(low=bottom, high=bottom + 2 * step, step=step)
-    pad = (high - low) * CHART_PAD
+    pad = (high - low) * tracked_accounts_constants().chart_pad
     lo, hi = max(0.0, low - pad) if low >= 0 else low - pad, high + pad
     return next(fit for step in _steps() if (fit := _y_fit(lo, hi, step)))
 
@@ -653,7 +707,10 @@ def _y_fit(lo: float, hi: float, step: int) -> _YAxis | None:
     unit = next((step // n for n in (4, 2) if step % n == 0), step)
     bottom = math.floor(lo / unit) * unit
     top = math.ceil(hi / unit) * unit
-    if top // step - -(-bottom // step) + 1 > CHART_MAX_TICKS:
+    if (
+        top // step - -(-bottom // step) + 1
+        > tracked_accounts_constants().chart_max_ticks
+    ):
         return None
     return _YAxis(low=bottom, high=top, step=step)
 
@@ -680,14 +737,26 @@ class AccountHistory(BaseModel):
         rescan_s: float,
         now: float | None = None,
     ) -> FollowerChart:
-        since = (now or time.time()) - days * _DAY_S
-        base = [s for s in self.snapshots if s.taken_at <= since][-1:]
-        inside = [s for s in self.snapshots if s.taken_at > since]
-        daily = days > CHART_RAW_MAX_DAYS
+        since = (now or time.time()) - days * tracked_accounts_constants().day_s
+        items = []
+        for snapshot in self.snapshots:
+            if snapshot.taken_at <= since:
+                items.append(snapshot)
+        base = items[-1:]
+        inside = []
+        for each_s_2 in self.snapshots:
+            if each_s_2.taken_at > since:
+                inside.append(each_s_2)
+        daily = days > tracked_accounts_constants().chart_raw_max_days
         if daily:
-            by_day = {_day(s.taken_at): s for s in base + inside}
+            by_day = {}
+            for each_s in base + inside:
+                by_day[_day(each_s.taken_at)] = each_s
             base, inside = [], list(by_day.values())
-        gap_s = max(2 * rescan_s, 1.5 * _DAY_S if daily else 0)
+        gap_s = max(
+            2 * rescan_s,
+            1.5 * tracked_accounts_constants().day_s if daily else 0,
+        )
         return FollowerChart.of(base + inside, daily=daily, gap_s=gap_s)
 
 

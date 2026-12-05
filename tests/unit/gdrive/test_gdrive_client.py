@@ -10,10 +10,8 @@ from google_auth_httplib2 import AuthorizedHttp
 from googleapiclient.http import HttpMockSequence
 lazy import httplib2
 
-from ofmhelpers.db.drive_folders.schema import (
-    FOLDER_MIME,
-    DriveFile,
-)
+from ofmhelpers.db.documents.constants import documents_constants
+from ofmhelpers.db.documents.drive_folders import DriveFile
 from ofmhelpers.integrations.storage import (
     RECONNECT,
     DriveAuthError,
@@ -105,7 +103,15 @@ def test_folder_missing_or_not_shared_is_gone():
 
 def test_folder_reports_its_parents():
     drive, http = _drive(
-        (_OK, {"id": "f", "name": "POSTED", "mimeType": FOLDER_MIME, "parents": ["a"]}),
+        (
+            _OK,
+            {
+                "id": "f",
+                "name": "POSTED",
+                "mimeType": documents_constants().folder_mime,
+                "parents": ["a"],
+            },
+        ),
     )
     assert drive.folder("f").parents == ["a"]
     assert "parents" in _query(http)["fields"][0]
@@ -113,7 +119,15 @@ def test_folder_reports_its_parents():
 
 def test_trashed_folder_is_gone():
     drive, _ = _drive(
-        (_OK, {"id": "f", "name": "x", "mimeType": FOLDER_MIME, "trashed": True}),
+        (
+            _OK,
+            {
+                "id": "f",
+                "name": "x",
+                "mimeType": documents_constants().folder_mime,
+                "trashed": True,
+            },
+        ),
     )
     with pytest.raises(FolderGoneError):
         drive.folder("f")
@@ -216,7 +230,11 @@ def test_create_folder_puts_it_in_the_parent():
     made = drive.create_folder("root", "ig - Ann")
     assert made.id == "made"
     body = json.loads(http.request_sequence[-1][2])
-    assert body == {"name": "ig - Ann", "mimeType": FOLDER_MIME, "parents": ["root"]}
+    assert body == {
+        "name": "ig - Ann",
+        "mimeType": documents_constants().folder_mime,
+        "parents": ["root"],
+    }
 
 
 def _item(**fields) -> DriveFile:
@@ -285,6 +303,12 @@ def test_thumbnail_asks_for_the_size(monkeypatch):
         def __init__(self, credentials):
             pass
 
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            asked["closed"] = True
+
         def get(self, url, **_kwargs):
             asked["url"] = url
 
@@ -303,6 +327,7 @@ def test_thumbnail_asks_for_the_size(monkeypatch):
         media_type="image/jpeg",
     )
     assert asked["url"] == "https://lh3.example/abc=s400"
+    assert asked["closed"] is True
 
 
 def test_not_set_up_is_a_drive_error(monkeypatch):
@@ -326,7 +351,9 @@ def test_file_kinds_and_links():
     doc = DriveFile.model_validate(
         {"id": "d", "name": "a.pdf", "mimeType": "application/pdf"},
     )
-    folder = DriveFile.model_validate({"id": "f", "name": "x", "mimeType": FOLDER_MIME})
+    folder = DriveFile.model_validate(
+        {"id": "f", "name": "x", "mimeType": documents_constants().folder_mime},
+    )
     assert (video.kind, doc.kind, folder.kind) == ("video", "file", "folder")
     assert video.url == "https://drive.google.com/file/d/v/view"
     assert folder.url == "/drive/folders/f"
@@ -356,10 +383,10 @@ def test_connect_keeps_one_drive_per_thread_and_bounds_interactive_calls(
 
     monkeypatch.setattr(drive_client, "Drive", Recorded)
     monkeypatch.setattr(drive_client, "_key", lambda: "key-json")
-    monkeypatch.setattr(drive_client, "_credentials", lambda key: object())
+    monkeypatch.setattr(drive_client, "_credentials", lambda key: key)
     monkeypatch.setenv("OFM_GDRIVE_INTERACTIVE_TIMEOUT_S", "7")
     monkeypatch.setenv("OFM_GDRIVE_INTERACTIVE_RETRIES", "1")
-    drive_client._THREAD.drives.clear()
+    monkeypatch.setattr(drive_client, "_THREAD", drive_client._PerThread())
 
     first = drive_client.connect()
     assert drive_client.connect() is first

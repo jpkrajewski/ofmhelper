@@ -20,16 +20,16 @@ from ofmhelpers.features.assets.manifests import build_ordered_paths
 from ofmhelpers.features.clone_long.application.workflow import resume_state
 from ofmhelpers.features.clone_long.constants import CloneLongTask, clone_long_constants
 from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
-from ofmhelpers.features.clone_long.domain.exceptions import (
-    LeaseLostError,
-    PlanningError,
-    TransitionError,
-)
 from ofmhelpers.features.clone_long.domain.models import (
     JobRecord,
     PieceRecord,
     Shape,
     VideoRequest,
+)
+from ofmhelpers.features.clone_long.errors import (
+    LeaseLostError,
+    PlanningError,
+    TransitionError,
 )
 from ofmhelpers.features.clone_long.infrastructure.ffmpeg import VideoTools
 from ofmhelpers.features.clone_long.infrastructure.provider_gateway import (
@@ -48,7 +48,7 @@ from ofmhelpers.features.clone_long.page import (
     waits_for_you,
     workspace_of,
 )
-from ofmhelpers.features.clone_pricing.pricing import UnpricedError
+from ofmhelpers.features.clone_pricing.errors import UnpricedError
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.refusals import (
     ConflictError,
@@ -57,7 +57,8 @@ from ofmhelpers.features.refusals import (
     TryAgainError,
 )
 from ofmhelpers.integrations.ai_providers import tasks
-lazy from ofmhelpers.db.jobs.schema import Job, JobStatus
+lazy from ofmhelpers.db.documents.jobs import JobStatus
+lazy from ofmhelpers.db.jobs.schema import Job
 lazy from ofmhelpers.features.clone_long.models import LongCloneForm
 
 logger = logging.getLogger(__name__)
@@ -219,7 +220,7 @@ class _Rerun:
         self.workflow = workflow
         self.row = row
         self.kept = workflow.model_copy(deep=True)
-        self.settled = row.status != JobStatus.running
+        self.settled = row.status != JobStatus.RUNNING
         self.redone: PieceRecord | None = None
 
     def reopen(self, state: JobState, regenerate: int | None) -> None:
@@ -336,7 +337,7 @@ def _check_waiting(
     if _offered(row, workflow, index, regenerate) is None:
         stale = texts.not_next_piece if regenerate is None else texts.made_again
         raise ConflictError(stale)
-    finishing = row.status == JobStatus.running or bool(tasks.of_job(workflow.id))
+    finishing = row.status == JobStatus.RUNNING or bool(tasks.of_job(workflow.id))
     if workflow.state != JobState.RETRY_WAIT and finishing:
         raise TryAgainError(texts.still_finishing)
     if workflow.lease_until is not None and workflow.lease_until > time.time():
@@ -385,7 +386,7 @@ def _retry_stopped_piece(
 
 
 def _settle_again(row: Job) -> None:
-    if row.status == JobStatus.done:
+    if row.status == JobStatus.DONE:
         finish_job(row.id, row.result)
         return
     record_failure(row.id, row.error or "")

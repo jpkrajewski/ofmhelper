@@ -1,15 +1,15 @@
 # Copyright (C) 2026 jpkrajewski
 
 import hmac
+from typing import override
 
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.users.schema import Identity
-from ofmhelpers.integrations.signin.base import Provider, SignInError, TokenReply
-
-_CODE_TTL_S = 60
-SUBJECT = "app-owner"
+from ofmhelpers.integrations.signin.base import Provider, TokenReply
+from ofmhelpers.integrations.signin.constants import signin_constants
+from ofmhelpers.integrations.signin.errors import SignInError
 
 
 def _codes() -> URLSafeTimedSerializer:
@@ -39,38 +39,47 @@ class Owner(Provider):
     connects_drive = False
 
     @property
+    @override
     def name(self) -> str:
         return settings.signin.owner_provider
 
+    @override
     def configured(self) -> bool:
         return bool(settings.web.app_password_admin)
 
+    @override
     def consent_url(
         self,
-        redirect_uri: str,  # noqa: ARG002
+        redirect_uri: str,
         state: str,
-        nonce: str,  # noqa: ARG002
+        nonce: str,
         *,
-        connect: bool,  # noqa: ARG002
-        challenge: str,  # noqa: ARG002
+        connect: bool,
+        challenge: str,
     ) -> str:
         return f"/auth/owner/consent?state={state}"
 
+    @override
     def exchange(
         self,
         code: str,
-        redirect_uri: str,  # noqa: ARG002
-        verifier: str,  # noqa: ARG002
+        redirect_uri: str,
+        verifier: str,
     ) -> TokenReply:
         try:
-            nonce = _codes().loads(code, max_age=_CODE_TTL_S)
+            nonce = _codes().loads(code, max_age=signin_constants().code_ttl_s)
         except BadSignature as exc:
             msg = "This sign-in took too long: try again"
             raise SignInError(msg) from exc
         return TokenReply(id_token=nonce)
 
+    @override
     def identity(self, reply: TokenReply, nonce: str) -> Identity:
         if not hmac.compare_digest(reply.id_token, nonce):
             msg = "This sign-in was not started here: try again"
             raise SignInError(msg)
-        return Identity(provider=self.name, subject=SUBJECT, name=self.label)
+        return Identity(
+            provider=self.name,
+            subject=signin_constants().subject,
+            name=self.label,
+        )

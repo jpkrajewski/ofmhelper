@@ -1,8 +1,11 @@
 # Copyright (C) 2026 jpkrajewski
 
-from ofmhelpers.integrations.ai_providers.base import provider_classes
 from ofmhelpers.integrations.ai_providers.catalog import catalog
-from ofmhelpers.integrations.ai_providers.schema import ModelChoice, ProviderChoice
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
+from ofmhelpers.integrations.ai_providers.schema import (
+    ModelChoice,
+    ProviderChoice,
+)
 
 
 def provider_choices(
@@ -10,34 +13,22 @@ def provider_choices(
     *,
     notices: bool = True,
 ) -> list[ProviderChoice]:
-    classes = provider_classes()
-    return [
-        ProviderChoice(
-            name=name,
-            label=classes[name].label,
-            needs_key=classes[name].needs_key,
-            notice=classes[name].notice() if notices else "",
+    classes = ProviderFactory().classes()
+    provider_choices_2: list[ProviderChoice] = []
+    for name in names or classes.keys():
+        provider_choices_2.append(
+            ProviderChoice(
+                name=name,
+                label=classes[name].label,
+                needs_key=classes[name].needs_key,
+                notice=classes[name].notice() if notices else "",
+            ),
         )
-        for name in (names or classes.keys())
-    ]
+    return provider_choices_2
 
 
 def model_choices() -> list[ModelChoice]:
-    return [
-        ModelChoice(
-            key=spec.key,
-            provider=spec.provider,
-            label=spec.label,
-            family=spec.family,
-            kind=spec.kind,
-            prompt=(
-                "required"
-                if "prompt" in spec.required
-                else "optional"
-                if "prompt" in spec.properties
-                else "none"
-            ),
-            default_prompt=spec.default_prompt,
-        )
-        for spec in catalog().values()
-    ]
+    choices: list[ModelChoice] = []
+    for spec in catalog().values():
+        choices.append(ModelChoice.model_validate(spec, from_attributes=True))
+    return choices

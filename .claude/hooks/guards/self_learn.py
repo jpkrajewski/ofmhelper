@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 
-from guards.event import ROOT, Guard, HookEvent, Markers, Verdict, block
+from guards.event import ROOT, Guard, HookEvent, Markers, Verdict, block, live_writers
 from guards.shell import Statement, shell_statements
 
 NAME = "self_learn_after_deploy"
@@ -60,6 +60,7 @@ def check(event: HookEvent) -> Verdict | None:
     deployed = markers.since("deployed")
     if (
         event.stop_hook_active
+        or live_writers(event)
         or not deployed
         or learned_at() > deployed
         or markers.since("learn-asked") > deployed

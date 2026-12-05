@@ -28,7 +28,11 @@ class FormModel(LoggedFields):
     def _blank_is_not_sent(cls, data: JsonValue) -> JsonValue:
         if not isinstance(data, dict):
             return data
-        return {name: value for name, value in data.items() if value != ""}
+        mapping = {}
+        for name, value in data.items():
+            if value != "":
+                mapping[name] = value
+        return mapping
 
 
 class PaidForm(FormModel):

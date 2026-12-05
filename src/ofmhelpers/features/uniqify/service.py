@@ -3,7 +3,6 @@
 import shutil
 import zipfile
 from pathlib import Path
-lazy from collections.abc import Callable
 
 from pydantic import BaseModel
 
@@ -41,8 +40,11 @@ def _card(job: Job, files_prefix: str) -> JobCard:
 
 def form_view(actor: str, files_prefix: str) -> FormView:
     recent = list_jobs_page({TASK}, 0, settings.web.gallery_limit, actor).jobs
+    gallery_2 = []
+    for job in recent:
+        gallery_2.append(_card(job, files_prefix))
     return FormView(
-        gallery=[_card(job, files_prefix) for job in recent],
+        gallery=gallery_2,
         max_copies=settings.web.uniqify_max_copies,
         max_trim=settings.web.uniqify_max_trim_s,
         strengths=list(Strength),
@@ -54,7 +56,6 @@ def start(
     form: UniqifySubmission,
     actor: str,
     upload_root: Path,
-    run: Callable[..., list[ResultFile]],
 ) -> JobQueued:
     source = form.file.filename or ""
     stem = Path(safe_filename(form.output_name or source)).stem
@@ -77,7 +78,7 @@ def start(
         "metadata": form.metadata.value,
     }
     job_id = create_job(TASK, {"dir": str(job_dir), **params}, actor=actor)
-    enqueue(run_job, (job_id, run, {"job_dir": str(job_dir), **params}))
+    enqueue(run_job, (job_id, run_uniqify, {"job_dir": str(job_dir), **params}))
     return JobQueued(job_id=job_id)
 
 
@@ -109,8 +110,8 @@ def run_uniqify(  # noqa: PLR0913, PLR0917
 
 def _zip_and_remove(files: list[Path], dest: Path) -> Path:
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_STORED) as zf:
-        for f in files:
-            zf.write(f, f.name)
-    for f in files:
-        f.unlink()
+        for file in files:
+            zf.write(file, file.name)
+    for file in files:
+        file.unlink()
     return dest

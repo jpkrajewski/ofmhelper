@@ -9,9 +9,10 @@ from idempotent import keyed
 from signin import make_user, sign_in
 
 from ofmhelpers.background import registry, replay
+from ofmhelpers.background.errors import NotReplayableError
 from ofmhelpers.db.jobs.store import create_job, get_job
 from ofmhelpers.features.assets import store as asset_store
-from ofmhelpers.features.generate.legacy import legacy_tools
+from ofmhelpers.features.generate.loaders import legacy_tools
 from ofmhelpers.features.trials import folder as trials
 from ofmhelpers.features.trials.constants import TrialsPhase
 from ofmhelpers.integrations.ai_providers.kie.fake import FAKE_KEY as KIE_KEY
@@ -96,7 +97,7 @@ def test_what_cannot_run_again_says_why(task, params, why):
     job = get_job(_job(task, **params))
     assert job is not None
 
-    with pytest.raises(replay.NotReplayableError, match=why):
+    with pytest.raises(NotReplayableError, match=why):
         replay.replay_of(job)
 
 
@@ -104,7 +105,7 @@ def test_never_against_real_services(monkeypatch):
     monkeypatch.setenv("OFM_FAKE_EXTERNALS", "false")
     job_id = _job("download_media", urls=[LINK])
 
-    with pytest.raises(replay.NotReplayableError, match="only with OFM_FAKE_EXTERNALS"):
+    with pytest.raises(NotReplayableError, match="only with OFM_FAKE_EXTERNALS"):
         replay.replay(job_id)
 
     job = get_job(job_id)

@@ -9,14 +9,13 @@ from redis.exceptions import RedisError
 from ofmhelpers.cache import get_redis
 from ofmhelpers.config import settings
 from ofmhelpers.db.chats.schema import ChatPlatform, RecentModel
+from ofmhelpers.features.chatting.constants import chatting_constants
 
 logger = logging.getLogger(__name__)
 
-_KEY_PREFIX = "chatting:recent:"
-
 
 def _key(user_id: int) -> str:
-    return f"{_KEY_PREFIX}{user_id}"
+    return f"{chatting_constants().key_prefix}{user_id}"
 
 
 def remember(user_id: int, platform: ChatPlatform, username: str) -> None:

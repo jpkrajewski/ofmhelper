@@ -3,7 +3,7 @@
 from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from jsonschema import Draft202012Validator
 from pydantic import (
@@ -16,19 +16,21 @@ from pydantic import (
 )
 
 from ofmhelpers.integrations.ai_providers.errors import InvalidInputError
+from ofmhelpers.integrations.ai_providers.schema import (
+    MediaKind,
+    OutputKind,
+    PromptUse,
+    ScalarType,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-
-MediaKind = Literal["image", "video", "audio"]
-OutputKind = Literal["image", "video"]
-ScalarType = Literal["string", "integer", "number", "boolean"]
 
 Payload = dict[str, JsonValue]
 
 
 class Fields(BaseModel):
-    values: dict[str, Any] = {}
+    values: dict[str, Any] = Field(default_factory=dict)
 
     @model_serializer
     def _as_given(self) -> dict[str, Any]:
@@ -36,17 +38,11 @@ class Fields(BaseModel):
 
 
 _MEDIA_WORDS: tuple[tuple[str, MediaKind], ...] = (
-    ("video", "video"),
-    ("audio", "audio"),
-    ("image", "image"),
-    ("frame", "image"),
+    ("video", MediaKind.VIDEO),
+    ("audio", MediaKind.AUDIO),
+    ("image", MediaKind.IMAGE),
+    ("frame", MediaKind.IMAGE),
 )
-_SCALAR_TYPES: dict[str, type] = {
-    "string": str,
-    "integer": int,
-    "number": float,
-    "boolean": bool,
-}
 
 
 class FieldSchema(BaseModel):
@@ -132,7 +128,7 @@ class ModelSpec(BaseModel):
     family: str
     kind: OutputKind
     input_schema: dict[str, JsonValue]
-    fixed: Payload = {}
+    fixed: Payload = Field(default_factory=dict)
     default_prompt: str | None = None
     max_upload_bytes: int | None = None
 
@@ -144,11 +140,11 @@ class ModelSpec(BaseModel):
     def properties(self) -> MappingProxyType[str, FieldSchema]:
         raw = self.input_schema.get("properties")
         schema = raw if isinstance(raw, dict) else {}
+        mapping = {}
+        for name, value in schema.items():
+            mapping[name] = FieldSchema.model_validate(value).concrete
         return MappingProxyType(
-            {
-                name: FieldSchema.model_validate(value).concrete
-                for name, value in schema.items()
-            },
+            mapping,
         )
 
     @cached_property
@@ -157,6 +153,14 @@ class ModelSpec(BaseModel):
         if not isinstance(raw, list):
             return frozenset()
         return frozenset(str(name) for name in raw)
+
+    @property
+    def prompt(self) -> PromptUse:
+        if "prompt" in self.required:
+            return PromptUse.REQUIRED
+        if "prompt" in self.properties:
+            return PromptUse.OPTIONAL
+        return PromptUse.NONE
 
     @cached_property
     def media_fields(self) -> list[MediaField]:
@@ -179,17 +183,19 @@ class ModelSpec(BaseModel):
 
     @cached_property
     def form_fields(self) -> list[FormField]:
-        media = {f.name for f in self.media_fields}
+        media = set()
+        for media_field in self.media_fields:
+            media.add(media_field.name)
         fields = []
         for name, field in self.properties.items():
             kind = field.base_type
-            if name in media or kind not in _SCALAR_TYPES or field.is_uri:
+            if name in media or kind is None or kind not in ScalarType or field.is_uri:
                 continue
             fields.append(
                 FormField(
                     name=name,
                     label=_label(name, field),
-                    type=kind,  # type: ignore[arg-type]
+                    type=ScalarType(kind),
                     required=name in self.required,
                     enum=field.enum,
                     default=field.default,
@@ -202,14 +208,19 @@ class ModelSpec(BaseModel):
 
     @cached_property
     def _form_model(self) -> type[BaseModel]:
-        fields: dict[str, Any] = {
-            f.name: (_SCALAR_TYPES[f.type] | None, None) for f in self.form_fields
-        }
+        fields: dict[str, Any] = {}
+        for form_field in self.form_fields:
+            fields[form_field.name] = (form_field.type.python_type() | None, None)
         return create_model(f"Form_{self.key}", **fields)
 
     def parse_form(self, values: Mapping[str, str]) -> Fields:
-        names = {f.name for f in self.form_fields}
-        present = {k: v for k, v in values.items() if k in names and v != ""}
+        names = set()
+        for form_field in self.form_fields:
+            names.add(form_field.name)
+        present = {}
+        for k, v in values.items():
+            if k in names and v != "":
+                present[k] = v
         try:
             parsed = self._form_model.model_validate(present)
         except ValueError as exc:
@@ -236,7 +247,9 @@ class ModelSpec(BaseModel):
 
     def _body(self, values: Mapping[str, Any], upload: Callable[[Path], str]) -> Fields:
         body: dict[str, Any] = {}
-        media = {f.name: f for f in self.media_fields}
+        media = {}
+        for media_field in self.media_fields:
+            media[media_field.name] = media_field
         for name, value in values.items():
             if name not in self.properties:
                 continue
@@ -244,7 +257,10 @@ class ModelSpec(BaseModel):
                 body[name] = value
                 continue
             paths = value if isinstance(value, list) else [value]
-            urls: list[JsonValue] = [upload(Path(p)) for p in paths if p]
+            urls: list[JsonValue] = []
+            for path in paths:
+                if path:
+                    urls.append(upload(Path(path)))
             if urls:
                 body[name] = urls if media[name].multiple else urls[0]
         return Fields(values=body)

@@ -8,6 +8,12 @@ from guards.event import ROOT, Guard, HookEvent, Markers, Verdict, deny
 
 NAME = "skills"
 EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+AGENTS = {"Agent", "Task"}
+MANAGER_SKILL = "manager"
+MANAGER_FIRST = (
+    "CLAUDE.md ROLES: load the manager skill first (Skill tool, `manager`): the "
+    "main session briefs and judges agents by its loop."
+)
 IMPORT = re.compile(
     r"^[ \t]*(?:lazy[ \t]+)?(?:from[ \t]+\S+[ \t]+)?import[ \t]+(?:\([^)]*\)|[^\n;]*)",
     re.MULTILINE,
@@ -38,8 +44,9 @@ class SkillRule(BaseModel):
     def needed(
         self,
         relative: str,
-        is_new: bool,  # noqa: FBT001
-        adds_names: bool,  # noqa: FBT001
+        *,
+        is_new: bool,
+        adds_names: bool,
         written: str,
     ) -> bool:
         if not self.path.search(relative):
@@ -98,14 +105,20 @@ def skill_marker(name: str) -> str:
 
 def required(
     relative: str,
-    is_new: bool,  # noqa: FBT001
-    adds_names: bool,  # noqa: FBT001
+    *,
+    is_new: bool,
+    adds_names: bool,
     written: str = "",
 ) -> list[str]:
     return [
         skill
         for rule in RULES
-        if rule.needed(relative, is_new, adds_names, written)
+        if rule.needed(
+            relative,
+            is_new=is_new,
+            adds_names=adds_names,
+            written=written,
+        )
         for skill in rule.skills
     ]
 
@@ -131,6 +144,10 @@ def check(event: HookEvent) -> Verdict | None:
         if skill:
             Markers.of(event).set(skill_marker(skill))
         return None
+    if event.tool_name in AGENTS:
+        if event.agent_id or Markers.of(event).has(skill_marker(MANAGER_SKILL)):
+            return None
+        return deny(NAME, MANAGER_FIRST)
     if not event.relative or only_imports_change(event):
         return None
     target = ROOT / event.relative
@@ -138,9 +155,9 @@ def check(event: HookEvent) -> Verdict | None:
     around = "" if is_new else target.read_text(encoding="utf-8", errors="replace")
     needed = required(
         event.relative,
-        is_new,
-        bool(event.added_names()),
-        f"{event.written_text}\n{around}",
+        is_new=is_new,
+        adds_names=bool(event.added_names()),
+        written=f"{event.written_text}\n{around}",
     )
     missing = [s for s in needed if not loaded(event, s)]
     if not missing:
@@ -151,6 +168,6 @@ def check(event: HookEvent) -> Verdict | None:
 GUARD = Guard(
     name=NAME,
     events=frozenset({"PreToolUse", "PostToolUse"}),
-    tools=frozenset({*EDITS, "Skill"}),
+    tools=frozenset({*EDITS, *AGENTS, "Skill"}),
     check=check,
 )

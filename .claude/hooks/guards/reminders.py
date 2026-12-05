@@ -6,7 +6,11 @@ from guards.event import ROOT, Guard, HookEvent, Verdict, context
 
 NAME = "reminders"
 CLAUDE_MD = ROOT / "CLAUDE.md"
-SECTIONS = ("## HOW TO WORK", "## CODE RULES AGENTS KEEP BREAKING")
+SECTIONS = (
+    "## ROLES: THE MAIN SESSION IS THE MANAGER",
+    "## HOW TO WORK",
+    "## CODE RULES AGENTS KEEP BREAKING",
+)
 LEAD = re.compile(r"^- \*\*(.+?)\*\*", re.MULTILINE)
 
 

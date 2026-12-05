@@ -1,19 +1,18 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-import shutil
 import subprocess
 import time
 from pathlib import Path
-lazy from collections.abc import Callable
 
 from ofmhelpers.config import settings
 from ofmhelpers.features.clone_long.constants import clone_long_constants
 from ofmhelpers.features.clone_long.domain.enums import JobState
-from ofmhelpers.features.clone_long.domain.exceptions import (
+from ofmhelpers.features.clone_long.errors import (
     AssemblyError,
     AssemblyTimeoutError,
 )
+from ofmhelpers.features.removal import TreeRemoval
 lazy from ofmhelpers.features.clone_long.domain.models import PiecePlan, Shape
 lazy from ofmhelpers.features.clone_long.infrastructure.ffmpeg import VideoTools
 lazy from ofmhelpers.features.clone_long.infrastructure.repository import (
@@ -25,15 +24,6 @@ logger = logging.getLogger(__name__)
 
 def work_root() -> Path:
     return Path(settings.infra.uploads_root) / clone_long_constants().work_folder
-
-
-def _not_removed(
-    function: Callable[..., object],
-    path: str,
-    error: BaseException,
-) -> None:
-    del function
-    logger.warning("clone-long: %s could not be removed", path, exc_info=error)
 
 
 class Workspace:
@@ -129,5 +119,13 @@ def prune_stale(keep: str, repository: WorkflowRepository) -> None:
     for folder in stale:
         if folder.name in unfinished:
             continue
-        shutil.rmtree(folder, onexc=_not_removed)
+        removal = TreeRemoval(folder).run()
+        if removal.failures:
+            logger.warning(
+                "clone-long: %s not fully removed, %d left: %s",
+                folder.name,
+                len(removal.failures),
+                removal.failures,
+            )
+            continue
         logger.info("clone-long: dropped the stale work folder %s", folder.name)

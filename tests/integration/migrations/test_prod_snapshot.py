@@ -7,7 +7,7 @@ lazy from collections.abc import Iterator
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from repo_paths import FIXTURES, REPO
 from sqlalchemy import Engine, create_engine, func, inspect, select, table, text
 from sqlalchemy.engine import URL, make_url
@@ -26,7 +26,9 @@ pytestmark = [
 ]
 
 
-class StoredPost(BaseModel, frozen=True):
+class StoredPost(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     account_id: int
     post_id: str
     views: int
@@ -363,7 +365,7 @@ def _rows(db: Engine, sql: str) -> list:
         return [tuple(r) for r in conn.execute(text(sql))]
 
 
-def _scalar(db: Engine, sql: str) -> object:
+def _scalar(db: Engine, sql: str) -> int | str | bool | None:
     with db.connect() as conn:
         return conn.execute(text(sql)).scalar_one()
 

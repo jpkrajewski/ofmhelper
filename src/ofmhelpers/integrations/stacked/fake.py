@@ -3,27 +3,22 @@
 import json
 import threading
 from datetime import datetime
+from enum import StrEnum
 from functools import lru_cache
 from http import HTTPStatus
-from typing import Any
-from urllib.parse import parse_qs, unquote, urlsplit
+from typing import Any, override
+from urllib.parse import parse_qsl, unquote, urlsplit
 lazy from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict, Field
 lazy import requests
 
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
+from ofmhelpers.integrations.stacked.constants import stacked_constants
 
-HOST = "api.stacked.com"
-_PREFIX = "/external-service/v1/"
 CREATOR = "user_fake_creator"
-OTHER_CREATOR = "user_fake_other"
-AGENCY = "agency_fake"
 CREATOR_KEY = "stk_live_fake_creator"
 AGENCY_KEY = "stk_live_fake_agency"
-_START_MS = 1_790_000_000_000
-_MAX_PAGE = 100
-_DEFAULT_PAGE = 50
 
 
 class FakeCreator(BaseModel):
@@ -32,7 +27,17 @@ class FakeCreator(BaseModel):
     access_types: list[str] = Field(serialization_alias="accessTypes")
 
 
-def _creator(user_id: str, access: str) -> FakeCreator:
+class AccessType(StrEnum):
+    OWNER = "owner"
+    AGENCY = "agency"
+
+
+class AccountType(StrEnum):
+    CREATOR = "creator"
+    AGENCY = "agency"
+
+
+def _creator(user_id: str, access: AccessType) -> FakeCreator:
     return FakeCreator(
         user_id=user_id,
         username=user_id.removeprefix("user_"),
@@ -64,23 +69,24 @@ class FakeStacked:
         self._lock = threading.Lock()
 
     def add_chat(self, creator: str, fan: str, channel_url: str) -> None:
-        members = [
-            {
-                "userId": user_id,
-                "nickname": user_id,
-                "isOnline": False,
-                "lastSeenAt": 0,
-                "isBlockedByCreator": False,
-                "isBlockingCreator": False,
-            }
-            for user_id in (creator, fan)
-        ]
+        members = []
+        for user_id in (creator, fan):
+            members.append(
+                {
+                    "userId": user_id,
+                    "nickname": user_id,
+                    "isOnline": False,
+                    "lastSeenAt": 0,
+                    "isBlockedByCreator": False,
+                    "isBlockingCreator": False,
+                },
+            )
         self.chats.setdefault(creator, []).append(
             {
                 "channelUrl": channel_url,
                 "name": f"{creator} & {fan}",
                 "customType": "DIRECT",
-                "createdAt": _START_MS // 1000,
+                "createdAt": stacked_constants().start_ms // 1000,
                 "memberUserIds": [creator, fan],
                 "members": members,
                 "messageCount": 0,
@@ -100,7 +106,7 @@ class FakeStacked:
         made = FakeMessage(
             message_id=self._last_id,
             user_id=user_id,
-            created_at=at_ms or _START_MS + self._last_id,
+            created_at=at_ms or stacked_constants().start_ms + self._last_id,
             type="MESG" if user_id else "ADMM",
             custom_type="" if user_id else "SENDBIRD:AUTO_EVENT_MESSAGE",
             text=text,
@@ -137,7 +143,7 @@ class FakeStacked:
     def subscribed(self, creator: str, at: float) -> None:
         self.subscribers.setdefault(creator, []).append((at, 1))
 
-    def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: C901, PLR0911
+    def handle(self, request: requests.PreparedRequest) -> FakeReply:
         url = urlsplit(request.url or "")
         with self._lock:
             self.calls.append((request.method or "", url.path))
@@ -148,19 +154,30 @@ class FakeStacked:
         reachable = _REACHABLE.get(token)
         if reachable is None:
             return _error(HTTPStatus.UNAUTHORIZED, "invalid API key")
-        query = {k: v[0] for k, v in parse_qs(url.query).items()}
-        parts = url.path.removeprefix(_PREFIX).split("/")
+        query = dict(parse_qsl(url.query))
+        parts = url.path.removeprefix(stacked_constants().prefix).split("/")
+        if parts in (["me"], ["creators"]):
+            return self._account(parts, token, reachable)
+        return self._for_creator(request, parts, query, reachable)
+
+    def _account(self, parts: list[str], token: str, reachable: list[str]) -> FakeReply:
         if parts == ["me"]:
             return FakeReply.json_body(_me(token).model_dump())
-        if parts == ["creators"]:
-            access = "owner" if token == CREATOR_KEY else "agency"
-            return FakeReply.json_body(
-                {
-                    "creators": [
-                        _creator(c, access).model_dump(by_alias=True) for c in reachable
-                    ],
-                },
+        access = AccessType.OWNER if token == CREATOR_KEY else AccessType.AGENCY
+        model_dump_results = []
+        for reachable_item in reachable:
+            model_dump_results.append(
+                _creator(reachable_item, access).model_dump(by_alias=True),
             )
+        return FakeReply.json_body({"creators": model_dump_results})
+
+    def _for_creator(
+        self,
+        request: requests.PreparedRequest,
+        parts: list[str],
+        query: Mapping[str, str],
+        reachable: list[str],
+    ) -> FakeReply:
         creator = query.get("creatorUserId")
         if not creator:
             return _error(
@@ -181,8 +198,11 @@ class FakeStacked:
             return self._subscribers(creator, query)
         if parts[0] == "webhooks":
             return self._webhooks(request, creator, parts)
-        if len(parts) == 3 and parts[0] == "chats" and parts[2] == "messages":  # noqa: PLR2004
-            return self._chat_messages(creator, unquote(parts[1]), query)
+        match parts:
+            case ["chats", channel, "messages"]:
+                return self._chat_messages(creator, unquote(channel), query)
+            case _:
+                pass
         return _error(HTTPStatus.NOT_FOUND, "not found")
 
     def _in_window(
@@ -192,7 +212,11 @@ class FakeStacked:
     ) -> list[int]:
         start = _seconds(query["startTime"])
         end = _seconds(query["endTime"])
-        return [value for at, value in items if start <= at < end]
+        values: list[int] = []
+        for at, value in items:
+            if start <= at < end:
+                values.append(value)
+        return values
 
     def _earnings(self, creator: str, query: Mapping[str, str]) -> FakeReply:
         gross = sum(self._in_window(self.sales.get(creator, []), query))
@@ -233,7 +257,11 @@ class FakeStacked:
         if request.method == "GET":
             return FakeReply.json_body({"webhooks": mine})
         if request.method == "DELETE":
-            mine[:] = [w for w in mine if w["id"] != parts[1]]
+            items_2 = []
+            for mine_item in mine:
+                if mine_item["id"] != parts[1]:
+                    items_2.append(mine_item)
+            mine[:] = items_2
             return FakeReply.json_body({})
         body = request.body if isinstance(request.body, bytes | str) else "{}"
         sent = json.loads(body or "{}")
@@ -247,13 +275,19 @@ class FakeStacked:
         return FakeReply.json_body({**made, "secret": f"whsec_{self._last_id}"})
 
     def _chats(self, creator: str, query: Mapping[str, str]) -> FakeReply:
-        chats = sorted(
-            self.chats.get(creator, []),
-            key=lambda c: c.get("lastMessage", {}).get("createdAt", 0),
-            reverse=True,
-        )
+        stored = self.chats.get(creator, [])
+        ranked = []
+        for index, chat in enumerate(stored):
+            ranked.append((ChatActivity.model_validate(chat).created(), -index))
+        ranked.sort(reverse=True)
+        chats = []
+        for _created, negative_index in ranked:
+            chats.append(stored[-negative_index])
         start = int(query.get("cursor", 0))
-        end = start + min(int(query.get("limit", _DEFAULT_PAGE)), _MAX_PAGE)
+        end = start + min(
+            int(query.get("limit", stacked_constants().default_page)),
+            stacked_constants().max_page,
+        )
         body: dict[str, Any] = {"chats": chats[start:end]}
         if end < len(chats):
             body["nextCursor"] = str(end)
@@ -270,15 +304,33 @@ class FakeStacked:
         messages = self._messages[channel_url]
         before = query.get("beforeMessageId")
         if before:
-            messages = [m for m in messages if m["messageId"] < int(before)]
-        limit = min(int(query.get("limit", _DEFAULT_PAGE)), _MAX_PAGE)
+            items_2 = []
+            for message_item in messages:
+                if message_item["messageId"] < int(before):
+                    items_2.append(message_item)
+            messages = items_2
+        limit = min(
+            int(query.get("limit", stacked_constants().default_page)),
+            stacked_constants().max_page,
+        )
         return FakeReply.json_body({"messages": messages[:limit]})
 
 
 _REACHABLE = {
     CREATOR_KEY: [CREATOR],
-    AGENCY_KEY: [CREATOR, OTHER_CREATOR],
+    AGENCY_KEY: [CREATOR, stacked_constants().other_creator],
 }
+
+
+class LastMessage(BaseModel):
+    created_at: float = Field(default=0, alias="createdAt")
+
+
+class ChatActivity(BaseModel):
+    last_message: LastMessage | None = Field(default=None, alias="lastMessage")
+
+    def created(self) -> float:
+        return self.last_message.created_at if self.last_message else 0
 
 
 def _seconds(rfc3339: str) -> float:
@@ -286,7 +338,7 @@ def _seconds(rfc3339: str) -> float:
 
 
 class FakeAccount(BaseModel):
-    type: str
+    type: AccountType
     id: str
 
 
@@ -298,9 +350,9 @@ class FakeMe(BaseModel):
 
 def _me(token: str) -> FakeMe:
     account = (
-        FakeAccount(type="creator", id=CREATOR)
+        FakeAccount(type=AccountType.CREATOR, id=CREATOR)
         if token == CREATOR_KEY
-        else FakeAccount(type="agency", id=AGENCY)
+        else FakeAccount(type=AccountType.AGENCY, id=stacked_constants().agency)
     )
     return FakeMe(account=account)
 
@@ -315,6 +367,7 @@ def fake_stacked() -> FakeStacked:
 
 
 class StackedHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -324,4 +377,4 @@ class StackedHandler(FakeHandler):
 
 
 def routes() -> list[FakeRoute]:
-    return [FakeRoute(host=HOST, handler=StackedHandler())]
+    return [FakeRoute(host=stacked_constants().host, handler=StackedHandler())]

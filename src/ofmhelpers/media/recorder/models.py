@@ -82,7 +82,11 @@ class FrameTiming(_Frozen):
             drops = rng.randint(*self.gap_drops)
             dropped += range(pos + 1, pos + 1 + drops)
             pos += 1 + drops
-        dropped = [i for i in dropped if i < frames - 1]
+        items = []
+        for dropped_item in dropped:
+            if dropped_item < frames - 1:
+                items.append(dropped_item)
+        dropped = items
         kept = frames - len(dropped)
         count = max(1, round(kept / self.nudge_every))
         start = min(pos + 1, kept - 1)
@@ -154,12 +158,12 @@ class Recording(_Frozen):
         end = dt.datetime.now(tz)
         if place is None:
             return cls(end=end, duration_s=0)
-        at = place.sample(rng or random.Random())  # noqa: S311 - not cryptography
+        sample = place.sample(rng or random.Random())
         return cls(
             end=end,
             duration_s=0,
-            location=at.point,
-            location_accuracy_m=at.accuracy_m,
+            location=sample.point,
+            location_accuracy_m=sample.accuracy_m,
         )
 
     @property

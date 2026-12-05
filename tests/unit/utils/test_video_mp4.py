@@ -46,7 +46,8 @@ def test_hevc_is_encoded_to_visually_lossless_h264():
 
 @pytest.mark.parametrize("transfer", ["arib-std-b67", "smpte2084"])
 def test_an_hdr_picture_is_turned_into_bt709_sdr(transfer):
-    hdr = HEVC.model_copy(update={"color_transfer": transfer})
+    hdr = HEVC.model_copy()
+    hdr.color_transfer = transfer
 
     args = _args(hdr, AAC)
 

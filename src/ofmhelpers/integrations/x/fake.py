@@ -2,23 +2,18 @@
 
 import json
 import time
+from typing import override
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 lazy import requests
 
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
-from ofmhelpers.integrations.x.schema import (
-    SNOWFLAKE_EPOCH_MS,
-    Answer,
-    UserResult,
-)
+from ofmhelpers.integrations.x.constants import x_constants
+from ofmhelpers.integrations.x.schema import Answer, UserResult
 
-HOST = "x.com"
 CDN = "https://pbs.twimg.com/fake"
-_HOUR_S = 3600
-_SNOWFLAKE_TIME_SHIFT = 22
 
 
 class FakePost(BaseModel):
@@ -31,7 +26,7 @@ class FakeXProfile(BaseModel):
     user_id: str
     name: str
     followers: int
-    posts: list[FakePost] = []
+    posts: list[FakePost] = Field(default_factory=list)
 
 
 PROFILES = (
@@ -50,8 +45,11 @@ PROFILES = (
 
 
 def _post_id(age_h: float) -> str:
-    posted_ms = int((time.time() - age_h * _HOUR_S) * 1000)
-    return str((posted_ms - SNOWFLAKE_EPOCH_MS) << _SNOWFLAKE_TIME_SHIFT)
+    posted_ms = int((time.time() - age_h * x_constants().hour_s) * 1000)
+    return str(
+        (posted_ms - x_constants().snowflake_epoch_ms)
+        << x_constants().snowflake_time_shift,
+    )
 
 
 def _profile(profile: FakeXProfile) -> Answer:
@@ -69,24 +67,25 @@ def _profile(profile: FakeXProfile) -> Answer:
 
 
 def _timeline(profile: FakeXProfile) -> Answer:
-    entries = [
-        {
-            "content": {
+    entries = []
+    for i, p in enumerate(profile.posts):
+        entries.append(
+            {
                 "content": {
-                    "tweet_results": {
-                        "result": {
-                            "rest_id": _post_id(p.age_h),
-                            "views": {"count": str(p.views)},
-                            "media_entities2": [
-                                {"media_url_https": f"{CDN}/media/{i}.jpg"},
-                            ],
+                    "content": {
+                        "tweet_results": {
+                            "result": {
+                                "rest_id": _post_id(p.age_h),
+                                "views": {"count": str(p.views)},
+                                "media_entities2": [
+                                    {"media_url_https": f"{CDN}/media/{i}.jpg"},
+                                ],
+                            },
                         },
                     },
                 },
             },
-        }
-        for i, p in enumerate(profile.posts)
-    ]
+        )
     user = UserResult.model_validate(
         {
             "profile_user_originals_timeline": {
@@ -110,6 +109,7 @@ def page(profile: FakeXProfile) -> str:
 
 
 class XProfileHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -126,4 +126,4 @@ class XProfileHandler(FakeHandler):
 
 
 def routes() -> list[FakeRoute]:
-    return [FakeRoute(host=HOST, handler=XProfileHandler())]
+    return [FakeRoute(host=x_constants().host, handler=XProfileHandler())]

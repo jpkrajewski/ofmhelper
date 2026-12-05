@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from ofmhelpers.integrations.short_links.providers.base import ProviderError, listed
 from ofmhelpers.integrations.short_links.providers.bouncy_wire import (
@@ -32,7 +32,7 @@ def _answer(name: str) -> str:
     return (ANSWERS / name).read_text("utf-8")
 
 
-def _oopsie_data(name: str) -> object:
+def _oopsie_data(name: str) -> JsonValue:
     return OopsieAnswer.model_validate_json(_answer(name)).data
 
 

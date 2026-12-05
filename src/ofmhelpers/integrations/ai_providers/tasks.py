@@ -8,10 +8,10 @@ from redis.exceptions import RedisError
 
 from ofmhelpers.cache import get_redis
 from ofmhelpers.config import settings
+from ofmhelpers.db.documents.jobs import TaskStatus
+from ofmhelpers.integrations.ai_providers.constants import ai_providers_constants
 
 logger = logging.getLogger(__name__)
-
-_PREFIX = "aigen:task:"
 
 
 class ProviderTask(BaseModel):
@@ -22,7 +22,7 @@ class ProviderTask(BaseModel):
     task_id: str
     api_key: str
     created_at: float = Field(default_factory=time.time)
-    state: str | None = None
+    state: TaskStatus | None = None
     cost_usd: float | None = None
     seconds: float | None = None
 
@@ -32,7 +32,11 @@ class ProviderTask(BaseModel):
 
 
 def _key(job_id: str, part: int = 0) -> str:
-    return f"{_PREFIX}{job_id}" if part == 0 else f"{_PREFIX}{job_id}:{part}"
+    return (
+        f"{ai_providers_constants().tasks_prefix}{job_id}"
+        if part == 0
+        else f"{ai_providers_constants().tasks_prefix}{job_id}:{part}"
+    )
 
 
 def remember(task: ProviderTask) -> None:
@@ -55,7 +59,7 @@ def recall(job_id: str, part: int = 0) -> ProviderTask | None:
     return ProviderTask.model_validate_json(raw) if raw else None
 
 
-def settle(job_id: str, part: int, state: str, cost_usd: float | None) -> None:
+def settle(job_id: str, part: int, state: TaskStatus, cost_usd: float | None) -> None:
     task = recall(job_id, part)
     if task is None:
         return
@@ -68,21 +72,22 @@ def settle(job_id: str, part: int, state: str, cost_usd: float | None) -> None:
 def of_job(job_id: str) -> list[ProviderTask]:
     try:
         redis = get_redis()
-        keys = [_key(job_id), *redis.scan_iter(f"{_PREFIX}{job_id}:*")]
-        found = [
-            ProviderTask.model_validate_json(raw) for raw in redis.mget(keys) if raw
+        keys = [
+            _key(job_id),
+            *redis.scan_iter(f"{ai_providers_constants().tasks_prefix}{job_id}:*"),
         ]
+        found = []
+        for raw in redis.mget(keys):
+            if raw:
+                found.append(ProviderTask.model_validate_json(raw))
     except RedisError:
         logger.warning("could not read the tasks of job %s", job_id, exc_info=True)
         return []
     return sorted(found, key=lambda task: task.part)
 
 
-_SENT_PREFIX = "aigen:sent:"
-
-
 def _sent_key(job_id: str, part: int) -> str:
-    return f"{_SENT_PREFIX}{job_id}:{part}"
+    return f"{ai_providers_constants().sent_prefix}{job_id}:{part}"
 
 
 def forget_part(job_id: str, part: int) -> None:
@@ -97,8 +102,8 @@ def forget(job_id: str) -> None:
         redis = get_redis()
         redis.delete(
             _key(job_id),
-            *redis.scan_iter(f"{_PREFIX}{job_id}:*"),
-            *redis.scan_iter(f"{_SENT_PREFIX}{job_id}:*"),
+            *redis.scan_iter(f"{ai_providers_constants().tasks_prefix}{job_id}:*"),
+            *redis.scan_iter(f"{ai_providers_constants().sent_prefix}{job_id}:*"),
         )
     except RedisError:
         logger.warning("could not forget the task of job %s", job_id, exc_info=True)
@@ -106,7 +111,9 @@ def forget(job_id: str) -> None:
 
 def waiting(job_id: str) -> bool:
     try:
-        return any(get_redis().scan_iter(f"{_SENT_PREFIX}{job_id}:*"))
+        return any(
+            get_redis().scan_iter(f"{ai_providers_constants().sent_prefix}{job_id}:*"),
+        )
     except RedisError:
         logger.warning("could not read the submits of job %s", job_id, exc_info=True)
         return True
@@ -157,7 +164,7 @@ def found(job_id: str, part: int, task_id: str) -> ProviderTask | None:
 def remembered() -> list[ProviderTask]:
     redis = get_redis()
     tasks = []
-    for key in redis.scan_iter(f"{_PREFIX}*"):
+    for key in redis.scan_iter(f"{ai_providers_constants().tasks_prefix}*"):
         raw = redis.get(key)
         if raw:
             tasks.append(ProviderTask.model_validate_json(raw))

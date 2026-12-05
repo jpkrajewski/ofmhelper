@@ -1,10 +1,11 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-import random
+import secrets
 import zlib
 from functools import partial
 from pathlib import Path
+lazy import random
 lazy from collections.abc import Callable
 
 import logfire
@@ -12,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, SkipValidation
 
 from ofmhelpers.cache import JobQueue, QueueName
 from ofmhelpers.config.types import AccountFolder
-from ofmhelpers.db.drive_folders.schema import DriveFile
+from ofmhelpers.db.documents.drive_folders import DriveFile
 from ofmhelpers.features.jobs.runner import Requeued
 from ofmhelpers.features.previews.render import PREVIEW_ERRORS
 from ofmhelpers.features.storage.client import storage_of
@@ -46,12 +47,9 @@ lazy from ofmhelpers.media.repurpose.pipelines.models import RepurposeResult
 logger = logging.getLogger(__name__)
 
 DRIVE_PROBLEM = "Google Drive did not answer. Connect it again."
-DOWNLOAD_FAILED = "Could not download it from Drive"
 MAKE_FAILED = "Could not make it"
 CAPTIONS_FAILED = "Could not write captions"
 UPLOAD_FAILED = "Could not upload it"
-SOURCE_GONE = "Source video is gone from Drive"
-PIPELINE = "snapchat_iphone16_usa"
 
 
 class Captioned(BaseModel):
@@ -84,19 +82,32 @@ def _page_media(copy: Path) -> None:
 
 
 def merge_posted(state: FolderState, videos: list[DriveFile]) -> None:
-    known = {r.key: r for r in state.reels}
-    listed = {f.id for f in videos}
+    known = {}
+    for each_r in state.reels:
+        known[each_r.key] = each_r
+    listed = set()
+    for video in videos:
+        listed.add(video.id)
     for reel in state.reels:
         reel.posted = reel.key in listed
-    new = [
-        ReelState(key=f.id, name=f.name, posted_at=f.created_time, posted=True)
-        for f in videos
-        if f.id not in known
-    ]
-    for f in videos:
-        if f.id in known and f.created_time:
-            known[f.id].posted_at = f.created_time
-    kept = [r for r in state.reels if r.out or r.key in listed]
+    new = []
+    for each_f in videos:
+        if each_f.id not in known:
+            new.append(
+                ReelState(
+                    key=each_f.id,
+                    name=each_f.name,
+                    posted_at=each_f.created_time,
+                    posted=True,
+                ),
+            )
+    for video_item in videos:
+        if video_item.id in known and video_item.created_time:
+            known[video_item.id].posted_at = video_item.created_time
+    kept = []
+    for each_r_2 in state.reels:
+        if each_r_2.out or each_r_2.key in listed:
+            kept.append(each_r_2)
     state.reels = sorted([*new, *kept], key=ReelState.posted_or_never, reverse=True)
 
 
@@ -105,22 +116,23 @@ def forget_posted_folder(state: FolderState, gone_id: str) -> None:
         state.posted_folder_id = ""
 
 
-def _why(exc: Exception, had_source: bool) -> str:  # noqa: FBT001
+def _why(exc: Exception, *, had_source: bool) -> str:
     if isinstance(exc, FolderGoneError):
-        return SOURCE_GONE
+        return trials_constants().source_gone
     if isinstance(exc, DriveError) or not had_source:
-        return DOWNLOAD_FAILED
+        return trials_constants().download_failed
     return MAKE_FAILED
 
 
-class Draws(BaseModel, extra="allow"): ...
+class Draws(BaseModel, extra="allow"):
+    seconds: float = 0
 
 
 def pipeline_run(src: Path, out: Path, *, caption: str, seed: int) -> RepurposeResult:
     [made] = (
         Pipeline.paths(src, out)
         .seed(seed)
-        .load(PIPELINE)
+        .load(trials_constants().pipeline)
         .video(VideoSettings(snapchat_caption=caption))
         .run()
     )
@@ -130,19 +142,16 @@ def pipeline_run(src: Path, out: Path, *, caption: str, seed: int) -> RepurposeR
 def _draws(ran: RepurposeResult | None) -> Draws | None:
     if ran is None or ran.step is None:
         return None
-    return Draws.model_validate(
-        {
-            **ran.step.model_dump(mode="json", exclude={"command"}),
-            "seconds": ran.seconds,
-        },
-    )
+    draws = Draws.model_validate(ran.step.model_dump(mode="json", exclude={"command"}))
+    draws.seconds = ran.seconds
+    return draws
 
 
 def _recipe(reel: ReelState) -> Recipe:
     return reel.recipe or Recipe(
         seed=_seed(reel.key, reel.made - 1),
         caption=reel.caption or "",
-        pipeline=PIPELINE,
+        pipeline=trials_constants().pipeline,
     )
 
 
@@ -150,14 +159,33 @@ def _written(src: Path) -> list[str]:
     return captions_for(understand(src))
 
 
-_FOLDER_LOCK_S = 60
-
-
 def _camera_name(source: str, taken: set[str], rng: random.Random) -> str:
     while True:
         name = f"VID_{rng.randint(1000, 9999)}.mp4"
         if name != source and name not in taken:
             return name
+
+
+def _names_of(files: list[DriveFile]) -> set[str]:
+    names = set()
+    for file in files:
+        names.add(file.name)
+    return names
+
+
+def _ids_of(files: list[DriveFile]) -> list[str]:
+    ids = []
+    for file in files:
+        ids.append(file.id)
+    return ids
+
+
+def _video_ids(files: list[DriveFile]) -> list[str]:
+    ids = []
+    for file in files:
+        if file.kind == "video":
+            ids.append(file.id)
+    return ids
 
 
 def _trash(drive: StorageClient, file_ids: list[str]) -> bool:
@@ -216,7 +244,7 @@ class Folder:
             )
             self._change(lambda s: s.report(DRIVE_PROBLEM))
             return None
-        self._change(lambda s: s.report(None))
+        self._change(lambda state: state.report(problem=None))
         return found
 
     def _fetch(self, drive: StorageClient, key: str) -> str:
@@ -246,8 +274,7 @@ class Folder:
                 rel = self._fetch(drive, reel.key)
             except DriveError, OSError:
                 logger.warning("trials: download of %s failed", reel.key, exc_info=True)
-                failed = partial(ReelState.mark_failed, error=DOWNLOAD_FAILED)
-                self._change_reel(reel.key, failed)
+                self._change_reel(reel.key, ReelState.mark_download_failed)
                 continue
             self._change_reel(reel.key, partial(ReelState.mark_downloaded, local=rel))
 
@@ -270,7 +297,10 @@ class Folder:
             )
             self._change(lambda s: s.report(DRIVE_PROBLEM))
             return False
-        videos = [f for f in files if f.kind == "video"]
+        videos = []
+        for file in files:
+            if file.kind == "video":
+                videos.append(file)
         self._change(lambda s: merge_posted(s, videos))
         return True
 
@@ -280,7 +310,10 @@ class Folder:
         if found is not None:
             self._download(found.drive)
         state = self._load()
-        keys = [r.key for r in state.todo if self._on_disk(r)]
+        keys = []
+        for todo_item in state.todo:
+            if self._on_disk(todo_item):
+                keys.append(todo_item.key)
         if read and not state.todo:
             self._change(lambda s: s.tell(trials_constants().nothing_new))
         made: list[bool] = []
@@ -300,8 +333,13 @@ class Folder:
 
     def generate_reels(self, keys: list[str] | None = None) -> Made:
         state = self._load()
-        wanted = [r.key for r in state.reels if keys is None or r.key in keys]
-        made = [self.make(key) for key in wanted]
+        wanted = []
+        for reel in state.reels:
+            if keys is None or reel.key in keys:
+                wanted.append(reel.key)
+        made = []
+        for key in wanted:
+            made.append(self.make(key))
         return Made(generated=made.count(True), failed=made.count(False))
 
     def make(self, key: str, *, restore: bool = False) -> bool:
@@ -321,7 +359,7 @@ class Folder:
                 recipe = Recipe(
                     seed=_seed(key, reel.made),
                     caption=reel.caption or choices[0],
-                    pipeline=PIPELINE,
+                    pipeline=trials_constants().pipeline,
                 )
             making.parent.mkdir(parents=True, exist_ok=True)
             with logfire.span("trials pipeline {key}", key=key):
@@ -347,24 +385,39 @@ class Folder:
         if restore:
             self._change_reel(key, ReelState.restored)
         else:
-            self._change_reel(key, lambda r: r.mark_made(out_rel, choices, recipe))
+            self._change_reel(
+                key,
+                lambda key_item: key_item.mark_made(out_rel, choices, recipe),
+            )
         return True
 
     def write_captions(self, key: str) -> Captioned:
         reel = self._load().reel(key)
+        if reel is None:
+            logger.warning("trials: captions of %s failed: no such reel", key)
+            return self._captions_failed(key)
         try:
-            if reel is None:
-                raise FileNotFoundError(key)  # noqa: TRY301 - same handling
             choices = _written(self._source(reel))
         except Exception:
             logger.warning("trials: captions of %s failed", key, exc_info=True)
-            self._change_reel(key, lambda r: r.captions_failed(CAPTIONS_FAILED))
-            return Captioned(captions=0)
-        self._change_reel(key, lambda r: r.mark_captions(choices))
+            return self._captions_failed(key)
+        self._change_reel(key, lambda key_item: key_item.mark_captions(choices))
         return Captioned(captions=len(choices))
 
+    def _captions_failed(self, key: str) -> Captioned:
+        self._change_reel(
+            key,
+            lambda key_item: key_item.captions_failed(CAPTIONS_FAILED),
+        )
+        return Captioned(captions=0)
+
     def _trials_folder(self, place: ReviewPlace, account_folder_id: str) -> str:
-        with locked(self.user_id, self.login_id, "trials-folder", _FOLDER_LOCK_S):
+        with locked(
+            self.user_id,
+            self.login_id,
+            "trials-folder",
+            trials_constants().folder_lock_s,
+        ):
             return self.review.account_subfolder(
                 place,
                 account_folder_id,
@@ -424,8 +477,8 @@ class Folder:
             self._batch_failed(keys)
             return Uploaded(uploaded=0)
         drive, trials_id, old = opened.drive, opened.folder_id, opened.files
-        rng = random.Random()  # noqa: S311 - a file name, not a secret
-        taken = {f.name for f in old}
+        rng = secrets.SystemRandom()
+        taken = _names_of(old)
         state = self._load()
         landed: dict[str, DriveFile] = {}
         try:
@@ -439,10 +492,10 @@ class Folder:
                 taken.add(name)
         except DriveError, OSError:
             logger.warning("trials: upload to %s failed", self.login_id, exc_info=True)
-            _trash(drive, [f.id for f in landed.values()])
+            _trash(drive, _ids_of(list(landed.values())))
             self._batch_failed(keys)
             return Uploaded(uploaded=0)
-        replaced = _trash(drive, [f.id for f in old if f.kind == "video"])
+        replaced = _trash(drive, _video_ids(old))
 
         def in_drive(now: FolderState) -> None:
             for reel in now.reels:

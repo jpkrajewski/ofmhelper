@@ -16,11 +16,8 @@ The guard `skills` (`.claude/hooks/guards/skills.py`) asks for this skill before
   # right: Pydantic reads the row itself
   return CloneFromLink.model_validate(row, from_attributes=True)
   ```
-- **`getattr`, `vars()` and `__dict__` are banned in the whole repo** (owner 2026-11-22). An argparse `Namespace` or any object into a model is `Model.model_validate(obj, from_attributes=True)`, never `Model.model_validate(vars(obj))`. `scripts/check_no_getattr.py` runs in pre-commit, `tests/unit/architecture/test_no_getattr.py` on the whole repo, and the `no_getattr` guard refuses an edit that adds one. A model has typed fields: read `model.field`, dump with `model.model_dump()`, iterate with `for name, value in model` (`docs/serialization.md` "Iterating over models"). A name picked at run time is a dict or a `MappingProxyType` keyed by that name, not an attribute lookup.
 - **`frozen=True` only for a value that never changes** after it is made (a stage, a draw, a report). A builder or a spec you fill step by step is a plain model you change in place (`spec.stages.append(...)`, `spec.device = name`). Never freeze it and then `model_copy(update=...)` on every call. `docs/models.md` "Model copy", `docs/fields.md` "Immutability".
 - **Config a person or agent writes (a JSON spec) is `extra="forbid"`**, so a typo fails instead of falling back to a default. `docs/models.md` "Extra data", `docs/config.md`.
-- **`model_copy(update=...)` does not validate.** A dict in `update` stays a dict, even where the field is a model. Build the new value as a model, or validate it (`Model.model_validate({...})`). `docs/models.md` "Model copy".
-- **Mutable defaults**: `Field(default_factory=list)`; Pydantic copies a plain `[]` default per instance, but say what you mean. `docs/fields.md` "Mutable default values".
 - **Settings** come from `config/settings.py` groups only (`.claude/rules/code.md`), on `pydantic-settings` (`docs/pydantic_settings.md`).
 
 ## Pydantic's docs (`docs/`, version in `VERSION`)

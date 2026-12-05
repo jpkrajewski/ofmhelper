@@ -79,6 +79,6 @@ class SnapchatProfile(BaseModel):
     display_name: str = ""
     subscribers: int | None
     avatar_url: str = ""
-    posts: list[SpotlightPost] = []
+    posts: list[SpotlightPost] = Field(default_factory=list)
     hidden_posts: int = 0
     complete: bool

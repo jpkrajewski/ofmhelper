@@ -9,16 +9,15 @@ from ofmhelpers.config import settings
 from ofmhelpers.db.short_links.schema import utc_today
 from ofmhelpers.integrations import outbound
 from ofmhelpers.integrations.short_links import NewLink, provider_infos
-from ofmhelpers.integrations.short_links.fake import (
-    BOUNCY_FAKE_KEY,
-    OOPSIE_FAKE_KEY,
-    fake_bouncy,
-    fake_oopsie,
-)
+from ofmhelpers.integrations.short_links.constants import short_links_constants
+from ofmhelpers.integrations.short_links.fake import fake_bouncy, fake_oopsie
 from ofmhelpers.integrations.short_links.providers import get_link_provider
 
 PROVIDERS = ["oopsie", "bouncy"]
-_FAKE_KEYS = {"oopsie": OOPSIE_FAKE_KEY, "bouncy": BOUNCY_FAKE_KEY}
+_FAKE_KEYS = {
+    "oopsie": short_links_constants().oopsie_fake_key,
+    "bouncy": short_links_constants().bouncy_fake_key,
+}
 _BOUNCY_GATE = "Age verification required"
 _PHONE = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "

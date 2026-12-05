@@ -4,6 +4,8 @@ from functools import lru_cache
 
 from pydantic import BaseModel, ConfigDict
 
+RECONNECT = "Reconnect Google Drive on your Account page"
+
 
 class StorageClientConstants(BaseModel):
     model_config = ConfigDict(frozen=True)

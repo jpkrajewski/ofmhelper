@@ -1,14 +1,15 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
+from typing import override
 
 from fastapi.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse, Response
 lazy from starlette.requests import Request
 
+from ofmhelpers.cache.constants import cache_constants
 from ofmhelpers.cache.rate_limit import LOGIN_BUCKET as _LOGIN_BUCKET
-from ofmhelpers.cache.rate_limit import WRITE_BUCKET as _WRITE_BUCKET
 from ofmhelpers.cache.rate_limit import (
     clear_failed_logins,
     client_id,
@@ -40,14 +41,15 @@ WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 class WriteRateLimitMiddleware(BaseHTTPMiddleware):
+    @override
     async def dispatch(
         self,
         request: Request,
         call_next: RequestResponseEndpoint,
     ) -> Response:
-        s = settings.web
+        web = settings.web
         if (
-            not s.rate_limit_enabled
+            not web.rate_limit_enabled
             or request.method not in WRITE_METHODS
             or request.url.path.startswith("/events/")
         ):
@@ -56,22 +58,22 @@ class WriteRateLimitMiddleware(BaseHTTPMiddleware):
         identifier = client_id(request)
         count = await run_in_threadpool(
             _hit,
-            _WRITE_BUCKET,
+            cache_constants().write_bucket,
             identifier,
-            s.write_rate_limit_window_s,
+            web.write_rate_limit_window_s,
         )
-        if count > s.write_rate_limit_requests:
+        if count > web.write_rate_limit_requests:
             logger.warning(
                 "write rate limit exceeded: %s %s from %s (%d in %ds)",
                 request.method,
                 request.url.path,
                 identifier,
                 count,
-                s.write_rate_limit_window_s,
+                web.write_rate_limit_window_s,
             )
             return JSONResponse(
                 {"detail": "Too many requests"},
                 status_code=429,
-                headers={"Retry-After": str(s.write_rate_limit_window_s)},
+                headers={"Retry-After": str(web.write_rate_limit_window_s)},
             )
         return await call_next(request)

@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
 from ofmhelpers.db.cached_repository import CachedRepository
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.downloads.schema import Download, DownloadedFile, RemovedFile
 from ofmhelpers.db.models import DownloadRow, JobRow
 from ofmhelpers.db.session import session_scope
@@ -68,7 +69,10 @@ class DownloadRepository(CachedRepository):
                 .where(DownloadRow.job_id == job_id)
                 .order_by(DownloadRow.position),
             ).scalars()
-            return [_download(r) for r in rows]
+            _downloads: list[Download] = []
+            for row_item in rows:
+                _downloads.append(_download(row_item))
+            return _downloads
 
     def get(self, job_id: str, position: int) -> Download | None:
         with session_scope() as s:
@@ -97,7 +101,10 @@ class DownloadRepository(CachedRepository):
                 .where(row.user_id == user_id, row.url.in_(urls), ~newer)
                 .order_by(row.url, row.position),
             ).scalars()
-            return [_download(r) for r in rows]
+            _downloads: list[Download] = []
+            for row_item in rows:
+                _downloads.append(_download(row_item))
+            return _downloads
 
     def stored_by(self, user_ids: frozenset[int], urls: list[str]) -> list[Download]:
         if not urls or not user_ids:
@@ -128,7 +135,10 @@ class DownloadRepository(CachedRepository):
                 .where(row.url.in_(urls), row.user_id.in_(user_ids), whole, ~newer)
                 .order_by(row.url, row.position),
             ).scalars()
-            return [_download(r) for r in rows]
+            _downloads: list[Download] = []
+            for row_item in rows:
+                _downloads.append(_download(row_item))
+            return _downloads
 
     def file_shared(self, download_id: int, file_path: str) -> bool:
         with session_scope() as s:
@@ -160,7 +170,10 @@ class DownloadRepository(CachedRepository):
                     DownloadRow.stored.is_(False),
                 ),
             )
-            return [RemovedFile(job_id=j, position=p) for j, p in rows]
+            removed_files: list[RemovedFile] = []
+            for j, p in rows:
+                removed_files.append(RemovedFile(job_id=j, position=p))
+            return removed_files
 
     def by_asset(self, user_id: int, fragment: str) -> list[Download]:
         with session_scope() as s:
@@ -173,12 +186,15 @@ class DownloadRepository(CachedRepository):
                 )
                 .order_by(DownloadRow.created_at.desc(), DownloadRow.id.desc()),
             ).scalars()
-            return [_download(r) for r in rows]
+            _downloads: list[Download] = []
+            for row_item in rows:
+                _downloads.append(_download(row_item))
+            return _downloads
 
     def idle(self, before: datetime, after_id: int, limit: int) -> list[Download]:
         running = exists().where(
             JobRow.id == DownloadRow.job_id,
-            JobRow.status == "running",
+            JobRow.status == JobStatus.RUNNING,
         )
         with session_scope() as s:
             rows = s.execute(
@@ -192,7 +208,10 @@ class DownloadRepository(CachedRepository):
                 .order_by(DownloadRow.id)
                 .limit(limit),
             ).scalars()
-            return [_download(r) for r in rows]
+            _downloads: list[Download] = []
+            for row_item in rows:
+                _downloads.append(_download(row_item))
+            return _downloads
 
     def set_asset_path(self, download_id: int, asset_path: str) -> None:
         with session_scope() as s:

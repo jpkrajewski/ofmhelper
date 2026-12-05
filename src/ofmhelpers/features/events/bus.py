@@ -27,17 +27,13 @@ def _absolute(event: Event) -> Event:
 
 
 def emit(event: Event) -> None:
+    if not isinstance(event, Event):
+        logger.warning("emit takes an Event, not %r", event)
+        return
     try:
-        if not isinstance(event, Event):
-            msg = f"emit takes an Event, not {type(event).__name__}"
-            raise TypeError(msg)  # noqa: TRY301
         JobQueue(name=QueueName.EVENTS).put(
             dispatch,
             (_absolute(event).model_dump(mode="json"),),
         )
     except Exception:
-        logger.warning(
-            "event %s not queued",
-            event.name if isinstance(event, Event) else type(event).__name__,
-            exc_info=True,
-        )
+        logger.warning("event %s not queued", event.name, exc_info=True)

@@ -4,7 +4,7 @@ import json
 import re
 import threading
 from functools import lru_cache
-from typing import Any
+from typing import Any, override
 from urllib.parse import parse_qs, urlsplit
 lazy from collections.abc import Mapping
 
@@ -14,9 +14,7 @@ lazy import requests
 lazy from pydantic import JsonValue
 
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
-
-HOST = "www.pinterest.com"
-UPLOAD_HOST = "pinterest-media-upload.s3.amazonaws.com"
+from ofmhelpers.integrations.pinterest.constants import pinterest_constants
 
 
 class FakeAccount(BaseModel):
@@ -74,7 +72,10 @@ class FakePinterest:
         self.logged_out = False
         self.broken_uploads = False
         self.account = ACCOUNT.model_copy()
-        self.boards = [b.model_copy() for b in BOARDS]
+        boards = []
+        for board_item in BOARDS:
+            boards.append(board_item.model_copy())
+        self.boards = boards
         self.fail_next: list[FakeReply] = []
         self._uploads: dict[str, int] = {}
         self._next = 0
@@ -86,7 +87,7 @@ class FakePinterest:
 
     def answer(self, request: requests.PreparedRequest) -> FakeReply:
         parts = urlsplit(request.url or "")
-        if parts.hostname == UPLOAD_HOST:
+        if parts.hostname == pinterest_constants().upload_host:
             return self._put(request)
         cookies = str(request.headers.get("Cookie", ""))
         if self.logged_out or "_pinterest_sess=" not in cookies:
@@ -126,17 +127,20 @@ class FakePinterest:
                     self._uploads[upload_id] = 0
                     found[info["id"]] = FakeSlot(
                         upload_id=upload_id,
-                        upload_url=f"https://{UPLOAD_HOST}/",
+                        upload_url=f"https://{pinterest_constants().upload_host}/",
                         upload_parameters={"key": upload_id, "policy": "fake"},
                     )
                 return _ok(found)
             if path == "/v3/media/uploads/":
-                return _ok({u: self._state(u) for u in data["upload_ids"]})
+                mapping = {}
+                for data_item in data["upload_ids"]:
+                    mapping[data_item] = self._state(data_item)
+                return _ok(mapping)
             if path == "/v3/storypins/":
                 pin = FakePin(id=self._id(), body=data)
                 self.pins.append(pin)
                 return _ok(FakePinMade(id=pin.id, node_id="fake"))
-        return _ok(None)
+        return _ok(data=None)
 
     def _state(self, upload_id: str) -> FakeUpload:
         asked = self._uploads.get(upload_id)
@@ -185,6 +189,7 @@ def fake_pinterest() -> FakePinterest:
 
 
 class PinterestHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -195,6 +200,6 @@ class PinterestHandler(FakeHandler):
 
 def routes() -> list[FakeRoute]:
     return [
-        FakeRoute(host=HOST, handler=PinterestHandler()),
-        FakeRoute(host=UPLOAD_HOST, handler=PinterestHandler()),
+        FakeRoute(host=pinterest_constants().host, handler=PinterestHandler()),
+        FakeRoute(host=pinterest_constants().upload_host, handler=PinterestHandler()),
     ]

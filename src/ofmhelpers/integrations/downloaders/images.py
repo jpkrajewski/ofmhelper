@@ -5,24 +5,19 @@ import subprocess
 import time
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.cookie_jar import cookie_file
 from ofmhelpers.integrations.downloaders import fake
+from ofmhelpers.integrations.downloaders.constants import downloaders_constants
 from ofmhelpers.integrations.downloaders.models import DownloadResult
 
 logger = logging.getLogger(__name__)
 
-_LOGIN_WALLS = {
-    "redirect to login page": (
-        "This post needs a login: upload your fresh cookies.txt at /cookies"
-    ),
-}
-
 
 def _error(stderr: str) -> str:
-    for marker, message in _LOGIN_WALLS.items():
+    for marker, message in downloaders_constants().login_walls.items():
         if marker in stderr:
             return message
     return stderr.strip() or "gallery-dl finished but no files were written"
@@ -33,7 +28,7 @@ class ImageDownloadConfig(BaseModel):
 
     output_dir: Path = Path("downloads")
     filename_template: str = "{category}_{post_shortcode}_{num}.{extension}"
-    extra_args: list[str] = []
+    extra_args: list[str] = Field(default_factory=list)
     max_items: int | None = None
 
     def gallery_dl_cmd(self, url: str, cookiefile: str | None = None) -> list[str]:
@@ -67,15 +62,16 @@ def download(
         return fake.images(url, config.output_dir)
     config.output_dir.mkdir(parents=True, exist_ok=True)
 
-    before_mtimes = {
-        p: p.stat().st_mtime for p in config.output_dir.rglob("*") if p.is_file()
-    }
+    before_mtimes = {}
+    for each_p in config.output_dir.rglob("*"):
+        if each_p.is_file():
+            before_mtimes[each_p] = each_p.stat().st_mtime
     start_time = time.time()
 
     cmd = config.gallery_dl_cmd(url, cookiefile)
 
     try:
-        result = subprocess.run(  # noqa: S603
+        result = subprocess.run(
             cmd,
             capture_output=True,
             text=True,
@@ -103,7 +99,7 @@ def download(
         ):
             changed_files.append(p)
 
-    changed_files.sort(key=lambda p: p.stat().st_mtime)
+    changed_files.sort(key=lambda changed_file: changed_file.stat().st_mtime)
 
     if not changed_files:
         return DownloadResult(url=url, success=False, error=_error(result.stderr))
@@ -118,4 +114,7 @@ def download_all(
 ) -> list[DownloadResult]:
     config = config or ImageDownloadConfig()
     with cookie_file(cookies) as cookiefile:
-        return [download(url, config, cookiefile) for url in urls]
+        downloads: list[DownloadResult] = []
+        for url in urls:
+            downloads.append(download(url, config, cookiefile))
+        return downloads

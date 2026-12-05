@@ -6,15 +6,8 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from ofmhelpers.media.constants import media_constants
 lazy from ofmhelpers.config.types import ImageLimits
-
-MIN_QUALITY = 80
-
-QUALITY_STEP = 5
-
-DOWNSCALE_STEP = 0.8
-
-FITTABLE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff"})
 
 
 def fits(src: Path, max_bytes: int, max_side: int) -> bool:
@@ -38,11 +31,14 @@ def fit_image(src: Path, dest: Path, max_bytes: int, max_side: int) -> Path:
             img.save(tmp, "JPEG", quality=quality, subsampling=0)
             if tmp.stat().st_size <= max_bytes:
                 break
-            if quality > MIN_QUALITY:
-                quality -= QUALITY_STEP
+            if quality > media_constants().min_quality:
+                quality -= media_constants().quality_step
             else:
                 img = img.resize(
-                    (int(img.width * DOWNSCALE_STEP), int(img.height * DOWNSCALE_STEP)),
+                    (
+                        int(img.width * media_constants().downscale_step),
+                        int(img.height * media_constants().downscale_step),
+                    ),
                     Image.Resampling.LANCZOS,
                 )
         tmp.replace(dest)
@@ -58,7 +54,7 @@ def fitted(
     *,
     jpeg: bool = False,
 ) -> Path:
-    if src.suffix.lower() not in FITTABLE_SUFFIXES:
+    if src.suffix.lower() not in media_constants().fittable_suffixes:
         return src
     if not jpeg and fits(src, limits.max_bytes, limits.max_side):
         return src

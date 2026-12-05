@@ -4,7 +4,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-_ICONIFY = "https://api.iconify.design"
+from ofmhelpers.db.devices.catalog.constants import catalog_constants
 
 
 class _Frozen(BaseModel):
@@ -41,7 +41,7 @@ class LoginService(_Frozen):
     @property
     def icon_url(self) -> str:
         prefix, name = self.icon.split(":")
-        url = f"{_ICONIFY}/{prefix}/{name}.svg"
+        url = f"{catalog_constants().iconify}/{prefix}/{name}.svg"
         if self.icon_color:
             url += f"?color=%23{self.icon_color[1:]}"
         return url
@@ -94,14 +94,17 @@ class Catalog(_Frozen):
 
     @model_validator(mode="after")
     def _consistent(self) -> Catalog:
-        ids = [m.id for f in self.families for m in f.models]
+        ids = []
+        for family in self.families:
+            for model in family.models:
+                ids.append(model.id)
         if len(ids) != len(set(ids)):
             msg = "duplicate model id in catalog.json"
             raise ValueError(msg)
-        for f in self.families:
-            for m in f.models:
-                if m.palette not in self.palettes:
-                    msg = f"{m.id}: unknown palette {m.palette}"
+        for family_item in self.families:
+            for model_item in family_item.models:
+                if model_item.palette not in self.palettes:
+                    msg = f"{model_item.id}: unknown palette {model_item.palette}"
                     raise ValueError(msg)
         return self
 

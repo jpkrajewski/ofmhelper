@@ -9,8 +9,8 @@ import time_machine
 from fastapi.testclient import TestClient
 from signin import sign_in
 
+from ofmhelpers.db.documents.drive_folders import DriveFile
 from ofmhelpers.db.drive_folders import store as folder_store
-from ofmhelpers.db.drive_folders.schema import DriveFile
 from ofmhelpers.db.drive_uploads import store as upload_store
 from ofmhelpers.db.jobs.store import create_job, history
 from ofmhelpers.db.tracked_accounts.store import list_accounts, record_scan

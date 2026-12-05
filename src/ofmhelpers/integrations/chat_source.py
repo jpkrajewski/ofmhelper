@@ -15,9 +15,6 @@ lazy from ofmhelpers.db.chats.schema import (
 )
 
 
-class ChatSourceError(Exception): ...
-
-
 class ChatSource(ABC):
     platform: ChatPlatform
     mass_reaches_chats: bool

@@ -3,7 +3,7 @@
 from enum import StrEnum
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AudioScore(BaseModel):
@@ -70,7 +70,7 @@ class CheckReport(BaseModel):
     copy_frames: int
     flat_copy_frames: int
     hashes: list[HashScore]
-    descriptors: list[DescriptorScore] = []
+    descriptors: list[DescriptorScore] = Field(default_factory=list)
     tmk: TmkScore | None = None
     audio: AudioScore | None
     looks_like_source: bool

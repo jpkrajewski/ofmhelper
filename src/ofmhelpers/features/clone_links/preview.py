@@ -55,7 +55,7 @@ def _says(error: str | None, words: tuple[str, ...]) -> bool:
     return any(word in lowered for word in words)
 
 
-def _why(info: VideoInfo, has_cookies: bool, url: str) -> str:  # noqa: FBT001
+def _why(info: VideoInfo, url: str, *, has_cookies: bool) -> str:
     constants = clone_links_constants()
     last = info.error
     if not has_cookies:
@@ -124,7 +124,7 @@ def _too_long(seconds: float, max_s: int) -> bool:
     return seconds > max_s
 
 
-def _shown(seconds: float, too_long: bool, max_s: int) -> float | None:  # noqa: FBT001
+def _shown(seconds: float, max_s: int, *, too_long: bool) -> float | None:
     shown = math.ceil(round(seconds * 10, 6)) / 10
     return None if too_long and shown <= max_s else shown
 
@@ -157,7 +157,7 @@ def preview(
                 info.error or "no length",
                 info.logged_out_error,
             )
-            error = _why(info, cookies is not None, url)
+            error = _why(info, url, has_cookies=cookies is not None)
             return LinkPreview(url=url, max_s=price.max_s, error=error)
         set_text(info_key, info.model_dump_json(), settings.clone_links.info_ttl_s)
     seconds = info.seconds or 0.0
@@ -169,7 +169,7 @@ def preview(
     spent = seconds * price.credits_per_s
     return LinkPreview(
         url=url,
-        seconds=_shown(seconds, too_long, price.max_s),
+        seconds=_shown(seconds, price.max_s, too_long=too_long),
         thumb_url=f"{thumbs}/{key}" if cover.is_file() else None,
         max_s=price.max_s,
         too_long=too_long,
@@ -199,15 +199,16 @@ def preview_all(
     deadline_s = settings.clone_links.preview_deadline_s
     until = time.monotonic() + deadline_s
     pool = ThreadPoolExecutor(max_workers=settings.clone_links.preview_parallel)
-    futures = {
-        pool.submit(
-            in_this_trace(
-                lambda link: preview(link, user_id, price, thumbs, until=until),
-            ),
-            url,
-        ): url
-        for url in urls
-    }
+    futures = {}
+    for each_url in urls:
+        futures[
+            pool.submit(
+                in_this_trace(
+                    lambda link: preview(link, user_id, price, thumbs, until=until),
+                ),
+                each_url,
+            )
+        ] = each_url
     answered: set[Future[LinkPreview]] = set()
     try:
         try:
@@ -215,7 +216,10 @@ def preview_all(
                 answered.add(done)
                 yield _answer(done, futures[done], price)
         except TimeoutError:
-            late = [f for f in futures if f not in answered]
+            late = []
+            for each_f in futures:
+                if each_f not in answered:
+                    late.append(each_f)
             logger.warning(
                 "clone-links preview: %d of %d links not read in %d s",
                 sum(not f.done() for f in late),

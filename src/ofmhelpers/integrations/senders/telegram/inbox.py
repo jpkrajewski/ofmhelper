@@ -3,17 +3,15 @@
 import logging
 import time
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ofmhelpers.cache import get_text, set_text
 from ofmhelpers.config import settings
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
 lazy from ofmhelpers.integrations.senders.telegram.client import TelegramClient
 lazy from ofmhelpers.integrations.senders.telegram.models import Message
 
 logger = logging.getLogger(__name__)
-
-_OFFSET = "telegram:updates:offset"
-_OFFSET_TTL_S = 7 * 86400
 
 
 class Ask(BaseModel):
@@ -28,7 +26,7 @@ class Start(BaseModel):
 
 class Inbox(BaseModel):
     asks: list[Ask]
-    starts: list[Start] = []
+    starts: list[Start] = Field(default_factory=list)
     next_offset: int | None = None
 
 
@@ -72,12 +70,12 @@ def _start(message: Message) -> Start | None:
 
 
 def read(client: TelegramClient, words: set[str], bot_name: str) -> Inbox:
-    s = settings.telegram
-    saved = get_text(_OFFSET)
-    updates = client.updates(int(saved) if saved else None, s.ask_wait_s)
+    telegram = settings.telegram
+    saved = get_text(telegram_constants().offset)
+    updates = client.updates(int(saved) if saved else None, telegram.ask_wait_s)
     if not updates:
         return Inbox(asks=[])
-    allowed = set(s.chat_id_list())
+    allowed = set(telegram.chat_id_list())
     asks, starts = [], []
     for update in updates:
         message = update.message or update.channel_post
@@ -96,4 +94,8 @@ def read(client: TelegramClient, words: set[str], bot_name: str) -> Inbox:
 
 def confirm(inbox: Inbox) -> None:
     if inbox.next_offset is not None:
-        set_text(_OFFSET, str(inbox.next_offset), _OFFSET_TTL_S)
+        set_text(
+            telegram_constants().offset,
+            str(inbox.next_offset),
+            telegram_constants().offset_ttl_s,
+        )

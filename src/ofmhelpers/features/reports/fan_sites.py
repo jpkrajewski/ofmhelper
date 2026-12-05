@@ -3,6 +3,7 @@
 import logging
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
+from typing import override
 
 from pydantic import BaseModel
 
@@ -38,14 +39,16 @@ class StackedSite(FanSite):
     def __init__(self, since: float, until: float) -> None:
         self._start = datetime.fromtimestamp(since, UTC)
         self._end = datetime.fromtimestamp(until, UTC)
-        self._reach: dict[str, tuple[StackedClient, str]] = {
-            r.creator.username: (r.client, r.creator.user_id)
-            for r in reachable(StackedKeys().keys())
-        }
+        mapping = {}
+        for reach in reachable(StackedKeys().keys()):
+            mapping[reach.creator.username] = (reach.client, reach.creator.user_id)
+        self._reach: dict[str, tuple[StackedClient, str]] = mapping
 
+    @override
     def models(self) -> list[str]:
         return sorted(self._reach)
 
+    @override
     def stats(self, username: str) -> FanStats | None:
         found = self._reach.get(username)
         if found is None:
@@ -67,20 +70,22 @@ class FanvueSite(FanSite):
     platform = ChatPlatform.FANVUE
 
     def __init__(self, since: float, until: float) -> None:
-        self._subs = {
-            t.model_username: t.count
-            for t in chats.counts_between(DeliveryKind.SUBSCRIBED, since, until)
-            if t.platform == self.platform
-        }
-        self._cents = {
-            t.model_username: t.cents
-            for t in chats.sales_between(since, until)
-            if t.platform == self.platform
-        }
+        _subs = {}
+        for each_t in chats.counts_between(DeliveryKind.SUBSCRIBED, since, until):
+            if each_t.platform == self.platform:
+                _subs[each_t.model_username] = each_t.count
+        self._subs = _subs
+        _cents = {}
+        for each_t_2 in chats.sales_between(since, until):
+            if each_t_2.platform == self.platform:
+                _cents[each_t_2.model_username] = each_t_2.cents
+        self._cents = _cents
 
+    @override
     def models(self) -> list[str]:
         return chats.models(self.platform)
 
+    @override
     def stats(self, username: str) -> FanStats | None:
         if not settings.fanvue.event_secret:
             return None

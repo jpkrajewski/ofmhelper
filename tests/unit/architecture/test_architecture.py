@@ -26,13 +26,13 @@ RANK = {
     "config": 1,
     "utils": 0,
 }
-TOP_LEVEL_MODULES = {"acting", "log", "logging", "redact"}
+TOP_LEVEL_MODULES = {"acting", "constants", "log", "logging", "redact"}
 ROUTE_METHODS = {"get", "post", "put", "patch", "delete"}
 MAX_ROUTE_LINES = 25
 QUEUE_MACHINERY = ("features/jobs/", "features/events/")
 LOOSE = re.compile(r"\b(dict|tuple|Dict|Tuple|Mapping|MutableMapping|NamedTuple)\b")
 DICTS = re.compile(r"\b(dict|Dict|Mapping|MutableMapping)\b")
-SHAPES = re.compile(r"ofmhelpers\.db\.(\w+\.)+(schema|models)$")
+SHAPES = re.compile(r"ofmhelpers\.db\.((\w+\.)+(schema|models)|documents\.\w+)$")
 SERVES_A_MAPPING = {
     "__getitem__",
     "__contains__",
@@ -86,6 +86,7 @@ class Baseline(BaseModel):
 
 
 ROOT_MODULES = {"schema.py", "constants.py"}
+DOCUMENTS = "ofmhelpers.db.documents."
 ROOT_IMPORTS = "constants and schemas must import nothing from the project"
 
 
@@ -227,8 +228,6 @@ def queued_function(call: ast.Call) -> ast.expr | None:
     match call.func:
         case ast.Name(id="enqueue") if call.args:
             return call.args[0]
-        case ast.Name(id="enqueue_to") if len(call.args) > 1:
-            return call.args[1]
         case ast.Attribute(
             attr="put",
             value=ast.Call(func=ast.Name(id="JobQueue")),
@@ -340,6 +339,7 @@ def test_the_web_rule_lets_shapes_through_and_nothing_else():
         dedent("""
             from ofmhelpers.db.users.schema import SessionUser
             from ofmhelpers.db.devices.catalog.schema import Catalog
+            from ofmhelpers.db.documents.jobs import JobStatus
             from ofmhelpers.db.users import store
             from ofmhelpers.db.session import session_scope
             from ofmhelpers.integrations.storage.gdrive import connect_as
@@ -466,9 +466,9 @@ def test_the_return_rule_reads_every_function(monkeypatch):
             class Box:
                 def anything(self) -> Any | None: ...
                 def model(self) -> Box: ...
-                def __iter__(self) -> object: ...
+                def __iter__(self) -> dict[str, int]: ...
                 @field_validator("x", mode="before")
-                def _raw(cls, value: object) -> object: ...
+                def _raw(cls, value: str) -> dict[str, int]: ...
         """),
     )
     monkeypatch.setattr(sys.modules[__name__], "trees", lambda: {"m.py": tree})
@@ -632,8 +632,14 @@ def is_project(name: str) -> bool:
     return name == "ofmhelpers" or name.startswith("ofmhelpers.")
 
 
+def is_root_module(module: str) -> bool:
+    return module.endswith(".constants") or module.startswith(DOCUMENTS)
+
+
 def imports_the_project(node: ast.AST) -> bool:
     if isinstance(node, ast.ImportFrom):
+        if is_root_module(node.module or ""):
+            return False
         return node.level > 0 or is_project(node.module or "")
     if isinstance(node, ast.Import):
         return any(is_project(alias.name) for alias in node.names)
@@ -644,13 +650,30 @@ def test_constants_and_schemas_import_nothing_from_the_project():
     found = {
         name
         for name, tree in trees().items()
-        if Path(name).name in ROOT_MODULES
+        if (Path(name).name in ROOT_MODULES or name.startswith("db/documents/"))
         and any(imports_the_project(node) for node in ast.walk(tree))
     }
     known = baseline().root_imports
 
     assert sorted(found - known) == [], ROOT_IMPORTS
     assert sorted(known - found) == [], "fixed: delete these lines from baseline.json"
+
+
+def test_loaders_import_only_their_own_package_and_documents():
+    found = {
+        name
+        for name, tree in trees().items()
+        if Path(name).name == "loaders.py"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and is_project(node.module or "")
+        and not is_root_module(node.module or "")
+        and not (node.module or "").startswith(
+            "ofmhelpers." + ".".join(Path(name).parent.parts),
+        )
+    }
+
+    assert sorted(found) == [], "a loader reads only its own package's models"
 
 
 def test_the_root_check_sees_a_project_import():
@@ -663,6 +686,8 @@ def test_the_root_check_sees_a_project_import():
     clean = (
         "from pydantic import BaseModel",
         "import ofmhelpers_tools",
+        "from ofmhelpers.db.jobs.constants import jobs_constants",
+        "from ofmhelpers.db.documents.jobs import JobMeta",
     )
 
     def found(line: str) -> bool:

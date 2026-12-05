@@ -1,28 +1,22 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import json
 import threading
 from functools import lru_cache
-from typing import Any
+from typing import Any, override
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
 import requests
+from pydantic import BaseModel, Field, JsonValue
 
+from ofmhelpers.integrations.ai_providers.apiyi.constants import apiyi_constants
 from ofmhelpers.integrations.ai_providers.apiyi.fake_families import FakeFamilies
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
+from ofmhelpers.utils.sequence import IdSequence
 
 FAKE_KEY = "sk-fakeApiyiKey0123456789abcdefghijklmnopqrstuv"
-HOST = "api.apiyi.com"
-FILES_HOST = "fake-oss.apiyi.com"
-_SUBMIT = "/wan/api/v1/services/aigc/video-generation/video-synthesis"
-_TASKS = "/v1/tasks/"
-_MODELS = "/v1/models"
-_FRAMES = frozenset({"first_frame", "last_frame"})
-_REFERENCES = frozenset({"reference_image", "reference_video", "reference_audio"})
-_RESOLUTIONS = frozenset({"480P", "720P", "1080P"})
 
 
 def error(status: int, code: str, message: str) -> FakeReply:
@@ -36,18 +30,39 @@ def _said(code: str, message: str) -> str:
     return f"[{code}] {message}"
 
 
-def _problem(body: dict[str, Any]) -> str | None:
-    media = body.get("input", {}).get("media") or []
-    types = {m.get("type") for m in media}
-    if types & _FRAMES and types & _REFERENCES:
+class MediaItem(BaseModel):
+    type: str | None = None
+    url: JsonValue = ""
+
+
+class VideoInput(BaseModel):
+    media: list[MediaItem] | None = None
+
+
+class VideoParameters(BaseModel):
+    duration: JsonValue = 5
+    resolution: JsonValue = "1080P"
+
+
+class CreateBody(BaseModel):
+    input: VideoInput = Field(default_factory=VideoInput)
+    parameters: VideoParameters = Field(default_factory=VideoParameters)
+
+
+def _problem(body: CreateBody) -> str | None:
+    media = body.input.media or []
+    types = set()
+    for media_item in media:
+        types.add(media_item.type)
+    if types & apiyi_constants().frames and types & apiyi_constants().references:
         return _said("InvalidParameter", "first_frame cannot be mixed with reference_*")
     for item in media:
-        if not str(item.get("url", "")).startswith("https://"):
-            return _said("InvalidURL", f"url not reachable: {item.get('url')}")
-    parameters = body.get("parameters", {})
-    if not isinstance(parameters.get("duration", 5), int):
+        if not str(item.url).startswith("https://"):
+            return _said("InvalidURL", f"url not reachable: {item.url}")
+    parameters = body.parameters
+    if not isinstance(parameters.duration, int):
         return _said("InvalidParameter", "duration must be an integer")
-    if parameters.get("resolution", "1080P") not in _RESOLUTIONS:
+    if parameters.resolution not in apiyi_constants().resolutions:
         return _said("InvalidParameter", "resolution must be 480P, 720P or 1080P")
     return None
 
@@ -64,25 +79,28 @@ class FakeApiyi:
         self.model_lists = 0
         self.key_models: dict[str, list[str]] = {}
         self.families = FakeFamilies(polls_until_done)
-        self._ids = itertools.count(1)
+        self._ids = IdSequence()
         self._lock = threading.Lock()
 
-    def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
+    def handle(self, request: requests.PreparedRequest) -> FakeReply:
         key = str(request.headers.get("Authorization", "")).removeprefix("Bearer ")
         if key != FAKE_KEY and key not in self.key_models:
             return error(401, "invalid_api_key", "无效的令牌 (invalid token)")
         path = urlsplit(request.url or "").path
-        if request.method == "GET" and path == _MODELS:
+        if request.method == "GET" and path == apiyi_constants().models:
             with self._lock:
                 self.model_lists += 1
             listed = self.key_models.get(key, ["wan3.0-video", "wan3.0-video-prime"])
+            items = []
+            for model in listed:
+                items.append({"id": model})
             return FakeReply.json_body(
-                {"object": "list", "data": [{"id": model} for model in listed]},
+                {"object": "list", "data": items},
             )
         other = self.families.handle(request, path)
         if other is not None:
             return other
-        if request.method == "POST" and path == _SUBMIT:
+        if request.method == "POST" and path == apiyi_constants().submit:
             if request.headers.get("X-DashScope-Async") != "enable":
                 return FakeReply.json_body(
                     {
@@ -95,8 +113,8 @@ class FakeApiyi:
             raw = request.body
             body = json.loads(raw if isinstance(raw, (str, bytes)) and raw else b"{}")
             return self._submit(body)
-        if request.method == "GET" and path.startswith(_TASKS):
-            return self._task(path.removeprefix(_TASKS))
+        if request.method == "GET" and path.startswith(apiyi_constants().tasks):
+            return self._task(path.removeprefix(apiyi_constants().tasks))
         return error(404, "not_found", f"No route {request.method} {path}")
 
     def _submit(self, body: dict[str, Any]) -> FakeReply:
@@ -105,11 +123,13 @@ class FakeApiyi:
             self.created.append(body)
             if refused:
                 return error(*refused)
-            task_id = f"00000000-0000-4000-8000-{next(self._ids):012d}"
+            task_id = f"00000000-0000-4000-8000-{self._ids.take():012d}"
             failure, self.fail_next = self.fail_next, None
             self.tasks[task_id] = {
                 "polls": 0,
-                "failure": _said(*failure) if failure else _problem(body),
+                "failure": _said(*failure)
+                if failure
+                else _problem(CreateBody.model_validate(body)),
             }
             lost, self.lose_next = self.lose_next, False
         if lost:
@@ -144,7 +164,7 @@ class FakeApiyi:
                 fail_reason=said,
             )
         url = (
-            f"https://{FILES_HOST}/output/{task_id}.mp4"
+            f"https://{apiyi_constants().files_host}/output/{task_id}.mp4"
             "?Expires=1793907937&OSSAccessKeyId=fake&Signature=fake"
         )
         return self._read(task_id, "completed", progress="100%", result_url=url)
@@ -177,6 +197,7 @@ def fake_apiyi() -> FakeApiyi:
 
 
 class ApiyiFilesHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -193,6 +214,7 @@ class ApiyiFilesHandler(FakeHandler):
 
 
 class ApiyiApiHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -203,6 +225,6 @@ class ApiyiApiHandler(FakeHandler):
 
 def routes() -> list[FakeRoute]:
     return [
-        FakeRoute(host=HOST, handler=ApiyiApiHandler()),
-        FakeRoute(host=FILES_HOST, handler=ApiyiFilesHandler()),
+        FakeRoute(host=apiyi_constants().host, handler=ApiyiApiHandler()),
+        FakeRoute(host=apiyi_constants().files_host, handler=ApiyiFilesHandler()),
     ]

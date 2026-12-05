@@ -5,8 +5,7 @@ import struct
 from pydantic import BaseModel
 
 from ofmhelpers.media.mov_atoms import Atom
-
-_SYNC = b"sync"
+from ofmhelpers.media.recorder.constants import recorder_constants
 
 
 class SampleTables(BaseModel):
@@ -36,16 +35,19 @@ def _entries(payload: bytes, fmt: str) -> list[int]:
     if len(body) != count * size:
         msg = f"sample table cut short: {len(body)} of {count * size} bytes"
         raise struct.error(msg)
-    return [value for chunk in struct.iter_unpack(fmt, body) for value in chunk]
+    values: list[int] = []
+    for chunk in struct.iter_unpack(fmt, body):
+        values.extend(chunk)
+    return values
 
 
 def _runs(payload: bytes, *, signed: bool) -> list[int]:
     flat = _entries(payload, ">Ii" if signed else ">II")
-    return [
-        value
-        for count, value in zip(flat[0::2], flat[1::2], strict=True)
-        for _ in range(count)
-    ]
+    values: list[int] = []
+    for count, value in zip(flat[0::2], flat[1::2], strict=True):
+        for _ in range(count):
+            values.append(value)
+    return values
 
 
 def cslg(tables: SampleTables) -> Atom:
@@ -70,7 +72,10 @@ def cslg(tables: SampleTables) -> Atom:
 
 def sync_group_description(nal_unit_type: int) -> Atom:
     payload = (
-        bytes([1, 0, 0, 0]) + _SYNC + struct.pack(">II", 1, 1) + bytes([nal_unit_type])
+        bytes([1, 0, 0, 0])
+        + recorder_constants().sync
+        + struct.pack(">II", 1, 1)
+        + bytes([nal_unit_type])
     )
     return Atom(type=b"sgpd", payload=payload)
 
@@ -87,16 +92,18 @@ def sync_sample_to_group(tables: SampleTables) -> Atom:
     body = b"".join(struct.pack(">II", count, group) for count, group in runs)
     return Atom(
         type=b"sbgp",
-        payload=bytes(4) + _SYNC + struct.pack(">I", len(runs)) + body,
+        payload=bytes(4)
+        + recorder_constants().sync
+        + struct.pack(">I", len(runs))
+        + body,
     )
 
 
-STBL_ORDER = (
-    b"stsd", b"sgpd", b"sbgp", b"stts", b"ctts", b"cslg",
-    b"stss", b"sdtp", b"stsc", b"stsz", b"co64", b"stco",
-)  # fmt: skip
-
-
 def ordered(children: list[Atom]) -> list[Atom]:
-    rank = {kind: i for i, kind in enumerate(STBL_ORDER)}
-    return sorted(children, key=lambda a: rank.get(a.type, len(rank)))
+    rank = {}
+    for i, kind in enumerate(recorder_constants().stbl_order):
+        rank[kind] = i
+    return sorted(
+        children,
+        key=lambda children_item: rank.get(children_item.type, len(rank)),
+    )

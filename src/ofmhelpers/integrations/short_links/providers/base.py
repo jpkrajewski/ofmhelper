@@ -25,6 +25,7 @@ from ofmhelpers.integrations.short_links.errors import (
 from ofmhelpers.integrations.short_links.providers.constants import (
     short_links_constants,
 )
+lazy from ofmhelpers.db.documents.short_links import Usage
 lazy from ofmhelpers.db.short_links.catalog.schema import (
     LinkDays,
     LinkHours,
@@ -32,7 +33,6 @@ lazy from ofmhelpers.db.short_links.catalog.schema import (
     ProviderInfo,
     RemoteLink,
     RemoteListing,
-    Usage,
 )
 
 if TYPE_CHECKING:
@@ -120,10 +120,6 @@ class LinkProvider(ABC):
     def default_key(cls) -> str | None:
         return settings.links.admin_key(cls.key)
 
-    @classmethod
-    def local_key(cls, user_id: int) -> str | None:  # noqa: ARG003
-        return None
-
     @abstractmethod
     def _headers(self) -> RequestHeaders: ...
 
@@ -180,7 +176,7 @@ class LinkProvider(ABC):
             )
         except requests.RequestException as exc:
             logger.warning("%s %s %s failed", self.key, method, path, exc_info=True)
-            msg = f"{info.label} did not answer ({type(exc).__name__}): try again"
+            msg = f"{info.label} did not answer: try again"
             raise LinkError(msg) from exc
         if response.status_code == HTTPStatus.UNAUTHORIZED:
             msg = f"{info.label} refused the API key: {self._error(response)}"
@@ -247,3 +243,15 @@ class LinkProvider(ABC):
 
     @abstractmethod
     def usage(self) -> Usage: ...
+
+
+class LocalKeyProvider(LinkProvider):
+    @classmethod
+    @abstractmethod
+    def local_key(cls, user_id: int) -> str | None: ...
+
+
+def local_key_for(cls: type[LinkProvider], user_id: int) -> str | None:
+    if issubclass(cls, LocalKeyProvider):
+        return cls.local_key(user_id)
+    return None

@@ -3,7 +3,7 @@
 from functools import lru_cache
 
 from ofmhelpers.db.audit_log.repository import AuditLogRepository
-lazy from ofmhelpers.db.audit_log.schema import AuditEntry
+lazy from ofmhelpers.db.audit_log.models import AuditEntry
 
 __all__ = ["by_actor", "history", "of_owner"]
 

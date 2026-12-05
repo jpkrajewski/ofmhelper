@@ -122,7 +122,7 @@ def test_kie_wrong_key_says_so(kie):
         ({"status": 500, "json": {"code": 500, "msg": "server error"}}, "code 500"),
         (
             {"body": requests.ReadTimeout("read timed out")},
-            "kie.ai unreachable: ReadTimeout",
+            "kie.ai unreachable",
         ),
         ({"json": {"code": 455, "msg": "under maintenance"}}, "code 455"),
         ({"body": "<html>Bad Gateway</html>"}, "unreadable answer"),
@@ -327,7 +327,13 @@ def hf(monkeypatch) -> HiggsfieldWire:
 
     def init(self, api_key):
         real_init(self, api_key)
-        client = self.client
+        shared = self.client
+        client = type(shared)(
+            base_url=shared.base_url,
+            timeout=shared.timeout,
+            api_key=api_key,
+        )
+        self.client = client
         client._client = httpx.Client(
             transport=transport,
             base_url=client.base_url,

@@ -10,7 +10,7 @@ from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.schema import PlannedLink
 from ofmhelpers.features.links import sync
 from ofmhelpers.features.refusals import RefusedError
-lazy from ofmhelpers.db.distribution.schema import ModelPreset
+lazy from ofmhelpers.db.documents.distribution import ModelPreset
 
 logger = logging.getLogger(__name__)
 

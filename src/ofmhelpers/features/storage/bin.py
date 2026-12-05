@@ -7,8 +7,8 @@ from redis.exceptions import RedisError
 
 from ofmhelpers.cache.lock import lock_held, locked
 from ofmhelpers.config import settings
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.drive_folders import store as drive_store
-from ofmhelpers.db.jobs.schema import Job, JobStatus
 from ofmhelpers.db.jobs.store import latest_job
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.refusals import (
@@ -22,6 +22,7 @@ from ofmhelpers.features.storage.models import (
     BinMove,
     BinPart,
     FolderUsage,
+    MeasuredFolder,
     Moved,
     Sizes,
     StoragePage,
@@ -30,6 +31,7 @@ from ofmhelpers.features.storage.models import (
 )
 from ofmhelpers.features.storage.schema import MoveStarted
 from ofmhelpers.integrations.storage import FolderGoneError, StorageClient
+lazy from ofmhelpers.db.jobs.schema import Job
 lazy from ofmhelpers.features.storage.folders import StorageServiceFolders
 lazy from ofmhelpers.features.storage.jobs import run_bin, run_scan
 
@@ -37,7 +39,7 @@ logger = logging.getLogger(__name__)
 
 
 def _running(job: Job | None) -> bool:
-    return job is not None and job.status is JobStatus.running
+    return job is not None and job.status is JobStatus.RUNNING
 
 
 def _ended(job: Job | None, status: JobStatus) -> bool:
@@ -114,8 +116,8 @@ class StorageServiceBin:
     def _usage(self, scan: Job | None) -> StorageUsage | None:
         done = (
             scan
-            if _ended(scan, JobStatus.done)
-            else latest_job(StorageTask.SCAN, self.actor, JobStatus.done)
+            if _ended(scan, JobStatus.DONE)
+            else latest_job(StorageTask.SCAN, self.actor, JobStatus.DONE)
         )
         return StorageUsage.model_validate(done.result) if done else None
 
@@ -137,14 +139,14 @@ class StorageServiceBin:
             connected=connected,
             usage=self._usage(scan),
             scanning=_running(scan),
-            scan_failed=_ended(scan, JobStatus.failed),
+            scan_failed=_ended(scan, JobStatus.FAILED),
             moving=BinMove.model_validate(move.params)
             if move and _running(move)
             else None,
             moved=Moved.model_validate(move.result)
-            if move and _ended(move, JobStatus.done)
+            if move and _ended(move, JobStatus.DONE)
             else None,
-            move_failed=_ended(move, JobStatus.failed),
+            move_failed=_ended(move, JobStatus.FAILED),
             bin_url=self.constants.bin_url,
         )
 
@@ -181,12 +183,20 @@ class StorageServiceBin:
         root = self.folders.find_root()
         if root is None:
             return []
-        listed = {f.id for f in drive.children(root, folders_only=True)}
-        return [f for f in self.owner_folders() if f.folder_id in listed]
+        listed = set()
+        for each_f in drive.children(root, folders_only=True):
+            listed.add(each_f.id)
+        items_2: list[FolderUsage] = []
+        for each_f_2 in self.owner_folders():
+            if each_f_2.folder_id in listed:
+                items_2.append(each_f_2)
+        return items_2
 
-    def _measure(self, tops: dict[str, Sizes], split: bool) -> None:  # noqa: FBT001
+    def _measure(self, tops: list[MeasuredFolder], *, split: bool) -> None:
         drive = self._drive()
-        places = {key: _Place(sizes=sizes, top=split) for key, sizes in tops.items()}
+        places: dict[str, _Place] = {}
+        for top in tops:
+            places[top.folder_id] = _Place(sizes=top.sizes, top=split)
         seen = set(places)
         while places:
             listing = drive.children_of(list(places))
@@ -202,7 +212,10 @@ class StorageServiceBin:
 
     def scan(self) -> StorageUsage:
         folders = self._accounts()
-        self._measure({f.folder_id: f.sizes for f in folders}, split=True)
+        tops: list[MeasuredFolder] = []
+        for folder in folders:
+            tops.append(MeasuredFolder(folder_id=folder.folder_id, sizes=folder.sizes))
+        self._measure(tops, split=True)
         return StorageUsage(
             quota=self._drive().storage(),
             folders=folders,
@@ -223,8 +236,14 @@ class StorageServiceBin:
         if found is None:
             return
         items = drive.children(found.id)
-        inside = {item.id: Sizes() for item in items if item.is_folder}
-        self._measure(inside, split=False)
+        inside = {}
+        for each_item in items:
+            if each_item.is_folder:
+                inside[each_item.id] = Sizes()
+        tops: list[MeasuredFolder] = []
+        for folder_id, sizes in inside.items():
+            tops.append(MeasuredFolder(folder_id=folder_id, sizes=sizes))
+        self._measure(tops, split=False)
         for item in items:
             if self._trash(item.id):
                 moved.items += 1
@@ -239,7 +258,10 @@ class StorageServiceBin:
         )
 
     def move(self, part: BinPart, folder_id: str | None) -> Moved:
-        folders = [f for f in self._accounts() if folder_id in {None, f.folder_id}]
+        folders = []
+        for account_folder in self._accounts():
+            if folder_id in {None, account_folder.folder_id}:
+                folders.append(account_folder)
         if folder_id is not None and not folders:
             logger.warning(
                 "storage: folder %s is no longer in the Drive root: nothing moved",

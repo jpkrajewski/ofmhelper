@@ -2,54 +2,41 @@
 
 import time
 import uuid
-from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import insert, select
 
-from ofmhelpers.db.applications.schema import Application
+from ofmhelpers.db.applications.schema import Application, ApplicationFields
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
 from ofmhelpers.db.models import ApplicationRow
+from ofmhelpers.db.record_mapping import record_from_row, records_from_rows
 from ofmhelpers.db.session import session_scope
-
-
-def _application(row: ApplicationRow) -> Application:
-    return Application(
-        id=row.id,
-        first_name=row.first_name,
-        last_name=row.last_name,
-        email=row.email,
-        phone=row.phone,
-        telegram_handle=row.telegram_handle,
-        instagram_handle=row.instagram_handle,
-        monthly_revenue=row.monthly_revenue,
-        experience_level=row.experience_level,
-        goals=row.goals,
-        created_at=row.created_at,
-    )
 
 
 class ApplicationRepository(CachedRepository):
     cache_namespace = "application"
 
     @invalidates_cache
-    def add(self, fields: dict[str, Any]) -> Application:
-        row = ApplicationRow(id=uuid.uuid4().hex[:8], created_at=time.time(), **fields)
+    def add(self, fields: ApplicationFields) -> Application:
         with session_scope() as s:
-            s.add(row)
-            s.flush()
-            return _application(row)
+            return record_from_row(
+                Application,
+                s.scalars(
+                    insert(ApplicationRow)
+                    .values(fields.model_dump())
+                    .values(id=uuid.uuid4().hex[:8], created_at=time.time())
+                    .returning(ApplicationRow),
+                ).one(),
+            )
 
     @cached
     def list_all(self) -> list[Application]:
         with session_scope() as s:
-            rows = (
-                s.execute(
+            return records_from_rows(
+                Application,
+                s.scalars(
                     select(ApplicationRow).order_by(ApplicationRow.created_at.desc()),
-                )
-                .scalars()
-                .all()
+                ).all(),
             )
-            return [_application(r) for r in rows]
 
     @invalidates_cache
     def delete(self, application_id: str) -> bool:

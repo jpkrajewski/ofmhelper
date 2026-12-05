@@ -6,12 +6,14 @@ import logging
 import pytest
 from pydantic import ValidationError
 
-from ofmhelpers.integrations.senders.schema import MAX_TITLE, Event
+from ofmhelpers.constants import ofmhelpers_constants
+from ofmhelpers.integrations.senders.constants import senders_constants
+from ofmhelpers.integrations.senders.schema import Event
 from ofmhelpers.integrations.senders.telegram import message_text
-from ofmhelpers.integrations.senders.telegram.models import MAX_TEXT
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
 from ofmhelpers.log import configure_logging
 from ofmhelpers.monitoring.log_records import RedactFilter
-from ofmhelpers.redact import MASK, redact
+from ofmhelpers.redact import redact
 
 _TOKEN = "123456789:AAFakeTelegramBotTokenForTheTestsX0"
 _URL = "https://ascend.test/accounts"
@@ -47,19 +49,19 @@ def test_a_long_text_is_cut_and_the_title_and_link_are_kept():
 
     assert text.startswith("Title\n\nxxx")
     assert text.endswith(f"…\n\n{_URL}")
-    assert len(text) < MAX_TEXT
+    assert len(text) < telegram_constants().max_text
 
 
 def test_a_long_title_is_cut_and_the_link_is_kept():
     text = message_text(Event(name="long", title="T" * 5000, text="body", url=_URL))
 
-    assert text == f"{'T' * (MAX_TITLE - 1)}…\n\nbody\n\n{_URL}"
+    assert text == f"{'T' * (senders_constants().max_title - 1)}…\n\nbody\n\n{_URL}"
 
 
 def test_emoji_count_twice_and_the_message_still_fits():
     text = message_text(Event(name="fire", title="🔥", text="🔥" * 3000, url=_URL))
 
-    assert _units(text) <= MAX_TEXT
+    assert _units(text) <= telegram_constants().max_text
     assert text.endswith(f"…\n\n{_URL}")
 
 
@@ -87,7 +89,7 @@ def test_a_wrong_event_is_refused_where_it_is_made(values):
 def test_long_words_from_outside_are_cut_not_refused():
     event = Event(name="n", title="t" * 1000, text="x" * 100_000)
 
-    assert len(event.title) == MAX_TITLE
+    assert len(event.title) == senders_constants().max_title
     assert event.title.endswith("…")
     assert len(event.text) < 100_000
 
@@ -95,7 +97,10 @@ def test_long_words_from_outside_are_cut_not_refused():
 def test_the_bot_token_in_a_bot_api_url_is_masked():
     url = f"https://api.telegram.org/bot{_TOKEN}/sendMessage"
 
-    assert redact(url) == f"https://api.telegram.org/bot{MASK}/sendMessage"
+    assert (
+        redact(url)
+        == f"https://api.telegram.org/bot{ofmhelpers_constants().mask}/sendMessage"
+    )
 
 
 @pytest.mark.parametrize(
@@ -125,7 +130,7 @@ def test_rq_failure_lines_keep_safe_arguments_and_mask_secrets():
     assert RedactFilter().filter(record)
 
     assert record.arguments == ("telegram", "-1001234567", {"title": "t"})
-    assert record.kwargs == {"api_key": MASK, "attempt": 2}
+    assert record.kwargs == {"api_key": ofmhelpers_constants().mask, "attempt": 2}
 
 
 def test_rq_arguments_reach_the_json_record(capsys):
@@ -143,5 +148,5 @@ def test_rq_arguments_reach_the_json_record(capsys):
 
     payload = json.loads(capsys.readouterr().out.strip())
     assert payload["arguments"] == ["telegram", "-1001234567"]
-    assert payload["kwargs"] == {"api_key": MASK, "attempt": 2}
+    assert payload["kwargs"] == {"api_key": ofmhelpers_constants().mask, "attempt": 2}
     assert payload["func"] == "ofmhelpers.features.events.dispatch.deliver"

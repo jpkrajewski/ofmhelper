@@ -13,7 +13,8 @@ from ofmhelpers.cache import get_redis
 from ofmhelpers.config.types import AccountFolder
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.devices.models import DeviceFields, LoginFields
-from ofmhelpers.db.jobs.schema import Job, JobStatus
+from ofmhelpers.db.documents.jobs import JobStatus
+from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.db.jobs.store import latest_job
 from ofmhelpers.db.users import store as users
 from ofmhelpers.features.storage import bin as storage_bin
@@ -147,7 +148,7 @@ def test_the_page_shows_each_account_folder_and_what_its_parts_hold(drive):
     page = _client().get("/storage")
 
     assert page.status_code == 200
-    usage = StorageUsage.model_validate(_scan(JobStatus.done).result)
+    usage = StorageUsage.model_validate(_scan(JobStatus.DONE).result)
     sizes = {f.name: f.sizes for f in usage.folders}
     ann, bob = sizes["ann.ig - Anna"], sizes["bob.ig - Anna"]
     assert (ann.total, bob.total) == (44 * MB, 30 * MB)
@@ -242,7 +243,7 @@ def test_twenty_clicks_at_once_start_one_move(drive, real_queue):
 
 
 def test_without_google_drive_the_page_asks_to_connect_and_nothing_runs(drive):
-    users._repository().update(users.agency_id(), {"google_refresh_token": ""})
+    users._repository().unlink_identity(users.agency_id(), "google")
 
     page = _client().get("/storage")
     answer = _client().post("/storage/bin-moves", data={"part": "TRIALS"})
@@ -267,7 +268,7 @@ def test_drive_failing_keeps_the_reason_on_the_job_and_the_page_says_so(
     page = _client().get("/storage")
 
     scan = _scan()
-    assert scan.status is JobStatus.failed
+    assert scan.status is JobStatus.FAILED
     assert scan.error == "Storage failed: 500 Internal Error"
     assert "Could not read Google Drive" in page.text
 

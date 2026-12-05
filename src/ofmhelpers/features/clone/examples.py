@@ -7,8 +7,10 @@ from pathlib import Path
 
 from ofmhelpers.db.clone_examples import store
 from ofmhelpers.db.clone_examples.schema import CloneExample, ExampleCard, ExamplePart
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.jobs.store import get_job
 from ofmhelpers.features.assets.store import uploads_root
+from ofmhelpers.features.clone.constants import clone_constants
 from ofmhelpers.features.previews.render import write_video_thumb
 from ofmhelpers.features.refusals import NotFoundError
 from ofmhelpers.log import configure_logging
@@ -17,15 +19,10 @@ from ofmhelpers.media.side_by_side import side_by_side
 logger = logging.getLogger(__name__)
 
 TASK = "clone"
-FRAME_PX = 480
-COMPARE_HEIGHT = 720
-COMPARE_TIMEOUT_S = 300
 _FILES = {
     ExamplePart.VIDEO: "compare.mp4",
     ExamplePart.POSTER: "poster.webp",
 }
-_GONE = "No such example"
-_NOT_A_CLONE = "Not a finished clone with its video and source on this server"
 
 
 def examples_dir() -> Path:
@@ -39,7 +36,7 @@ def _folder(example_id: int) -> Path:
 def _on_disk(path: str | None) -> Path:
     found = Path(path) if path else None
     if found is None or not found.is_file():
-        raise NotFoundError(_NOT_A_CLONE)
+        raise NotFoundError(clone_constants().not_a_clone)
     return found
 
 
@@ -55,20 +52,23 @@ def _card(example: CloneExample) -> ExampleCard:
 
 
 def shown() -> list[ExampleCard]:
-    return [_card(example) for example in store.every()]
+    _cards: list[ExampleCard] = []
+    for example in store.every():
+        _cards.append(_card(example))
+    return _cards
 
 
 def file(example_id: int, part: ExamplePart) -> Path:
     path = _folder(example_id) / _FILES[part]
     if store.get(example_id) is None or not path.is_file():
-        raise NotFoundError(_GONE)
+        raise NotFoundError(clone_constants().gone)
     return path
 
 
 def add(job_id: str, title: str) -> CloneExample:
     job = get_job(job_id)
-    if job is None or job.task != TASK or job.status != "done":
-        raise NotFoundError(_NOT_A_CLONE)
+    if job is None or job.task != TASK or job.status is not JobStatus.DONE:
+        raise NotFoundError(clone_constants().not_a_clone)
     result = _on_disk(next((p for p in job.local_paths() if p), None))
     videos = job.params.get("reference_videos") or []
     source = _on_disk(str(videos[0]) if videos else None)
@@ -80,10 +80,14 @@ def add(job_id: str, title: str) -> CloneExample:
         source,
         result,
         video,
-        height=COMPARE_HEIGHT,
-        timeout_s=COMPARE_TIMEOUT_S,
+        height=clone_constants().compare_height,
+        timeout_s=clone_constants().compare_timeout_s,
     )
-    write_video_thumb(video, folder / _FILES[ExamplePart.POSTER], 2 * FRAME_PX)
+    write_video_thumb(
+        video,
+        folder / _FILES[ExamplePart.POSTER],
+        2 * clone_constants().frame_px,
+    )
     logger.info("clone example %s (%s) made from job %s", example.id, title, job.id)
     return example
 

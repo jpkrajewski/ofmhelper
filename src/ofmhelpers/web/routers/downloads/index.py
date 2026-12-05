@@ -3,12 +3,11 @@
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
-from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.features.jobs.models import TaskCard
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, Downloads, Viewing
-from ofmhelpers.web.gallery import Gallery, GalleryParams
+from ofmhelpers.web.gallery import DownloadPageSize, Gallery, GalleryParams
 from ofmhelpers.web.routers.registry import DOWNLOAD_TOOLS, task_card
 from ofmhelpers.web.templates_config import render
 
@@ -20,13 +19,16 @@ router = APIRouter(
 
 gallery = Gallery(
     set(DOWNLOAD_TOOLS),
-    limit=lambda: settings.web.download_gallery_page,
+    DownloadPageSize(),
     by_use=True,
 )
 
 
 def _cards(jobs: list[Job]) -> list[TaskCard]:
-    return [card for job in jobs for card in task_card(job).per_file()]
+    cards: list[TaskCard] = []
+    for job in jobs:
+        cards.extend(task_card(job).per_file())
+    return cards
 
 
 @router.get("")

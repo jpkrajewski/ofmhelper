@@ -21,8 +21,8 @@ from ofmhelpers.db.tracked_accounts.schema import (
     TopPosts,
     TrackedAccount,
 )
+from ofmhelpers.features.accounts.saved_cookies import saved
 from ofmhelpers.features.accounts.tracker import queue_due_scans
-from ofmhelpers.features.cookies import jar as cookie_jar
 from ofmhelpers.features.refusals import NotFoundError, RefusedError
 from ofmhelpers.integrations.socials import platforms
 from ofmhelpers.integrations.socials.platforms.base import Platform
@@ -59,43 +59,60 @@ class AnalyticsView(BaseModel):
 
 
 def _period(query: AccountQuery) -> Period:
-    s = settings.accounts
-    days = query.period if query.period in s.periods_days else s.default_period_days
+    accounts = settings.accounts
+    days = (
+        query.period
+        if query.period in accounts.periods_days
+        else accounts.default_period_days
+    )
     return Period(days=days)
 
 
 def _periods() -> list[Period]:
-    return [Period(days=d) for d in settings.accounts.periods_days]
+    periods_2: list[Period] = []
+    for periods_day in settings.accounts.periods_days:
+        periods_2.append(Period(days=periods_day))
+    return periods_2
 
 
-def _ask_for_cookies(limited: bool, user_id: int) -> bool:  # noqa: FBT001
-    return limited and cookie_jar.saved(user_id) is None
+def _ask_for_cookies(user_id: int, *, limited: bool) -> bool:
+    return limited and saved(user_id) is None
 
 
 def list_view(query: AccountQuery, scope: int) -> ListView:
-    s = settings.accounts
+    accounts_item = settings.accounts
     period = _period(query)
     mine = store.list_accounts(scope)
-    matching = [a for a in mine if query.matches(a)]
+    matching = []
+    for mine_item in mine:
+        if query.matches(mine_item):
+            matching.append(mine_item)
     accounts = query.ordered(matching, period.days)
-    page = AccountPage.of(accounts, query.page, query.per_page or s.default_page_size)
+    page = AccountPage.of(
+        accounts,
+        query.page,
+        query.per_page or accounts_item.default_page_size,
+    )
     summary = AccountSummary.of(matching, period.days)
+    links_2 = {}
+    for account_links in links_by_account(scope):
+        links_2[account_links.account_id] = account_links.links
     return ListView(
         page=page,
         phones=phones_by_account(page.rows, scope),
         phone_platforms=list(tracked_services()),
-        links={x.account_id: x.links for x in links_by_account(scope)},
+        links=links_2,
         link_period=LinkPeriod(days=period.days),
         summary=summary,
-        ask_for_cookies=_ask_for_cookies(summary.limited > 0, scope),
+        ask_for_cookies=_ask_for_cookies(scope, limited=summary.limited > 0),
         syncing=any(a.syncing for a in mine),
         period=period,
         periods=_periods(),
         sorts=AccountSort,
         platforms=dict(platforms()),
         creators=store.list_creators(scope),
-        page_sizes=s.page_sizes,
-        max_add=s.max_add,
+        page_sizes=accounts_item.page_sizes,
+        max_add=accounts_item.max_add,
     )
 
 
@@ -104,16 +121,16 @@ def analytics_view(account_id: int, query: AccountQuery, scope: int) -> Analytic
     if account is None:
         msg = "Account not tracked"
         raise NotFoundError(msg)
-    s = settings.accounts
+    accounts = settings.accounts
     period = _period(query)
     history = store.get_history(account_id)
     return AnalyticsView(
         account=account,
-        chart=history.follower_chart(period.days, s.rescan_interval_s),
-        top=account.top_posts(period.days, s.top_posts),
+        chart=history.follower_chart(period.days, accounts.rescan_interval_s),
+        top=account.top_posts(period.days, accounts.top_posts),
         ask_for_cookies=_ask_for_cookies(
-            bool(account.metrics and account.metrics.limited),
             scope,
+            limited=bool(account.metrics and account.metrics.limited),
         ),
         period=period,
         periods=_periods(),
@@ -131,11 +148,10 @@ def add(body: AddAccounts, owner_id: int) -> AddResult:
     if len(handles) > settings.accounts.max_add:
         msg = f"At most {settings.accounts.max_add} accounts at once"
         raise RefusedError(msg)
-    added = [
-        h
-        for h in handles
-        if store.track(body.platform, h, body.creator or None, user_id=owner_id)
-    ]
+    added = []
+    for handle in handles:
+        if store.track(body.platform, handle, body.creator or None, user_id=owner_id):
+            added.append(handle)
     queue_due_scans()
     return AddResult(added=added, existing=len(handles) - len(added))
 

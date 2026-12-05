@@ -333,8 +333,24 @@ document.getElementById("find").addEventListener("input", (event) => {{
 """
 
 
+def problems(found: Graph) -> list[str]:
+    return [
+        *(f"layer break: {e.source} -> {e.target}" for e in found.layer_breaks()),
+        *(
+            f"packages import each other: {p.first} <-> {p.second}"
+            for level in ("area", "group")
+            for p in found.mutual(level)
+        ),
+        *(f"import cycle: {' <-> '.join(c)}" for c in found.cycles(eager_only=True)),
+    ]
+
+
 def main(arguments: list[str]) -> int:
     found = graph()
+    if arguments == ["--problems"]:
+        print(len(found.modules))
+        print("\n".join(problems(found)))
+        return 0
     if arguments:
         print(one_module(found, arguments[0]))
         return 0

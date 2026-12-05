@@ -2,8 +2,8 @@
 
 import pytest
 
+from ofmhelpers.db.clone_ai_checks.constants import clone_ai_checks_constants
 from ofmhelpers.db.clone_ai_checks.schema import (
-    CHECK_FAILED,
     CloneFromLink,
     ReviewReason,
     StoredCloneAiCheck,
@@ -119,5 +119,5 @@ def test_the_panel_never_shows_a_raw_error():
     raw = _check(error="429 RESOURCE_EXHAUSTED: You exceeded your quota")
 
     assert kept.shown_error == "No AI model answered"
-    assert raw.shown_error == CHECK_FAILED
+    assert raw.shown_error == clone_ai_checks_constants().check_failed
     assert _check(verdict="GOOD").shown_error is None

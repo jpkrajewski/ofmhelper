@@ -8,9 +8,8 @@ from pydantic import BaseModel, ConfigDict
 from urllib3.exceptions import MaxRetryError, NewConnectionError
 
 from ofmhelpers.integrations import outbound
+from ofmhelpers.integrations.ai_providers.constants import ai_providers_constants
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
-
-_HTTP_ERROR = 400
 
 
 class Lenient(BaseModel):
@@ -59,9 +58,9 @@ def call(  # noqa: PLR0913
             files=files,
         )
     except requests.RequestException as exc:
-        msg = f"{label} unreachable: {exc.__class__.__name__}"
+        msg = f"{label} unreachable"
         raise ProviderUnavailableError(msg, maybe_made=not _never_sent(exc)) from exc
-    if response.status_code >= _HTTP_ERROR:
+    if response.status_code >= ai_providers_constants().http_error:
         refused(response)
     return response
 
@@ -75,5 +74,5 @@ def parsed[M: BaseModel](
     try:
         return model.model_validate(response.json())
     except ValueError as exc:
-        msg = f"{label}: unreadable {what} ({exc.__class__.__name__})"
+        msg = f"{label}: unreadable {what}"
         raise ProviderUnavailableError(msg) from exc

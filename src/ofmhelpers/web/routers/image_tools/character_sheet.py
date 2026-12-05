@@ -18,7 +18,7 @@ from ofmhelpers.features.character_sheet.service import run_combine as _run_comb
 from ofmhelpers.features.jobs.schema import JobQueued
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, Actor, AssetsRoot
-from ofmhelpers.web.routers.task_helpers import add_job_routes
+from ofmhelpers.web.routers.task_helpers import JobPage, ParamCount, add_job_routes
 from ofmhelpers.web.templates_config import render
 
 __all__ = ["FILES_PREFIX", "TASK", "_run_combine", "router"]
@@ -66,8 +66,10 @@ def run(
 
 add_job_routes(
     router,
-    "Character sheet",
-    lambda job: f"Combining {len(job.params['files'])} image(s)…",
-    back_url="/character-sheet",
-    back_label="make another sheet",
+    JobPage(
+        title="Character sheet",
+        back_url="/character-sheet",
+        back_label="make another sheet",
+    ),
+    ParamCount("Combining {} image(s)…", "files"),
 )

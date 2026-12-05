@@ -3,6 +3,7 @@
 import uuid
 lazy from pathlib import Path
 
+from ofmhelpers.media.constants import media_constants
 from ofmhelpers.media.ffmpeg import binary, run, run_bytes
 lazy from ofmhelpers.media.size import Size
 
@@ -19,11 +20,11 @@ def scaled_to(side: int) -> str:
     )
 
 
-_TURNS = {90: "transpose=clock", 180: "hflip,vflip", 270: "transpose=cclock"}
-
-
-def turn_filter(turn: int, mirror: bool) -> str | None:  # noqa: FBT001
-    return _filters([_TURNS.get(turn), "hflip" if mirror else None]) or None
+def turn_filter(turn: int, *, mirror: bool) -> str | None:
+    return (
+        _filters([media_constants().turns.get(turn), "hflip" if mirror else None])
+        or None
+    )
 
 
 def crop_filter(ratio: Size | None, x: float, y: float, scale: float = 1.0) -> str:
@@ -220,9 +221,6 @@ def frame(  # noqa: PLR0913
     )
 
 
-_JOIN_AUDIO = ("-c:a", "aac", "-ar", "48000", "-ac", "2")
-
-
 def part(  # noqa: PLR0913
     src: Path,
     start: float,
@@ -288,7 +286,7 @@ def part(  # noqa: PLR0913
             "yuv420p",
             "-threads",
             str(threads),
-            *_JOIN_AUDIO,
+            *media_constants().join_audio,
             "-shortest",
             "-movflags",
             "+faststart",
@@ -320,7 +318,7 @@ def join(parts: list[Path], dest: Path, *, threads: int, timeout_s: int) -> Path
                 "copy",
                 "-threads",
                 str(threads),
-                *_JOIN_AUDIO,
+                *media_constants().join_audio,
                 "-movflags",
                 "+faststart",
             ],

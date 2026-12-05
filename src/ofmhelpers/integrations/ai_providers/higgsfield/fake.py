@@ -1,9 +1,8 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import threading
 from functools import lru_cache
-from typing import Any
+from typing import Any, override
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
@@ -12,12 +11,14 @@ lazy import requests
 lazy from higgsfield_client import SyncClient
 
 from ofmhelpers.config import settings
+from ofmhelpers.integrations.ai_providers.higgsfield.constants import (
+    higgsfield_constants,
+)
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
+from ofmhelpers.utils.sequence import IdSequence
 
 FAKE_KEY = "fake-hf-id:fake-hf-secret"
-FILES_HOST = "fake-files.higgsfield.ai"
-_DENIED = {"detail": "Invalid credentials"}
 
 
 class FakeHiggsfield:
@@ -27,24 +28,25 @@ class FakeHiggsfield:
         self.submitted: list[str] = []
         self.keys: dict[str, str] = {}
         self.lose_next = False
-        self._ids = itertools.count(1)
+        self._ids = IdSequence()
         self._lock = threading.Lock()
 
     def _answer(self, request: httpx.Request) -> httpx.Response:
         url = request.url
-        if url.host == FILES_HOST:
+        if url.host == higgsfield_constants().files_host:
             return httpx.Response(200)
         if request.headers.get("Authorization") != f"Key {FAKE_KEY}":
-            return httpx.Response(401, json=_DENIED)
+            return httpx.Response(401, json=higgsfield_constants().denied)
         base = settings.higgsfield.base_url.rstrip("/")
         path = url.path
         if path == "/files/generate-upload-url":
-            number = next(self._ids)
+            number = self._ids.take()
             return httpx.Response(
                 200,
                 json={
-                    "public_url": f"https://{FILES_HOST}/uploads/{number}",
-                    "upload_url": f"https://{FILES_HOST}/put/{number}",
+                    "public_url": f"https://{higgsfield_constants().files_host}/upload"
+                    f"s/{number}",
+                    "upload_url": f"https://{higgsfield_constants().files_host}/put/{number}",
                 },
             )
         if path.startswith("/requests/") and path.endswith("/status"):
@@ -55,7 +57,7 @@ class FakeHiggsfield:
             with self._lock:
                 request_id = self.keys.get(key) if key else None
                 if request_id is None:
-                    request_id = f"fake-hf-{next(self._ids):06d}"
+                    request_id = f"fake-hf-{self._ids.take():06d}"
                     self.requests[request_id] = {"model": model, "polls": 0}
                     self.submitted.append(request_id)
                 if key:
@@ -89,9 +91,19 @@ class FakeHiggsfield:
             )
         video = "video" in found["model"]
         output = (
-            {"video": {"url": f"https://{FILES_HOST}/results/{request_id}.mp4"}}
+            {
+                "video": {
+                    "url": f"https://{higgsfield_constants().files_host}/results/{request_id}.mp4",
+                },
+            }
             if video
-            else {"images": [{"url": f"https://{FILES_HOST}/results/{request_id}.png"}]}
+            else {
+                "images": [
+                    {
+                        "url": f"https://{higgsfield_constants().files_host}/results/{request_id}.png",
+                    },
+                ],
+            }
         )
         return httpx.Response(
             200,
@@ -109,7 +121,7 @@ def fake_higgsfield() -> FakeHiggsfield:
 
 def install(client: SyncClient) -> None:
     transport = fake_higgsfield().transport()
-    client._client = httpx.Client(  # noqa: SLF001
+    client._client = httpx.Client(
         transport=transport,
         base_url=client.base_url,
         timeout=client.timeout,
@@ -118,13 +130,14 @@ def install(client: SyncClient) -> None:
             "Content-Type": "application/json",
         },
     )
-    client._upload_client = httpx.Client(  # noqa: SLF001
+    client._upload_client = httpx.Client(
         transport=transport,
         timeout=client.timeout,
     )
 
 
 class HiggsfieldFilesHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -143,4 +156,9 @@ class HiggsfieldFilesHandler(FakeHandler):
 
 
 def routes() -> list[FakeRoute]:
-    return [FakeRoute(host=FILES_HOST, handler=HiggsfieldFilesHandler())]
+    return [
+        FakeRoute(
+            host=higgsfield_constants().files_host,
+            handler=HiggsfieldFilesHandler(),
+        ),
+    ]

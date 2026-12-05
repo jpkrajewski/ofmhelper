@@ -14,11 +14,8 @@ from ofmhelpers.config import settings
 from ofmhelpers.config.types import ImageLimits
 from ofmhelpers.integrations import outbound
 from ofmhelpers.integrations.ai_providers import hosting
-from ofmhelpers.integrations.ai_providers.apiyi.models import (
-    PROVIDER,
-    raise_for,
-    raise_for_read,
-)
+from ofmhelpers.integrations.ai_providers.apiyi.constants import apiyi_constants
+from ofmhelpers.integrations.ai_providers.apiyi.models import raise_for, raise_for_read
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderInputError,
     ProviderRateLimitError,
@@ -39,8 +36,6 @@ from ofmhelpers.media.image_fit import fitted
 
 logger = logging.getLogger(__name__)
 
-MODELS_PATH = "/v1/models"
-
 
 class ListedModel(Lenient):
     id: str = ""
@@ -48,13 +43,6 @@ class ListedModel(Lenient):
 
 class ModelList(Lenient):
     data: list[ListedModel] = Field(default_factory=list)
-
-
-LOCAL = "file://"
-IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".webp"})
-VIDEO_SUFFIXES = frozenset({".mp4", ".mov"})
-AUDIO_SUFFIXES = frozenset({".wav", ".mp3"})
-ACCEPTED_SUFFIXES = IMAGE_SUFFIXES | VIDEO_SUFFIXES | AUDIO_SUFFIXES
 
 
 class InlineImage(BaseModel):
@@ -77,30 +65,38 @@ def refused_moderated(response: requests.Response) -> NoReturn:
 
 
 def _takes(path: Path) -> bool:
-    return path.suffix.lower() in ACCEPTED_SUFFIXES
+    constants = apiyi_constants()
+    accepted = (
+        constants.image_suffixes | constants.video_suffixes | constants.audio_suffixes
+    )
+    return path.suffix.lower() in accepted
 
 
 def _most_bytes(path: Path) -> int:
-    s = settings.apiyi
+    apiyi = settings.apiyi
     suffix = path.suffix.lower()
-    if suffix in VIDEO_SUFFIXES:
-        return s.max_video_bytes
-    if suffix in AUDIO_SUFFIXES:
-        return s.max_audio_bytes
-    return s.ref_image_max_bytes
+    if suffix in apiyi_constants().video_suffixes:
+        return apiyi.max_video_bytes
+    if suffix in apiyi_constants().audio_suffixes:
+        return apiyi.max_audio_bytes
+    return apiyi.ref_image_max_bytes
 
 
 def local_path(ref: str) -> Path | None:
-    return Path(ref.removeprefix(LOCAL)) if ref.startswith(LOCAL) else None
+    return (
+        Path(ref.removeprefix(apiyi_constants().local))
+        if ref.startswith(apiyi_constants().local)
+        else None
+    )
 
 
 def maybe_paid(exc: ProviderUnavailableError) -> ProviderUnavailableError:
     if isinstance(exc, ProviderRateLimitError) or not exc.maybe_made:
         return exc
     msg = (
-        f"{PROVIDER} did not answer the submit ({exc}). It may be made and "
-        "paid, so it is not sent again: check APIYI's log before running it "
-        "again."
+        f"{apiyi_constants().provider} did not answer the submit ({exc}). "
+        "It may be made and paid, so it is not sent again: check APIYI's log "
+        "before running it again."
     )
     return ProviderUnavailableError(msg)
 
@@ -125,7 +121,7 @@ class ApiyiClient:
     ) -> requests.Response:
         return call(
             self._http,
-            PROVIDER,
+            apiyi_constants().provider,
             refuse,
             method,
             f"{self._base}{path}",
@@ -162,7 +158,7 @@ class ApiyiClient:
 
     def upload(self, path: Path, max_bytes: int | None = None) -> str:
         self.check_key()
-        return f"{LOCAL}{self._sendable(path, max_bytes).resolve()}"
+        return f"{apiyi_constants().local}{self._sendable(path, max_bytes).resolve()}"
 
     def check_key(self) -> None:
         self.model_ids()
@@ -177,37 +173,41 @@ class ApiyiClient:
 
     def _model_ids(self) -> str:
         answer = parsed(
-            self.call("GET", MODELS_PATH),
+            self.call("GET", apiyi_constants().models_path),
             ModelList,
-            PROVIDER,
+            apiyi_constants().provider,
             "model list",
         )
         return " ".join(model.id for model in answer.data if model.id)
 
     @staticmethod
     def _sendable(path: Path, max_bytes: int | None) -> Path:
-        s = settings.apiyi
+        apiyi = settings.apiyi
         try:
             sent = reference_copy(
                 path,
                 "apiyi",
-                s.ref_image_limits.with_max_bytes(max_bytes),
-                s.video_convert_timeout_s,
+                apiyi.ref_image_limits.with_max_bytes(max_bytes),
+                apiyi.video_convert_timeout_s,
                 _takes,
             )
         except (RuntimeError, OSError, ValueError) as exc:
             logger.warning("apiyi: %s could not be prepared", path, exc_info=True)
-            msg = f"Could not prepare {path.name} for {PROVIDER}"
+            msg = f"Could not prepare {path.name} for {apiyi_constants().provider}"
             raise ProviderInputError(msg) from exc
         if not _takes(sent):
             msg = (
-                f"{PROVIDER} takes JPEG/PNG/BMP/WebP images, MP4/MOV video and "
+                f"{apiyi_constants().provider} takes JPEG/PNG/BMP/WebP images, "
+                "MP4/MOV video and "
                 f"WAV/MP3 audio -- not {path.name}"
             )
             raise ProviderInputError(msg)
         most = max(_most_bytes(sent), max_bytes or 0)
         if sent.stat().st_size > most:
-            msg = f"{path.name} is over {PROVIDER}'s {most // 1_000_000} MB a file"
+            msg = (
+                f"{path.name} is "
+                f"over {apiyi_constants().provider}'s {most // 1_000_000} MB a file"
+            )
             raise ProviderInputError(msg)
         return sent
 
@@ -215,26 +215,26 @@ class ApiyiClient:
         path = local_path(ref)
         if path is None:
             return ref
-        s = settings.apiyi
+        apiyi = settings.apiyi
         if self.lighter:
             limits = ImageLimits(
-                max_bytes=s.link_image_max_bytes,
-                max_side=s.ref_image_max_side,
+                max_bytes=apiyi.link_image_max_bytes,
+                max_side=apiyi.ref_image_max_side,
             )
             out = Path(settings.aigen.out_dir) / "apiyi" / "fitted"
             try:
                 path = fitted(path, out, limits)
             except (OSError, ValueError) as exc:
                 logger.warning("apiyi: %s could not be prepared", path, exc_info=True)
-                msg = f"Could not prepare {path.name} for {PROVIDER}"
+                msg = f"Could not prepare {path.name} for {apiyi_constants().provider}"
                 raise ProviderInputError(msg) from exc
-        return hosting.link(path, PROVIDER, s.upload_cache_ttl_s)
+        return hosting.link(path, apiyi_constants().provider, apiyi.upload_cache_ttl_s)
 
     @staticmethod
     def image_file(ref: str, limits: ImageLimits) -> Path:
         path = local_path(ref)
         if path is None:
-            msg = f"{PROVIDER}: {ref} is not a file on this server"
+            msg = f"{apiyi_constants().provider}: {ref} is not a file on this server"
             raise ProviderInputError(msg)
         out = Path(settings.aigen.out_dir) / "apiyi" / "inline"
         return fitted(path, out, limits)
@@ -257,7 +257,7 @@ class ApiyiClient:
             response.raise_for_status()
         except requests.RequestException as exc:
             msg = (
-                f"{PROVIDER}: could not fetch the "
+                f"{apiyi_constants().provider}: could not fetch the "
                 f"result {url.split('?', maxsplit=1)[0]}"
             )
             raise ProviderUnavailableError(msg) from exc

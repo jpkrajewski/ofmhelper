@@ -22,6 +22,7 @@ from ofmhelpers.config.settings import (
     EventsSettings,
     ExportSettings,
     FanvueSettings,
+    FarmSettings,
     GDriveSettings,
     HiggsfieldSettings,
     IdempotencySettings,
@@ -87,8 +88,8 @@ class Settings:
     def _group(self, cls: type[_Group]) -> _Group:
         inputs = self._inputs(cls)
         built = self._built.get(cls)
-        if built is not None and built[0] == inputs:
-            return built[1]  # type: ignore[return-value]
+        if built is not None and built[0] == inputs and isinstance(built[1], cls):
+            return built[1]
         made = cls()
         self._built[cls] = (inputs, made)
         return made
@@ -228,6 +229,10 @@ class Settings:
     @property
     def viral(self) -> ViralSettings:
         return self._group(ViralSettings)
+
+    @property
+    def farm(self) -> FarmSettings:
+        return self._group(FarmSettings)
 
     @property
     def idempotency(self) -> IdempotencySettings:

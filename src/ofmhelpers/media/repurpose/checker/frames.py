@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import re
 import tempfile
 from pathlib import Path
 
@@ -8,10 +7,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.media.ffmpeg import binary, run_log
-
-_MAX_SIDE = 320
-_STEP_SHARE = 0.99
-_PTS = re.compile(r"pts_time:\s*(-?[0-9.]+)")
+from ofmhelpers.media.repurpose.checker.constants import checker_constants
 
 
 class Sampled(BaseModel):
@@ -22,7 +18,7 @@ class Sampled(BaseModel):
 
 
 def sample(path: Path, fps: float, timeout_s: int) -> Sampled:
-    step = _STEP_SHARE / fps
+    step = checker_constants().step_share / fps
     with tempfile.TemporaryDirectory(prefix="checker_") as tmp:
         log = run_log(
             [
@@ -34,7 +30,7 @@ def sample(path: Path, fps: float, timeout_s: int) -> Sampled:
                 "-vf",
                 (
                     f"select='isnan(prev_selected_t)+gte(t-prev_selected_t,{step:.4f})',"
-                    f"showinfo,scale={_MAX_SIDE}:{_MAX_SIDE}"
+                    f"showinfo,scale={checker_constants().max_side}:{checker_constants().max_side}"
                     ":force_original_aspect_ratio=decrease"
                 ),
                 "-fps_mode",
@@ -43,13 +39,18 @@ def sample(path: Path, fps: float, timeout_s: int) -> Sampled:
             ],
             timeout_s,
         )
-        times = [float(t) for t in _PTS.findall(log)]
-        images = [
-            Image.open(p).convert("RGB") for p in sorted(Path(tmp).glob("f_*.png"))
-        ]
+        times = []
+        for each_t in checker_constants().pts.findall(log):
+            times.append(float(each_t))
+        images = []
+        for frame_path in sorted(Path(tmp).glob("f_*.png")):
+            images.append(Image.open(frame_path).convert("RGB"))
     count = min(len(times), len(images))
     first = times[0] if times else 0.0
+    times_2 = []
+    for time in times[:count]:
+        times_2.append(round(time - first, 3))
     return Sampled(
-        times=[round(t - first, 3) for t in times[:count]],
+        times=times_2,
         images=images[:count],
     )

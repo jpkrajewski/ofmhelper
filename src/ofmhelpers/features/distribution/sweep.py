@@ -1,15 +1,15 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-import random
+import secrets
 import time
-from itertools import groupby
 
 from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.cache.queue import active_job_ids
 from ofmhelpers.config import settings
 from ofmhelpers.db.distribution import store
+from ofmhelpers.features.distribution.constants import distribution_constants
 from ofmhelpers.features.distribution.links import model_link
 from ofmhelpers.features.distribution.presets import preset_of, presets_of
 from ofmhelpers.features.distribution.publish import TASK, publish_post
@@ -17,33 +17,37 @@ from ofmhelpers.features.distribution.sources import Sources
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.refusals import RefusedError
 from ofmhelpers.features.storage.client import storage_of
-lazy from ofmhelpers.db.distribution.schema import Channel, ModelPreset
+lazy from ofmhelpers.db.distribution.schema import Channel
+lazy from ofmhelpers.db.documents.distribution import ModelPreset
 lazy from ofmhelpers.features.storage.service import StorageService
 
 logger = logging.getLogger(__name__)
 
-CUT_OFF = "Cut off (the server restarted while it was being pinned); tried again"
-_DAY_S = 86400
-_HANDLE_PREFIXES = ("ig:", "insta:")
-
 
 def slot_s() -> float:
-    return _DAY_S / settings.distribution.pins_per_day
+    return distribution_constants().day_s / settings.distribution.pins_per_day
 
 
 def run_round() -> None:
-    s = settings.distribution
+    distribution = settings.distribution
     alive = active_job_ids()
     if alive is not None:
-        cut = store.repository().cut_off(s.job_timeout_s + 60, CUT_OFF, alive)
+        cut = store.repository().cut_off(
+            distribution.job_timeout_s + 60,
+            distribution_constants().cut_off,
+            alive,
+        )
         if cut:
             logger.warning("distribution: %s pin(s) cut off by a restart, retried", cut)
     channels = sorted(store.repository().running(), key=lambda c: c.user_id)
-    if settings.gdrive.sweeping(settings.infra.production):
-        for user_id, mine in groupby(channels, key=lambda c: c.user_id):
+    if settings.gdrive.sweeping(production=settings.infra.production):
+        by_user: dict[int, list[Channel]] = {}
+        for channel in channels:
+            by_user.setdefault(channel.user_id, []).append(channel)
+        for user_id, mine in by_user.items():
             storage = storage_of(user_id, interactive=False)
-            _fill(_sources(user_id, storage), list(mine))
-    if not s.scheduled(settings.infra.production):
+            _fill(_sources(user_id, storage), mine)
+    if not distribution.scheduled(production=settings.infra.production):
         return
     started = limited = 0
     for channel in channels:
@@ -87,9 +91,9 @@ def fill_many(storage: StorageService, channels: list[Channel]) -> int:
 def _fill(sources: Sources, channels: list[Channel]) -> int:
     try:
         cards = sources.cards()
-        files = [
-            f for m in presets_of(sources.user_id) for f in sources.of_model(m, cards)
-        ]
+        files = []
+        for preset in presets_of(sources.user_id):
+            files.extend(sources.of_model(preset, cards))
     except Exception:
         logger.exception("distribution: content of user %s", sources.user_id)
         return 0
@@ -113,7 +117,7 @@ def _fill(sources: Sources, channels: list[Channel]) -> int:
 def _due(channel: Channel, now: float) -> bool:
     repo = store.repository()
     if channel.next_at is None:
-        first = now + random.uniform(0, slot_s())  # noqa: S311
+        first = now + secrets.SystemRandom().uniform(0, slot_s())
         repo.set_next(channel.id, first)
         logger.info(
             "distribution: @%s first pin in %.0f min",
@@ -125,8 +129,8 @@ def _due(channel: Channel, now: float) -> bool:
 
 
 def _after(now: float) -> float:
-    j = settings.distribution.jitter
-    return now + slot_s() * random.uniform(1 - j, 1 + j)  # noqa: S311
+    jitter = settings.distribution.jitter
+    return now + slot_s() * secrets.SystemRandom().uniform(1 - jitter, 1 + jitter)
 
 
 class _Pin(BaseModel):
@@ -137,14 +141,14 @@ class _Pin(BaseModel):
 
 
 def _what(model: ModelPreset, link: str) -> _Pin:
-    pick = random.random
-    if model.instagram and pick() < settings.distribution.handle_share:
-        prefix = random.choice(_HANDLE_PREFIXES)  # noqa: S311
-        title = f"{prefix} {random.choice(model.instagram)}"  # noqa: S311
+    draw = secrets.SystemRandom()
+    if model.instagram and draw.random() < settings.distribution.handle_share:
+        prefix = draw.choice(distribution_constants().handle_prefixes)
+        title = f"{prefix} {draw.choice(model.instagram)}"
         return _Pin(title=title, caption="", link="")
     return _Pin(
         title=model.title,
-        caption=random.choice(model.descriptions),  # noqa: S311
+        caption=draw.choice(model.descriptions),
         link=link,
     )
 

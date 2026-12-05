@@ -7,12 +7,10 @@ from sqlalchemy.dialects.postgresql import insert
 lazy from pydantic import JsonValue
 
 from ofmhelpers.db.cached_repository import CachedRepository
+from ofmhelpers.db.idempotency_keys.constants import idempotency_keys_constants
 from ofmhelpers.db.idempotency_keys.schema import Asked, Claimed, Held, Outcome
 from ofmhelpers.db.models import IdempotencyKeyRow
 from ofmhelpers.db.session import session_scope
-
-STARTED = "started"
-DONE = "done"
 
 
 def _same(asked: Asked) -> list[ColumnElement[bool]]:
@@ -24,7 +22,7 @@ def _still_mine(held: Held) -> list[ColumnElement[bool]]:
     row = IdempotencyKeyRow
     return [
         *_same(held.asked),
-        row.status == STARTED,
+        row.status == idempotency_keys_constants().started,
         row.created_at == held.claimed_at,
     ]
 
@@ -38,7 +36,12 @@ class IdempotencyKeyRepository(CachedRepository):
         with session_scope() as s:
             taken = s.execute(
                 insert(row)
-                .values(user_id=asked.user_id, key=asked.key, status=STARTED, **fresh)
+                .values(
+                    user_id=asked.user_id,
+                    key=asked.key,
+                    status=idempotency_keys_constants().started,
+                    **fresh,
+                )
                 .on_conflict_do_nothing(index_elements=[row.user_id, row.key])
                 .returning(row.created_at),
             ).scalar_one_or_none()
@@ -52,7 +55,7 @@ class IdempotencyKeyRepository(CachedRepository):
                 return Claimed(outcome=Outcome.BUSY)
             if found.path != asked.path or found.fingerprint != asked.fingerprint:
                 return Claimed(outcome=Outcome.MISMATCH)
-            if found.status == STARTED:
+            if found.status == idempotency_keys_constants().started:
                 gone = found.created_at < stale_before
                 return Claimed(outcome=Outcome.ABANDONED if gone else Outcome.BUSY)
             return Claimed(
@@ -67,7 +70,7 @@ class IdempotencyKeyRepository(CachedRepository):
                 update(IdempotencyKeyRow)
                 .where(*_still_mine(held))
                 .values(
-                    status=DONE,
+                    status=idempotency_keys_constants().done,
                     response_status=status,
                     response_body=body,
                     finished_at=func.now(),

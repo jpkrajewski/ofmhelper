@@ -4,7 +4,7 @@ lazy from pathlib import Path
 
 from ofmhelpers.db.jobs.schema import ResultFile
 from ofmhelpers.features.assets.store import register_generated_asset
-from ofmhelpers.features.clone_long.domain.exceptions import RegistrationError
+from ofmhelpers.features.clone_long.errors import RegistrationError
 
 
 class AssetRegistry:

@@ -71,12 +71,16 @@ class _Reruns(list):
 def reruns(monkeypatch):
     calls = _Reruns()
 
-    def enqueue_to(queue, fn, args, job_timeout=None):
-        calls.append((fn, *args))
-        calls.queues.append(queue)
-        calls.timeouts.append(job_timeout)
+    class Line:
+        def __init__(self, name):
+            self.name = name
 
-    monkeypatch.setattr(recovery, "enqueue_to", enqueue_to)
+        def put(self, fn, args, job_timeout=None):
+            calls.append((fn, *args))
+            calls.queues.append(self.name)
+            calls.timeouts.append(job_timeout)
+
+    monkeypatch.setattr(recovery, "JobQueue", Line)
     return calls
 
 
@@ -297,10 +301,7 @@ _LOCAL_JOBS = {
     "edit_cut": (
         {"video": "/a/in.mp4", "start": 1.0, "end": 4.0, "speed": 1.0},
         {
-            "video": "/a/in.mp4",
-            "start": 1.0,
-            "end": 4.0,
-            "speed": 1.0,
+            "job": {"video": "/a/in.mp4", "start": 1.0, "end": 4.0, "speed": 1.0},
             "assets_root": "ASSETS",
         },
     ),
@@ -373,7 +374,7 @@ _LOCAL_JOBS = {
 
 @pytest.fixture
 def restarts(monkeypatch, reruns):
-    monkeypatch.setattr(restart_module, "enqueue_to", recovery.enqueue_to)
+    monkeypatch.setattr(restart_module, "JobQueue", recovery.JobQueue)
     return reruns
 
 

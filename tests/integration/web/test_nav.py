@@ -37,6 +37,7 @@ def test_a_user_never_gets_an_admin_page():
         "/file-manager",
         "/styleguide",
         "/action-log",
+        "/admin/farm",
     }
     live = [item for item in NAV if item.area not in RETIRED]
     assert nav(Role.ADMIN) == live

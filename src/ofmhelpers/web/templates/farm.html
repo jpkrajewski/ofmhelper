@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Farm — Ascend Global LLC{% endblock %}
+{% block content %}
+{{ ui.page_header("Farm") }}
+
+{% if added %}
+{% call ui.notice(hook="farm-added") %}
+    <p><strong>{{ added.mac.name }}</strong> ({{ added.mac.id }}) · run this on the Mac within one hour, it works once</p>
+    <div class="users-link-row">
+        <input type="text" readonly value="{{ added.command }}" id="farm-command" aria-label="Enrolment command for {{ added.mac.name }}">
+    </div>
+{% endcall %}
+{% endif %}
+
+{% call ui.card("Add a Mac", hook="farm-add") %}
+    <form class="users-add" method="post" action="/admin/farm/macs">
+        <div class="field users-add-email">
+            <label for="farm-name">Name</label>
+            <input type="text" name="name" id="farm-name" required maxlength="80" autocomplete="off" placeholder="Mac mini 1">
+        </div>
+        {{ ui.button("Add Mac", "primary", type="submit") }}
+    </form>
+{% endcall %}
+
+{% call ui.table(hook="farm-table") %}
+    <thead>
+        <tr>
+            <th scope="col">Mac</th>
+            <th scope="col">State</th>
+            <th scope="col">Phones</th>
+            <th scope="col">Last seen</th>
+            <th scope="col" class="users-actions-head"><span class="sr-only">Actions</span></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for view in views %}
+        <tr data-mac="{{ view.mac.id }}">
+            <td class="users-who">
+                <strong>{{ view.mac.name }}</strong>
+                <span class="pending">{{ view.mac.id }}</span>
+            </td>
+            <td>
+                {% if view.tampered %}{{ ui.badge("Tampered (ignored)", "warn") }}
+                {% elif view.mac.status == "revoked" %}{{ ui.badge("Revoked") }}
+                {% elif view.mac.status == "pending" %}{{ ui.badge("Waiting to join") }}
+                {% elif view.online %}{{ ui.badge("Online", "ok") }}
+                {% else %}{{ ui.badge("Offline", "warn") }}{% endif %}
+            </td>
+            <td>{{ view.iphones if view.iphones is not none else "—" }}</td>
+            <td>{% if view.mac.last_seen_at %}<time data-ts="{{ view.mac.last_seen_at.timestamp() }}"></time>{% else %}never{% endif %}</td>
+            <td>
+                <div class="users-actions">
+                    {% if view.mac.status == "active" and not view.tampered %}
+                    {{ ui.button("Open", "primary", href="/admin/farm/open/" ~ view.mac.id) }}
+                    {% endif %}
+                    {% if view.tampered %}
+                    <form method="post" action="/admin/farm/macs/{{ view.mac.id }}/revoke" data-confirm="Revoke {{ view.mac.name }}? Its record was changed outside the app.">
+                        {{ ui.button("Revoke", "ghost", type="submit") }}
+                    </form>
+                    {% elif view.mac.status != "revoked" %}
+                    <form method="post" action="/admin/farm/macs/{{ view.mac.id }}/name" class="users-set-password">
+                        <input type="text" name="name" required maxlength="80" value="{{ view.mac.name }}" aria-label="Name of {{ view.mac.id }}">
+                        {{ ui.button("Rename", type="submit") }}
+                    </form>
+                    <form method="post" action="/admin/farm/macs/{{ view.mac.id }}/revoke" data-confirm="Revoke {{ view.mac.name }}? It is cut off at once.">
+                        {{ ui.button("Revoke", "ghost", type="submit") }}
+                    </form>
+                    {% endif %}
+                </div>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+{% endcall %}
+{% endblock %}

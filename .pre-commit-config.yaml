@@ -3,6 +3,9 @@ default_install_hook_types: [pre-commit, pre-push]
 # syntax. pre-commit itself runs elsewhere (uv tool, CLAUDE.local.md).
 default_language_version:
   python: python3.15
+# semgrep's rule tests: deliberately bad code every rule must find; only
+# scripts/semgrep.sh test (the semgrep-rule-tests hook) reads them.
+exclude: ^\.semgrep/[^/]+\.py$
 
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -60,6 +63,12 @@ repos:
         entry: docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps -T tests uv run --frozen python scripts/check_no_comments.py
         language: system
         types_or: [python, javascript, css, html]
+      - id: no-new-constants
+        name: no new uppercase module constants under src (staged lines, in Docker)
+        entry: bash -c 'git diff --cached -U0 -- src | docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps -T tests uv run --frozen python scripts/check_new_constants.py'
+        language: system
+        pass_filenames: false
+        types: [python]
       # getattr is banned (owner 2026-11-22): only the staged files here;
       # tests/unit/architecture/test_no_getattr.py checks the whole repo in CI.
       - id: no-getattr
@@ -71,9 +80,32 @@ repos:
       # mount took minutes), staged files only; scripts/semgrep.sh scans the repo.
       - id: semgrep
         name: owner's semgrep rules (staged files)
-        entry: uvx --quiet --python 3.13 semgrep@1.187.0 scan --config .semgrep.yml --metrics=off --disable-version-check --error -q --emacs
+        entry: bash scripts/semgrep.sh
         language: system
         types: [python]
+      # Rules with hundreds of old findings (.semgrep/new-code.yml) refuse only
+      # what this commit adds: semgrep compares against HEAD itself.
+      - id: semgrep-new-code
+        name: owner's semgrep rules for new code (staged lines since HEAD)
+        entry: bash scripts/semgrep.sh new HEAD
+        language: system
+        types: [python]
+        require_serial: true
+      # A model copied field by field from one object (semgrep cannot match it
+      # at scale): refused in the lines this commit adds, in Docker.
+      - id: no-new-hand-mappers
+        name: no new hand-mapped objects under src (staged lines, in Docker)
+        entry: bash -c 'git diff --cached -U0 -- src | docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps -T tests uv run --frozen python scripts/check_slop.py'
+        language: system
+        pass_filenames: false
+        types: [python]
+      # Every rule keeps finding its bad example and passing its good one.
+      - id: semgrep-rule-tests
+        name: semgrep rule tests (.semgrep)
+        entry: bash scripts/semgrep.sh test
+        language: system
+        pass_filenames: false
+        always_run: true
       # .env is gitignored; this is the backstop (the Drive key lives there).
       - id: no-env-files
         name: forbid .env files

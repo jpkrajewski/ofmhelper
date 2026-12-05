@@ -2,12 +2,11 @@
 
 import logging
 import time
-from itertools import islice
 from types import MappingProxyType
 lazy from collections.abc import Iterator
 
-from ofmhelpers.integrations.instagram.client import (
-    InstagramClient,
+from ofmhelpers.integrations.instagram.constants import instagram_constants
+from ofmhelpers.integrations.instagram.errors import (
     InstagramRateLimitedError,
     ProfilePrivateError,
 )
@@ -19,10 +18,9 @@ from ofmhelpers.integrations.instagram.models import (
     ReelStat,
     ReelSummary,
 )
+lazy from ofmhelpers.integrations.instagram.client import InstagramClient
 
 logger = logging.getLogger(__name__)
-
-_OLD_IN_A_ROW = 7
 
 
 def _recent(reels: Iterator[ReelSummary], since: float) -> Iterator[ReelSummary]:
@@ -33,7 +31,7 @@ def _recent(reels: Iterator[ReelSummary], since: float) -> Iterator[ReelSummary]
             yield summary
         elif not summary.pinned:
             old_in_a_row += 1
-            if old_in_a_row >= _OLD_IN_A_ROW:
+            if old_in_a_row >= instagram_constants().old_in_a_row:
                 return
 
 
@@ -51,7 +49,10 @@ def _bulk_media(
                 found[post.code] = post.media
             old = post.posted_at < since and not post.pinned
             old_in_a_row = old_in_a_row + 1 if old else 0
-            if found.keys() == codes or old_in_a_row >= _OLD_IN_A_ROW:
+            if (
+                found.keys() == codes
+                or old_in_a_row >= instagram_constants().old_in_a_row
+            ):
                 break
     except InstagramRateLimitedError:
         logger.warning(
@@ -87,8 +88,17 @@ def scan_profile(  # noqa: PLR0913, PLR0917
         msg = "profile is private"
         raise ProfilePrivateError(msg)
     since = time.time() - max_age_s
-    recent = list(islice(_recent(client.reels(profile.user_id), since), limit))
-    viral = [s for s in recent if (s.play_count or 0) >= min_views]
+    newest_first = _recent(client.reels(profile.user_id), since)
+    recent: list[ReelSummary] = []
+    while len(recent) < limit:
+        summary = next(newest_first, None)
+        if summary is None:
+            break
+        recent.append(summary)
+    viral = []
+    for recent_item in recent:
+        if (recent_item.play_count or 0) >= min_views:
+            viral.append(recent_item)
     bulk = (
         _bulk_media(client, profile.username, {s.code for s in viral}, since)
         if viral
@@ -100,14 +110,20 @@ def scan_profile(  # noqa: PLR0913, PLR0917
         reel = _reel(summary, media, profile)
         if reel.duration_s is None or reel.duration_s <= max_duration_s:
             reels.append(reel)
-    reels.sort(key=lambda r: r.views, reverse=True)
+    reels.sort(key=lambda reel_item: reel_item.views, reverse=True)
+    recent_2 = []
+    for each_s in recent:
+        recent_2.append(
+            ReelStat(
+                code=each_s.code,
+                views=each_s.play_count or 0,
+                posted_at=each_s.posted_at,
+            ),
+        )
     return ProfileReels(
         profile=profile,
         scanned=len(recent),
         reels=reels,
         window_days=max_age_s / 86400,
-        recent=[
-            ReelStat(code=s.code, views=s.play_count or 0, posted_at=s.posted_at)
-            for s in recent
-        ],
+        recent=recent_2,
     )

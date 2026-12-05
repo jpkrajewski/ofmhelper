@@ -4,7 +4,7 @@ import re
 from abc import ABC, abstractmethod
 from functools import lru_cache
 from types import MappingProxyType
-from typing import ClassVar
+from typing import ClassVar, override
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict
@@ -28,9 +28,11 @@ class InstagramNames(PlatformNames):
     key = "instagram"
     label = "Instagram"
 
+    @override
     def handle(self, text: str) -> str:
         return ProfileHandle(username=text).username
 
+    @override
     def profile_url(self, handle: str) -> str:
         return f"https://www.instagram.com/{handle}/"
 
@@ -46,7 +48,10 @@ class _HandleRule(BaseModel):
         value = text.strip()
         if any(host in value.lower() for host in self.hosts):
             path = urlsplit(value if "//" in value else f"https://{value}").path
-            parts = [p for p in path.split("/") if p and p.lower() != "add"]
+            parts = []
+            for part in path.split("/"):
+                if part and part.lower() != "add":
+                    parts.append(part)
             value = parts[0] if parts else ""
         value = value.lstrip("@").strip("/")
         if not self.pattern.fullmatch(value):
@@ -71,9 +76,11 @@ class SnapchatNames(PlatformNames):
     key = "snapchat"
     label = "Snapchat"
 
+    @override
     def handle(self, text: str) -> str:
         return _SNAPCHAT.bare(text)
 
+    @override
     def profile_url(self, handle: str) -> str:
         return f"https://www.snapchat.com/@{handle}"
 
@@ -82,9 +89,11 @@ class XNames(PlatformNames):
     key = "x"
     label = "X"
 
+    @override
     def handle(self, text: str) -> str:
         return _X.bare(text)
 
+    @override
     def profile_url(self, handle: str) -> str:
         return f"https://x.com/{handle}"
 
@@ -94,7 +103,10 @@ _NAMES: tuple[type[PlatformNames], ...] = (InstagramNames, SnapchatNames, XNames
 
 @lru_cache(maxsize=1)
 def platform_names() -> MappingProxyType[str, PlatformNames]:
-    return MappingProxyType({cls.key: cls() for cls in _NAMES})
+    mapping = {}
+    for cls in _NAMES:
+        mapping[cls.key] = cls()
+    return MappingProxyType(mapping)
 
 
 def names_of(key: str) -> PlatformNames:

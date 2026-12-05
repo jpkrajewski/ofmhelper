@@ -1,15 +1,15 @@
 # Copyright (C) 2026 jpkrajewski
 
 from typing import Annotated
-lazy from collections.abc import Callable
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict
 
-from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.features.jobs import own
 from ofmhelpers.features.jobs.models import JobStatusPayload
 from ofmhelpers.web.dependencies import Actors
+from ofmhelpers.web.routers.task_helpers.pending import PendingText
 from ofmhelpers.web.routers.task_helpers.responses import (
     job_assets,
     job_inputs,
@@ -23,21 +23,16 @@ from ofmhelpers.web.routers.task_helpers.serving import (
 from ofmhelpers.web.templates_config import render
 
 
-def _pending_text(pending_message: Callable[[Job], str], job: Job) -> str:
-    try:
-        return pending_message(job)
-    except KeyError:  # silent: a job of an older release: plain wording
-        return "Working…"
+class JobPage(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    title: str
+    back_url: str
+    back_label: str
+    show_inputs: bool = False
 
 
-def add_job_routes(  # noqa: PLR0913, PLR0917
-    router: APIRouter,
-    title: str,
-    pending_message: Callable[[Job], str],
-    back_url: str,
-    back_label: str,
-    show_inputs: bool = False,  # noqa: FBT001, FBT002
-) -> None:
+def add_job_routes(router: APIRouter, page: JobPage, pending: PendingText) -> None:
     files_prefix = f"{router.prefix}/files"
 
     @router.get("/jobs/{job_id}")
@@ -51,11 +46,11 @@ def add_job_routes(  # noqa: PLR0913, PLR0917
                 "job": job,
                 "assets": found.assets,
                 "failed_sources": found.failed_sources,
-                "job_inputs": job_inputs(job) if show_inputs else None,
-                "title": title,
-                "pending_message": _pending_text(pending_message, job),
-                "back_url": back_url,
-                "back_label": back_label,
+                "job_inputs": job_inputs(job) if page.show_inputs else None,
+                "title": page.title,
+                "pending_message": pending.shown(job),
+                "back_url": page.back_url,
+                "back_label": page.back_label,
             },
         )
 

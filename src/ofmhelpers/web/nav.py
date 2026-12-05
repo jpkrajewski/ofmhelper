@@ -243,14 +243,29 @@ NAV = (
         place=NavPlace.MORE,
         area=Area.ACTION_LOG,
     ),
+    NavItem(
+        href="/admin/farm",
+        label="Farm",
+        icon="smartphone",
+        place=NavPlace.MORE,
+        area=Area.FARM,
+    ),
 )
 
 
 def nav(role: Role | None) -> list[NavItem]:
-    return [item for item in NAV if allowed(role or Role.USER, item.area)]
+    items: list[NavItem] = []
+    for item in NAV:
+        if allowed(role or Role.USER, item.area):
+            items.append(item)
+    return items
 
 
 def nav_of(viewer: Viewer | None) -> list[NavItem]:
     if viewer is None:
-        return nav(None)
-    return [item for item in NAV if opens(viewer, item.area)]
+        return nav(Role.USER)
+    items: list[NavItem] = []
+    for item in NAV:
+        if opens(viewer, item.area):
+            items.append(item)
+    return items

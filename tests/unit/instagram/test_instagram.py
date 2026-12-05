@@ -315,7 +315,7 @@ def test_media_id_carries_its_post_time():
 
 
 class FakeClient:
-    def __init__(self, reels, private=False, on_timeline=()):
+    def __init__(self, reels, *, private=False, on_timeline=()):
         self._on_timeline = set(on_timeline)
         self.timeline_reads = 0
         self._summaries = [

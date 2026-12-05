@@ -3,11 +3,11 @@
 from pydantic import BaseModel, SecretStr, ValidationError
 
 from ofmhelpers.db.users.schema import PasswordForm, User
+from ofmhelpers.features.signin.constants import signin_constants
 from ofmhelpers.features.signin.outcome import Outcome, signed_in
 from ofmhelpers.features.signin.state import HOME
 from ofmhelpers.features.users import credentials
-
-_DEAD_LINK = "This link is used, expired or wrong. Ask an admin for a new one."
+from ofmhelpers.features.users.errors import PasswordRejectedError
 
 
 class LinkPage(BaseModel):
@@ -19,7 +19,7 @@ class LinkPage(BaseModel):
 def page(token: str) -> LinkPage:
     owner = credentials.link_owner(token)
     if owner is None:
-        return LinkPage(owner=None, error=_DEAD_LINK, status_code=404)
+        return LinkPage(owner=None, error=signin_constants().dead_link, status_code=404)
     return LinkPage(owner=owner)
 
 
@@ -37,7 +37,7 @@ def set_password(token: str, password: str, confirm: str) -> Outcome | LinkPage:
     except (ValueError, ValidationError) as exc:  # silent: shown on the page
         message = (
             str(exc)
-            if isinstance(exc, credentials.PasswordRejectedError)
+            if isinstance(exc, PasswordRejectedError)
             else "Fill in both fields"
         )
         return LinkPage(
@@ -46,5 +46,5 @@ def set_password(token: str, password: str, confirm: str) -> Outcome | LinkPage:
             status_code=400,
         )
     if user is None:
-        return LinkPage(owner=None, error=_DEAD_LINK, status_code=404)
+        return LinkPage(owner=None, error=signin_constants().dead_link, status_code=404)
     return signed_in(user, HOME, "password link")

@@ -11,14 +11,13 @@ from ofmhelpers.cache import delete_text, get_text, set_text
 from ofmhelpers.config import settings
 from ofmhelpers.integrations import outbound
 from ofmhelpers.integrations.ai_providers.base import upload_lock
-from ofmhelpers.media.image_fit import FITTABLE_SUFFIXES, fitted
-from ofmhelpers.media.video_mp4 import CONVERTIBLE_SUFFIXES, as_mp4
+from ofmhelpers.integrations.ai_providers.constants import ai_providers_constants
+from ofmhelpers.media.constants import media_constants
+from ofmhelpers.media.image_fit import fitted
+from ofmhelpers.media.video_mp4 import as_mp4
 lazy from ofmhelpers.config.types import ImageLimits
 
 logger = logging.getLogger(__name__)
-
-_HTTP_ERROR = 400
-COPYABLE_SUFFIXES = CONVERTIBLE_SUFFIXES | FITTABLE_SUFFIXES
 
 
 def upload_cache_key(
@@ -57,7 +56,7 @@ def remote_file_exists(url: str, timeout_s: float) -> bool:
     except requests.RequestException:
         logger.warning("uploaded file not checked: uploading again", exc_info=True)
         return False
-    return response.status_code < _HTTP_ERROR
+    return response.status_code < ai_providers_constants().uploads_http_error
 
 
 def reference_copy(
@@ -69,7 +68,7 @@ def reference_copy(
 ) -> Path:
     out = Path(settings.aigen.out_dir) / folder
     suffix = path.suffix.lower()
-    if suffix in CONVERTIBLE_SUFFIXES and not takes(path):
+    if suffix in media_constants().convertible_suffixes and not takes(path):
         return as_mp4(path, out / "mp4", convert_timeout_s)
-    jpeg = suffix in FITTABLE_SUFFIXES and not takes(path)
+    jpeg = suffix in media_constants().fittable_suffixes and not takes(path)
     return fitted(path, out / "fitted", limits, jpeg=jpeg)

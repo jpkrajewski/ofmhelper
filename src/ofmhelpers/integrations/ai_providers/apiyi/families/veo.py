@@ -2,45 +2,37 @@
 
 import logging
 import time
+from typing import override
 lazy from pathlib import Path
 
 from pydantic import BaseModel, Field, JsonValue
 
 from ofmhelpers.config import settings
 from ofmhelpers.config.types import ImageLimits
+from ofmhelpers.db.documents.jobs import TaskStatus
 from ofmhelpers.integrations.ai_providers.apiyi.client import (
     ApiyiClient,
     refused_read,
 )
-from ofmhelpers.integrations.ai_providers.apiyi.families import Family
+from ofmhelpers.integrations.ai_providers.apiyi.constants import apiyi_constants
+from ofmhelpers.integrations.ai_providers.apiyi.families import DownloadingFamily
+from ofmhelpers.integrations.ai_providers.apiyi.families.constants import (
+    families_constants,
+)
 from ofmhelpers.integrations.ai_providers.apiyi.families.dashscope import with_defaults
-from ofmhelpers.integrations.ai_providers.apiyi.models import PROVIDER, Text
 from ofmhelpers.integrations.ai_providers.base import TaskState
 from ofmhelpers.integrations.ai_providers.errors import (
     ProviderError,
     ProviderUnavailableError,
 )
 from ofmhelpers.integrations.ai_providers.http import Lenient, parsed
+lazy from ofmhelpers.integrations.ai_providers.apiyi.models import Text
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 
 logger = logging.getLogger(__name__)
-
-VIDEOS = "/v1/videos"
-CONTENT = "/content"
 PENDING = frozenset({"queued", "in_progress", "processing", "submitted"})
-COMPLETED = "completed"
 FAILED = frozenset({"failed", "cancelled", "canceled", "expired"})
-_SIZES = {
-    ("720p", "16:9"): "1280x720",
-    ("720p", "9:16"): "720x1280",
-    ("1080p", "16:9"): "1920x1080",
-    ("1080p", "9:16"): "1080x1920",
-    ("4k", "16:9"): "3840x2160",
-    ("4k", "9:16"): "2160x3840",
-}
 _IMAGE = ImageLimits(max_bytes=10 * 1000 * 1000, max_side=4096)
-_CONTENT_TRIES = 8
-_CONTENT_WAIT_S = 4
 
 
 class VeoError(Lenient):
@@ -67,8 +59,8 @@ class VeoTask(Lenient):
             reason = self.error or ""
         reason = reason or f"task {self.status}"
         if "PUBLIC_" in reason or "safety" in reason.lower():
-            return f"{PROVIDER}: flagged by moderation: {reason}"
-        return f"{PROVIDER}: {reason}"
+            return f"{apiyi_constants().provider}: flagged by moderation: {reason}"
+        return f"{apiyi_constants().provider}: {reason}"
 
 
 class Metadata(BaseModel):
@@ -94,7 +86,7 @@ def fields(spec: ModelSpec, payload: Payload) -> Body:
         model=spec.model_id,
         prompt=str(values.get("prompt", "")),
         seconds=str(values.get("duration", 8)),
-        size=_SIZES.get((resolution, ratio), "1280x720"),
+        size=families_constants().sizes.get((resolution, ratio), "1280x720"),
         metadata=Metadata(
             resolution=resolution,
             aspect_ratio=ratio,
@@ -104,10 +96,11 @@ def fields(spec: ModelSpec, payload: Payload) -> Body:
     )
 
 
-class Veo(Family):
+class Veo(DownloadingFamily):
     tag = "veo"
     prefixes = ("veo",)
 
+    @override
     def submit(
         self,
         client: ApiyiClient,
@@ -119,19 +112,29 @@ class Veo(Family):
         frame = payload.get("first_frame_url")
         if frame:
             image = client.image_file(str(frame), _IMAGE)
-            flat = {k: v for k, v in body.items() if k != "metadata"}
+            flat = {}
+            for each_k_2, each_v_2 in body.items():
+                if each_k_2 != "metadata":
+                    flat[each_k_2] = each_v_2
+            mapping = {}
+            for each_k_3, each_v_3 in body["metadata"].items():
+                if each_v_3 is not None:
+                    mapping[each_k_3] = str(each_v_3)
             flat.update(
-                {k: str(v) for k, v in body["metadata"].items() if v is not None},
+                mapping,
             )
             with image.open("rb") as handle:
+                data = {}
+                for each_k, each_v in flat.items():
+                    data[each_k] = str(each_v)
                 response = client.submit(
-                    VIDEOS,
-                    data={k: str(v) for k, v in flat.items()},
+                    families_constants().videos,
+                    data=data,
                     files={"input_reference": (image.name, handle)},
                 )
         else:
-            response = client.submit(VIDEOS, json=body)
-        task_id = parsed(response, VeoTask, PROVIDER).own_id
+            response = client.submit(families_constants().videos, json=body)
+        task_id = parsed(response, VeoTask, apiyi_constants().provider).own_id
         if not task_id:
             logger.error(
                 "apiyi %s answered 200 without a task id (job %s): %s",
@@ -139,31 +142,47 @@ class Veo(Family):
                 job,
                 response.text[:2000],
             )
-            msg = f"{PROVIDER}: {spec.model_id} answered without a task id"
+            msg = (
+                f"{apiyi_constants().provider}: {spec.model_id} answered without a "
+                "task id"
+            )
             raise ProviderUnavailableError(msg)
         logger.info("apiyi %s task %s (job %s)", spec.model_id, task_id, job)
         return task_id
 
+    @override
     def status(self, client: ApiyiClient, task_id: str) -> TaskState:
-        response = client.call("GET", f"{VIDEOS}/{task_id}", refused_read)
-        task = parsed(response, VeoTask, PROVIDER)
+        response = client.call(
+            "GET",
+            f"{families_constants().videos}/{task_id}",
+            refused_read,
+        )
+        task = parsed(response, VeoTask, apiyi_constants().provider)
         state = task.status.lower()
-        if state == COMPLETED:
-            url = task.video_url or f"{_base()}{VIDEOS}/{task_id}{CONTENT}"
-            return TaskState(state="done", urls=[url])
+        if state == families_constants().completed:
+            paths = families_constants()
+            url = task.video_url or f"{_base()}{paths.videos}/{task_id}{paths.content}"
+            return TaskState(state=TaskStatus.DONE, urls=[url])
         if state in PENDING:
-            return TaskState(state="pending")
+            return TaskState(state=TaskStatus.PENDING)
         if state in FAILED:
             logger.info("apiyi veo %s %s: %s", task_id, state, task.failure)
-            return TaskState(state="failed", error=task.failure)
-        msg = f"{PROVIDER}: task {task_id} answered status {task.status!r}"
+            return TaskState(state=TaskStatus.FAILED, error=task.failure)
+        msg = (
+            f"{apiyi_constants().provider}: task {task_id} answered "
+            f"status {task.status!r}"
+        )
         raise ProviderUnavailableError(msg)
 
+    @override
     def download(self, client: ApiyiClient, url: str, dest: Path) -> Path | None:
-        if not (url.startswith(f"{_base()}{VIDEOS}/") and url.endswith(CONTENT)):
+        if not (
+            url.startswith(f"{_base()}{families_constants().videos}/")
+            and url.endswith(families_constants().content)
+        ):
             return None
         path = url.removeprefix(_base())
-        for attempt in range(_CONTENT_TRIES):
+        for attempt in range(families_constants().content_tries):
             try:
                 response = client.call(
                     "GET",
@@ -172,9 +191,9 @@ class Veo(Family):
                     timeout=settings.aigen.download_timeout_s,
                 )
             except ProviderError:
-                if attempt == _CONTENT_TRIES - 1:
+                if attempt == families_constants().content_tries - 1:
                     raise
-                time.sleep(_CONTENT_WAIT_S)
+                time.sleep(families_constants().content_wait_s)
                 continue
             dest.write_bytes(response.content)
             return dest

@@ -1,11 +1,21 @@
 # Copyright (C) 2026 jpkrajewski
 
 from collections.abc import Callable, Mapping
+from datetime import datetime
 from typing import Any, Self
 from urllib.parse import urlencode
 lazy from datetime import date
 
-from pydantic import BaseModel, Field, HttpUrl, JsonValue, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    JsonValue,
+    field_validator,
+    model_validator,
+)
 
 from ofmhelpers.db.short_links.catalog import (
     DayStat,
@@ -23,7 +33,8 @@ from ofmhelpers.db.short_links.schema import (
     SelectedLinks,
     ctr,
 )
-from ofmhelpers.db.tracked_accounts.schema import NO_CREATOR, CreatorName, SortOrder
+from ofmhelpers.db.tracked_accounts.constants import tracked_accounts_constants
+from ofmhelpers.db.tracked_accounts.schema import CreatorName, SortOrder
 
 
 class ShortLink(BaseModel):
@@ -43,7 +54,7 @@ class ShortLink(BaseModel):
     adult: bool | None = None
     error: str | None = None
     created_at: float
-    days: list[DayStat] = []
+    days: list[DayStat] = Field(default_factory=list)
 
     @property
     def provider_label(self) -> str:
@@ -61,11 +72,15 @@ class ShortLink(BaseModel):
 
     @property
     def busy(self) -> bool:
-        return self.status in ("creating", "deleting")
+        return self.status in (LinkStatus.CREATING, LinkStatus.DELETING)
 
     def _in(self, days: int, today: date | None) -> list[DayStat]:
         start = LinkPeriod(days=days).start(today)
-        return [d for d in self.days if d.day >= start]
+        items: list[DayStat] = []
+        for day in self.days:
+            if day.day >= start:
+                items.append(day)
+        return items
 
     def views(self, days: int, today: date | None = None) -> int:
         return sum(d.views for d in self._in(days, today))
@@ -106,7 +121,11 @@ class LinkQuery(BaseModel):
     @classmethod
     def _blank_is_unset(cls, data: JsonValue) -> JsonValue:
         if isinstance(data, Mapping):
-            return {k: v for k, v in data.items() if v != ""}
+            mapping = {}
+            for k, v in data.items():
+                if v != "":
+                    mapping[k] = v
+            return mapping
         return data
 
     def matches(self, link: ShortLink) -> bool:
@@ -115,7 +134,7 @@ class LinkQuery(BaseModel):
             f"{link.address} {link.destination} {link.account_handle or ''} "
             f"{link.creator or ''}"
         ).lower()
-        if self.creator == NO_CREATOR:
+        if self.creator == tracked_accounts_constants().no_creator:
             creator_ok = link.creator is None
         else:
             creator_ok = not self.creator or link.creator == self.creator
@@ -149,8 +168,14 @@ class LinkQuery(BaseModel):
         if self.sort == LinkSort.NEWEST:
             return links if reverse else links[::-1]
         key = keys[self.sort]
-        known = [x for x in links if key(x) is not None]
-        unknown = [x for x in links if key(x) is None]
+        known = []
+        for link in links:
+            if key(link) is not None:
+                known.append(link)
+        unknown = []
+        for each_x in links:
+            if key(each_x) is None:
+                unknown.append(each_x)
         return sorted(known, key=key, reverse=reverse) + unknown
 
     def link(
@@ -162,9 +187,10 @@ class LinkQuery(BaseModel):
         data["page"] = 1
         data.update(changes or {})
         defaults = LinkQuery().model_dump(mode="json")
-        params = {
-            k: v for k, v in data.items() if v not in (None, "") and v != defaults[k]
-        }
+        params = {}
+        for k, v in data.items():
+            if v not in (None, "") and v != defaults[k]:
+                params[k] = v
         return path + (f"?{urlencode(params)}" if params else "")
 
 
@@ -280,15 +306,29 @@ class AssignLinkCreator(SelectedLinks):
 
 
 class SelfLink(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     remote_id: str | None = None
     slug: str
     domain: str
     url: str
     destination: str
-    active: bool
+    active: bool = Field(validation_alias=AliasChoices("active", "status"))
     adult: bool | None = None
     created_at: float | None = None
+
+    @field_validator("active", mode="before")
+    @classmethod
+    def _active(cls, value: str | int) -> bool:
+        return value is True or value == LinkStatus.ACTIVE
+
+    @field_validator("created_at", mode="before")
+    @classmethod
+    def _epoch(cls, value: datetime | float | None) -> float | None:
+        if isinstance(value, datetime):
+            return value.timestamp()
+        return value
 
     def as_remote(self) -> RemoteLink:
         return RemoteLink.model_validate(self.model_dump(exclude={"id"}))

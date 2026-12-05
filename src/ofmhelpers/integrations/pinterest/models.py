@@ -1,10 +1,23 @@
 # Copyright (C) 2026 jpkrajewski
 
+from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-UPLOADED = "succeeded"
+
+class UploadStatus(StrEnum):
+    REGISTERED = "registered"
+    PROCESSING = "processing"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    UNKNOWN = ""
+
+
+class ResourceStatus(StrEnum):
+    SUCCESS = "success"
+    FAILURE = "failure"
+    UNKNOWN = ""
 
 
 class ResourceError(BaseModel):
@@ -18,10 +31,18 @@ class ResourceError(BaseModel):
 class ResourceResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    status: str = ""
+    status: ResourceStatus = ResourceStatus.UNKNOWN
     message: str = ""
     data: Any = None
     error: ResourceError | None = None
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _unlisted_is_unknown(cls, value: str) -> ResourceStatus:
+        try:
+            return ResourceStatus(value)
+        except ValueError:  # silent: a status Pinterest added since reads as unknown
+            return ResourceStatus.UNKNOWN
 
 
 class Envelope(BaseModel):
@@ -57,17 +78,26 @@ class UploadState(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     upload_id: str
-    status: str = ""
+    status: UploadStatus = UploadStatus.UNKNOWN
     signature: str | None = None
     failure_code: int | str | None = None
 
+    @field_validator("status", mode="before")
+    @classmethod
+    def _unlisted_is_unknown(cls, value: str) -> UploadStatus:
+        try:
+            return UploadStatus(value)
+        except ValueError:  # silent: a status Pinterest added since reads as unknown
+            return UploadStatus.UNKNOWN
+
     @property
     def done(self) -> bool:
-        return self.status == UPLOADED and bool(self.signature)
+        return self.status is UploadStatus.SUCCEEDED and bool(self.signature)
 
     @property
     def failed(self) -> bool:
-        return self.status == "failed" or self.failure_code not in (None, 0, "")
+        failed = self.status is UploadStatus.FAILED
+        return failed or self.failure_code not in (None, 0, "")
 
 
 class Media(BaseModel):
@@ -159,25 +189,33 @@ class PinCreate(BaseModel):
 
     @classmethod
     def of(cls, draft: PinDraft, tracking_id: str) -> PinCreate:
-        m = draft.media
-        if m.video:
-            block = _Block(tracking_id=tracking_id, type=3, video_signature=m.signature)
+        media = draft.media
+        if media.video:
+            block = _Block(
+                tracking_id=tracking_id,
+                type=3,
+                video_signature=media.signature,
+            )
         else:
-            block = _Block(tracking_id=tracking_id, type=2, image_signature=m.signature)
+            block = _Block(
+                tracking_id=tracking_id,
+                type=2,
+                image_signature=media.signature,
+            )
         story = _Story(
             metadata=_StoryMeta(
                 pin_title=draft.title,
-                pin_image_signature=m.cover_signature or m.signature,
-                canvas_aspect_ratio=m.width / m.height,
+                pin_image_signature=media.cover_signature or media.signature,
+                canvas_aspect_ratio=media.width / media.height,
             ),
             pages=[
                 _Page(
                     blocks=[block],
                     clips=[
                         _Clip(
-                            clip_type=1 if m.video else 0,
-                            source_media_height=m.height,
-                            source_media_width=m.width,
+                            clip_type=1 if media.video else 0,
+                            source_media_height=media.height,
+                            source_media_width=media.width,
                         ),
                     ],
                 ),

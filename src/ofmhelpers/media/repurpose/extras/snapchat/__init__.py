@@ -5,47 +5,39 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from ofmhelpers.config import settings
-
-BAR_H = 0.0500
-BAR_CENTER = 0.70
-BAR_ALPHA = 0.61
-TEXT_BBOX_H = 0.0229
-_FONT_BBOX_RATIO = 0.94
-
-_FONT_ENV = "OFM_SNAPCHAT_FONT"
-_FONT_CANDIDATES = (
-    r"C:\Windows\Fonts\arial.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-)
+from ofmhelpers.media.repurpose.extras.snapchat.constants import snapchat_constants
 
 
 def find_font() -> str:
     chosen = settings.repurpose.snapchat_font
     if chosen and Path(chosen).is_file():
         return chosen
-    for candidate in _FONT_CANDIDATES:
+    for candidate in snapchat_constants().font_candidates:
         if Path(candidate).is_file():
             return candidate
     msg = (
-        f"no caption font found; set {_FONT_ENV} "
-        f"(looked at: {', '.join(_FONT_CANDIDATES)})"
+        f"no caption font found; set {snapchat_constants().font_env} "
+        f"(looked at: {', '.join(snapchat_constants().font_candidates)})"
     )
     raise FileNotFoundError(msg)
 
 
 def render(text: str, size: tuple[int, int], path: Path) -> Path:
     w, h = size
-    bar_h = round(BAR_H * h)
-    bar_y0 = round(BAR_CENTER * h - bar_h / 2)
+    bar_h = round(snapchat_constants().bar_h * h)
+    bar_y0 = round(snapchat_constants().bar_center * h - bar_h / 2)
     layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
     draw.rectangle(
         [0, bar_y0, w, bar_y0 + bar_h],
-        fill=(0, 0, 0, round(BAR_ALPHA * 255)),
+        fill=(0, 0, 0, round(snapchat_constants().bar_alpha * 255)),
     )
-    font = ImageFont.truetype(find_font(), round(TEXT_BBOX_H * h / _FONT_BBOX_RATIO))
+    font = ImageFont.truetype(
+        find_font(),
+        round(
+            snapchat_constants().text_bbox_h * h / snapchat_constants().font_bbox_ratio,
+        ),
+    )
     bbox = draw.textbbox((0, 0), text, font=font)
     tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
     draw.text(

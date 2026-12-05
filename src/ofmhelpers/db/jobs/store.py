@@ -2,27 +2,27 @@
 
 import logging
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Collection
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.downloads import store as downloads
 from ofmhelpers.db.downloads.schema import RemovedFile
 from ofmhelpers.db.jobs.repository import JobRepository
 from ofmhelpers.db.jobs.schema import (
-    Created,
+    GalleryFilter,
     GalleryJobs,
     Job,
     JobCount,
     JobHeader,
     JobPage,
     JobParams,
-    JobPreview,
-    JobStatus,
     Named,
+    PageFilter,
     RecordedJob,
     ResultFile,
     SessionSpan,
@@ -31,7 +31,8 @@ from ofmhelpers.db.jobs.schema import (
     UserDay,
 )
 from ofmhelpers.db.users.store import agency_id, get_user
-lazy from ofmhelpers.db.jobs.schema import JobCost, JobMeta
+lazy from ofmhelpers.db.documents.jobs import JobMeta, JobPreview
+lazy from ofmhelpers.db.jobs.schema import JobCost
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,11 @@ def _user_ids(actors: Readers) -> list[int] | None:
     if actors is None:
         return None
     named = [actors] if isinstance(actors, str) else actors
-    return sorted({int(a) for a in named if a.isdecimal()})
+    unique_ints = set()
+    for named_item in named:
+        if named_item.isdecimal():
+            unique_ints.add(int(named_item))
+    return sorted(unique_ints)
 
 
 def create_job(
@@ -81,26 +86,6 @@ def log_event(
     )
 
 
-type Runner = Callable[..., None]
-
-
-@lru_cache(maxsize=1)
-def _runners() -> list[Runner]:
-    return []
-
-
-def register_runner(runner: Runner) -> None:
-    _runners()[:] = [runner]
-
-
-def run_job(job_id: str, fn: Callable[..., Any], kwargs: dict[str, Any]) -> None:
-    runners = _runners()
-    if not runners:
-        msg = "no job runner registered: import ofmhelpers.features.jobs.runner"
-        raise RuntimeError(msg)
-    runners[0](job_id, fn, kwargs)
-
-
 def task_of(job_id: str) -> JobHeader | None:
     job = _repository().get(job_id)
     return JobHeader(task=job.task, actor=job.actor) if job else None
@@ -110,11 +95,15 @@ def finish_job(
     job_id: str,
     result: JsonValue | BaseModel | list[BaseModel],
 ) -> None:
-    _repository().update_status(job_id, "done", result=_stored(result), error=None)
+    stored = _stored(result)
+    if stored is None:
+        _repository().mark_done(job_id)
+        return
+    _repository().finish(job_id, stored)
 
 
 def record_failure(job_id: str, error: str) -> None:
-    _repository().update_status(job_id, "failed", error=error)
+    _repository().fail(job_id, error)
 
 
 def keep_execution(job_id: str, execution: JsonValue) -> None:
@@ -122,12 +111,7 @@ def keep_execution(job_id: str, execution: JsonValue) -> None:
 
 
 def keep_cost(job_id: str, meta: JobMeta, cost: JobCost) -> None:
-    _repository().set_cost(
-        job_id,
-        meta.model_dump(mode="json", include={"generations"}),
-        cost.usd,
-        cost.estimated,
-    )
+    _repository().set_cost(job_id, meta, cost)
 
 
 def add_recorded(rows: list[RecordedJob]) -> None:
@@ -171,7 +155,10 @@ def _stored(result: JsonValue | BaseModel | list[BaseModel]) -> JsonValue:
         return result.model_dump(mode="json")
     if not isinstance(result, list):
         return result
-    return [_stored_entry(item) for item in result]
+    _stored_entrys = []
+    for item in result:
+        _stored_entrys.append(_stored_entry(item))
+    return _stored_entrys
 
 
 def _stored_entry(item: JsonValue | BaseModel) -> JsonValue:
@@ -203,17 +190,17 @@ def reopen_settled(job_id: str) -> bool:
 
 
 def reopen_job(job_id: str) -> None:
-    _repository().update_status(job_id, "running", error=None)
+    _repository().reopen(job_id)
 
 
 def drop_job(job_id: str, reason: str) -> None:
     logger.info("job %s dropped: %s", job_id, reason)
-    _repository().update_status(job_id, "failed", error=reason)
+    _repository().fail(job_id, reason)
 
 
 def fail_job(job_id: str, error: str) -> None:
     logger.error("job %s failed: %s", job_id, error)
-    _repository().update_status(job_id, "failed", error=error)
+    _repository().fail(job_id, error)
 
 
 def get_job(job_id: str, actor: Readers = None) -> Job | None:
@@ -225,7 +212,7 @@ def get_job(job_id: str, actor: Readers = None) -> Job | None:
 
 
 def set_job_preview(job_id: str, preview: JobPreview) -> None:
-    _repository().set_preview(job_id, preview.model_dump())
+    _repository().set_preview(job_id, preview)
 
 
 def history() -> list[Job]:
@@ -237,40 +224,36 @@ def list_jobs() -> list[Job]:
 
 
 def list_finished_jobs() -> list[Job]:
-    return [job for job in history() if job.status == "done"]
+    jobs_2: list[Job] = []
+    for job in history():
+        if job.status is JobStatus.DONE:
+            jobs_2.append(job)
+    return jobs_2
 
 
-def list_jobs_page(  # noqa: PLR0913, PLR0917
+def list_jobs_page(
     tasks: set[str],
     offset: int,
     limit: int,
     actor: Readers = None,
-    status: str | None = None,
-    hidden: bool | None = None,  # noqa: FBT001
-    by_use: bool = False,  # noqa: FBT001, FBT002
-    created: Created | None = None,
-    not_uploaded: bool = False,  # noqa: FBT001, FBT002
+    filters: PageFilter | None = None,
 ) -> JobPage:
-    span = created or Created()
-    if not_uploaded:
+    chosen = filters or PageFilter()
+    if chosen.not_uploaded:
         page = _repository().page_not_uploaded(
             tuple(sorted(tasks)),
             _user_ids(actor),
             offset,
             limit,
-            hidden,
-            span.since,
-            span.until,
+            chosen,
         )
-    elif by_use:
+    elif chosen.by_use:
         page = _repository().page_by_use(
             tuple(sorted(tasks)),
             _user_ids(actor),
             offset,
             limit,
-            hidden,
-            span.since,
-            span.until,
+            chosen,
         )
     else:
         page = _repository().list_page(
@@ -278,10 +261,7 @@ def list_jobs_page(  # noqa: PLR0913, PLR0917
             _user_ids(actor),
             offset,
             limit,
-            status,
-            hidden,
-            span.since,
-            span.until,
+            chosen,
         )
     return JobPage(jobs=_visible(page.jobs), total=page.total)
 
@@ -307,30 +287,21 @@ def list_creator_jobs_page(
     return JobPage(jobs=_visible(page.jobs), total=page.total)
 
 
-def gallery_page(  # noqa: PLR0913, PLR0917
+def gallery_page(
     tasks: set[str],
     offset: int,
     limit: int,
     actor: Readers,
-    hidden: bool | None,  # noqa: FBT001
-    reader: int | None = None,
-    by_use: bool = False,  # noqa: FBT001, FBT002
-    created: Created | None = None,
-    not_uploaded: bool = False,  # noqa: FBT001, FBT002
+    gallery: GalleryFilter,
 ) -> GalleryJobs:
-    page = list_jobs_page(
-        tasks,
-        offset,
-        limit,
-        actor,
-        hidden=hidden,
-        by_use=by_use,
-        created=created,
-        not_uploaded=not_uploaded,
-    )
+    reader = gallery.reader
+    page = list_jobs_page(tasks, offset, limit, actor, gallery.filters)
     next_offset = offset + limit
+    jobs_2 = []
+    for job in page.jobs:
+        jobs_2.append(_signed(job, reader))
     return GalleryJobs(
-        jobs=[_signed(job, reader) for job in page.jobs],
+        jobs=jobs_2,
         next_offset=next_offset if next_offset < page.total else None,
     )
 
@@ -426,7 +397,7 @@ def count_hidden_jobs(tasks: set[str], actor: str | Collection[str]) -> int:
     return _repository().count_hidden(tuple(sorted(tasks)), _user_ids(actor) or [])
 
 
-def hide_job(job_id: str, actor: Readers, hidden: bool) -> Job | None:  # noqa: FBT001
+def hide_job(job_id: str, actor: Readers, *, hidden: bool) -> Job | None:
     job = get_job(job_id, actor)
     if job is None or hidden == (job.hidden_at is not None):
         return job
@@ -441,12 +412,15 @@ def job_counts(tasks: set[str]) -> list[JobCount]:
 
 
 def _removed(jobs: list[Job]) -> list[RemovedFile]:
-    grouped = [job.id for job in jobs if job.status == "done" and job.is_grouped]
+    grouped = []
+    for job in jobs:
+        if job.status is JobStatus.DONE and job.is_grouped:
+            grouped.append(job.id)
     return downloads.removed_in(grouped)
 
 
 def _without_missing(job: Job, removed: list[RemovedFile]) -> Job | None:
-    if job.status != "done" or not (job.result_files() or job.is_grouped):
+    if job.status is not JobStatus.DONE or not (job.result_files() or job.is_grouped):
         return job
     kept = _live_entries(job, removed)
     if kept == job.result:
@@ -483,11 +457,11 @@ def _heal(jobs: list[Job]) -> list[Job]:
 def _live_entries(job: Job, removed: list[RemovedFile]) -> list[JsonValue]:
     if not job.is_grouped:
         entries = job.result if isinstance(job.result, list) else []
-        return [
-            entry
-            for entry, f in zip(entries, job.result_files(), strict=True)
-            if f.path is None or Path(f.path).is_file()
-        ]
+        entrys: list[JsonValue] = []
+        for each_entry, f in zip(entries, job.result_files(), strict=True):
+            if f.path is None or Path(f.path).is_file():
+                entrys.append(each_entry)
+        return entrys
 
     kept = []
     position = 0
@@ -503,4 +477,7 @@ def _live_entries(job: Job, removed: list[RemovedFile]) -> list[JsonValue]:
             kept.append(entry)
         elif not entry.success:
             kept.append(entry)
-    return [e.model_dump(mode="json") for e in kept]
+    model_dump_results: list[JsonValue] = []
+    for kept_item in kept:
+        model_dump_results.append(kept_item.model_dump(mode="json"))
+    return model_dump_results

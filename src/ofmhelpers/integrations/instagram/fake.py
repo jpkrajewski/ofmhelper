@@ -5,25 +5,20 @@ import threading
 import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Self, override
 from urllib.parse import parse_qs, urlsplit
 lazy from collections.abc import Mapping
 
 import requests
 from pydantic import BaseModel, ConfigDict, Field
 
+from ofmhelpers.integrations.instagram.constants import instagram_constants
 from ofmhelpers.integrations.instagram.models import GLOBAL_CDN_HOST
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
 
-HOST = "www.instagram.com"
 CDN = f"https://{GLOBAL_CDN_HOST}/fake"
-_ID_EPOCH_MS = 1314220021721
-_ID_TIME_SHIFT = 23
-_LSD = "fake-lsd-token"
-_ACTOR = "17841400000000000"
 _DATA = Path(__file__).with_name("fake_profiles.json")
-_SLOW_DOWN = "Please wait a few minutes before you try again."
 
 
 class FakeReel(BaseModel):
@@ -77,13 +72,24 @@ class FakeRow(BaseModel):
     def pinned_by(self) -> list[str] | None:
         return [self.owner_pk] if self.reel.pinned else None
 
+    @property
+    def manifest(self) -> str:
+        return f'<MPD mediaPresentationDuration="PT{self.reel.duration_s}S"></MPD>'
+
     def video_node(self) -> FakeVideoNode:
         return FakeVideoNode(
             video_versions=[FakeVideoVersion(url=self.video)],
-            video_dash_manifest=(
-                f'<MPD mediaPresentationDuration="PT{self.reel.duration_s}S"></MPD>'
-            ),
+            video_dash_manifest=self.manifest,
             taken_at=self.taken_at,
+        )
+
+    def timeline_node(self) -> _TimelineNode:
+        return _TimelineNode(
+            video_versions=[FakeVideoVersion(url=self.video)],
+            video_dash_manifest=self.manifest,
+            taken_at=self.taken_at,
+            code=self.code,
+            timeline_pinned_user_ids=self.pinned_by,
         )
 
 
@@ -92,8 +98,10 @@ def reel_code(username: str, index: int) -> str:
 
 
 def _pk(posted_at: float, profile: int, reel: int) -> str:
-    ms = int(posted_at * 1000) - _ID_EPOCH_MS
-    return str((ms << _ID_TIME_SHIFT) | (profile << 8) | reel)
+    posted_ms = int(posted_at * 1000) - instagram_constants().id_epoch_ms
+    return str(
+        (posted_ms << instagram_constants().id_time_shift) | (profile << 8) | reel,
+    )
 
 
 class _Page(BaseModel):
@@ -223,8 +231,14 @@ class _ErrorBody(BaseModel):
 class FakeInstagram:
     def __init__(self) -> None:
         data = _Dataset.model_validate_json(_DATA.read_text(encoding="utf-8"))
-        self.profiles = {p.username: p for p in data.profiles}
-        self._order = [p.username for p in data.profiles]
+        profiles_2 = {}
+        for profile in data.profiles:
+            profiles_2[profile.username] = profile
+        self.profiles = profiles_2
+        _order = []
+        for each_p in data.profiles:
+            _order.append(each_p.username)
+        self._order = _order
         self._now = time.time()
         self.proxy_modes: dict[str, str] = {}
         self.calls: list[tuple[str, str, str]] = []
@@ -244,7 +258,7 @@ class FakeInstagram:
                     taken_at=int(posted),
                 ),
             )
-        rows.sort(key=lambda r: (not r.reel.pinned, -r.taken_at))
+        rows.sort(key=lambda row_item: (not row_item.reel.pinned, -row_item.taken_at))
         return rows
 
     def _by_pk(self, pk: str) -> FakeProfile | None:
@@ -270,13 +284,15 @@ class FakeInstagram:
         if profile is None or banned:
             return FakeReply.text('<html><script>"lsd":"x"</script></html>')
         login = (
-            f'"actorID":"{_ACTOR}","DTSGInitialData",[],{{"token":"fake-dtsg"}}'
+            f'"actorID":"{instagram_constants().actor}","DTSGInitialData",[],{{"token"'
+            ':"fake-dtsg"}'
             if logged_in
             else '"actorID":null'
         )
         return FakeReply.text(
             f'<html><script>{{"profile_id":"{profile.pk}"}} '
-            f'["LSD",[],{{"token":"{_LSD}"}}] {login} "pageID":"profilePage"'
+            f'["LSD",[],{{"token":"{instagram_constants().lsd}"}}] {login} '
+            '"pageID":"profilePage"'
             "</script></html>",
         )
 
@@ -328,20 +344,23 @@ class FakeInstagram:
     def _clips(self, variables: dict[str, Any]) -> _ClipsBody:
         rows = self._visible_rows(self._by_pk(str(variables.get("id") or "")))
         page = _page(rows, variables)
-        edges = [
-            _ClipEdge(
-                node=_ClipNode(
-                    media=_ClipMedia(
-                        pk=r.pk,
-                        code=r.code,
-                        play_count=r.reel.views,
-                        image_versions2=_Images(candidates=[_Image(url=r.thumb)]),
-                        clips_tab_pinned_user_ids=r.pinned_by,
+        edges = []
+        for row_item in page.rows:
+            edges.append(
+                _ClipEdge(
+                    node=_ClipNode(
+                        media=_ClipMedia(
+                            pk=row_item.pk,
+                            code=row_item.code,
+                            play_count=row_item.reel.views,
+                            image_versions2=_Images(
+                                candidates=[_Image(url=row_item.thumb)],
+                            ),
+                            clips_tab_pinned_user_ids=row_item.pinned_by,
+                        ),
                     ),
                 ),
             )
-            for r in page.rows
-        ]
         return _ClipsBody(
             data=_ClipsData(
                 clips_user=_ClipsUser(
@@ -353,16 +372,9 @@ class FakeInstagram:
     def _timeline(self, variables: dict[str, Any]) -> _TimelineBody:
         rows = self._visible_rows(self.profiles.get(str(variables.get("username"))))
         page = _page(rows, variables)
-        edges = [
-            _TimelineEdge(
-                node=_TimelineNode(
-                    **r.video_node().model_dump(),
-                    code=r.code,
-                    timeline_pinned_user_ids=r.pinned_by,
-                ),
-            )
-            for r in page.rows
-        ]
+        edges: list[_TimelineEdge] = []
+        for row in page.rows:
+            edges.append(_TimelineEdge(node=row.timeline_node()))
         return _TimelineBody(
             data=_TimelineData(
                 xdt_api__v1__feed__user_timeline_graphql_connection=_Connection[
@@ -410,10 +422,10 @@ class FakeInstagram:
             msg = f"fake: proxy {proxy} timed out"
             raise requests.exceptions.ConnectTimeout(msg, request=request)
         if mode == "rate_limited":
-            return FakeReply.text(_SLOW_DOWN, 429)
+            return FakeReply.text(instagram_constants().slow_down, 429)
         return None
 
-    def handle(  # noqa: PLR0911
+    def handle(
         self,
         request: requests.PreparedRequest,
         proxies: Mapping[str, str],
@@ -430,10 +442,13 @@ class FakeInstagram:
         logged_in = "sessionid=" in (request.headers.get("Cookie") or "")
         if request.method == "POST" and url.path in ("/api/graphql", "/graphql/query"):
             if banned:
-                return FakeReply.text(_SLOW_DOWN, 401)
+                return FakeReply.text(instagram_constants().slow_down, 401)
             body = request.body or ""
             text = body.decode() if isinstance(body, bytes) else str(body)
-            return self._graphql({k: v[0] for k, v in parse_qs(text).items()})
+            mapping = {}
+            for k, v in parse_qs(text).items():
+                mapping[k] = v[0]
+            return self._graphql(mapping)
         crawler = "facebookexternalhit" in (request.headers.get("User-Agent") or "")
         match [p for p in url.path.split("/") if p]:
             case ["api", "v1", "media", pk, *_]:
@@ -444,7 +459,8 @@ class FakeInstagram:
                 return self._crawler_page(username, banned=banned)
             case [username]:
                 return self._profile_page(username, banned=banned, logged_in=logged_in)
-        return FakeReply.text("Page not found", 404)
+            case _:
+                return FakeReply.text("Page not found", 404)
 
 
 def cdn_reply(url: str) -> FakeReply:
@@ -465,6 +481,7 @@ def fake_instagram() -> FakeInstagram:
 
 
 class InstagramApiHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -474,6 +491,7 @@ class InstagramApiHandler(FakeHandler):
 
 
 class InstagramCdnHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -484,6 +502,6 @@ class InstagramCdnHandler(FakeHandler):
 
 def routes() -> list[FakeRoute]:
     return [
-        FakeRoute(host=HOST, handler=InstagramApiHandler()),
+        FakeRoute(host=instagram_constants().host, handler=InstagramApiHandler()),
         FakeRoute(host=GLOBAL_CDN_HOST, handler=InstagramCdnHandler()),
     ]

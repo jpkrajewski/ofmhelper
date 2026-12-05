@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 from signin import make_user, sign_in
 from sqlalchemy import func, select
 
-from ofmhelpers.db.jobs.schema import GenerationRecord, JobCost, JobMeta
+from ofmhelpers.db.documents.jobs import GenerationRecord, JobMeta
+from ofmhelpers.db.jobs.schema import JobCost
 from ofmhelpers.db.jobs.store import create_job, get_job, keep_cost
 from ofmhelpers.db.models import JobRow
 from ofmhelpers.db.session import session_scope

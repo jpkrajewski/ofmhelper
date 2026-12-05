@@ -10,6 +10,8 @@ from fastapi import HTTPException, UploadFile
 
 from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.features.assets import ref_usage
+from ofmhelpers.features.assets.cards import AssetFile
+from ofmhelpers.features.refusals import AssetRefusedError
 from ofmhelpers.web.routers.task_helpers import (
     asset_card,
     build_ordered_paths,
@@ -125,7 +127,7 @@ def test_build_ordered_paths_mixed_manifest_preserves_order(tmp_path):
 def test_build_ordered_paths_refuses_a_malformed_manifest(tmp_path):
     assets_root = tmp_path / "assets"
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AssetRefusedError):
         build_ordered_paths(
             "not json",
             [make_upload("a.png")],
@@ -133,7 +135,6 @@ def test_build_ordered_paths_refuses_a_malformed_manifest(tmp_path):
             user_id=USER,
         )
 
-    assert exc_info.value.status_code == 400
     assert not assets_root.exists()
 
 
@@ -143,20 +144,16 @@ def test_resolve_existing_ref_rejects_path_outside_allowed_root(tmp_path):
     outside_file = tmp_path / "outside.png"
     outside_file.write_bytes(b"x")
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AssetRefusedError):
         resolve_existing_ref(str(outside_file), uploads)
-
-    assert exc_info.value.status_code == 400
 
 
 def test_resolve_existing_ref_rejects_missing_file(tmp_path):
     uploads = tmp_path / "uploads"
     uploads.mkdir()
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AssetRefusedError):
         resolve_existing_ref(str(uploads / "nope.png"), uploads)
-
-    assert exc_info.value.status_code == 400
 
 
 def test_resolve_existing_ref_does_not_write_to_the_store(tmp_path):
@@ -254,25 +251,23 @@ def test_register_generated_asset_is_best_effort_on_a_missing_source(tmp_path):
     assert result is None
 
 
+REMOTE_CLIP = AssetFile(
+    name="clip.mp4",
+    index=0,
+    files_prefix="/kling3/files/abc123",
+    remote_url="https://cdn.kie.ai/x.mp4",
+)
+
+
 def test_asset_card_with_remote_url_points_view_and_download_at_it():
-    card = asset_card(
-        "clip.mp4",
-        0,
-        "/kling3/files/abc123",
-        remote_url="https://cdn.kie.ai/x.mp4",
-    )
+    card = asset_card(REMOTE_CLIP)
 
     assert card.view_url == "https://cdn.kie.ai/x.mp4"
     assert card.download_url == "https://cdn.kie.ai/x.mp4"
 
 
 def test_asset_card_prefers_remote_url_even_when_a_local_path_also_exists():
-    card = asset_card(
-        "clip.mp4",
-        0,
-        "/kling3/files/abc123",
-        remote_url="https://cdn.kie.ai/x.mp4",
-    )
+    card = asset_card(REMOTE_CLIP)
 
     assert card.view_url == "https://cdn.kie.ai/x.mp4"
     assert card.download_url == "https://cdn.kie.ai/x.mp4"

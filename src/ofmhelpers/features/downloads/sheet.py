@@ -11,6 +11,7 @@ from ofmhelpers.cache import get_redis
 from ofmhelpers.config import settings
 from ofmhelpers.db.downloads import store
 from ofmhelpers.db.downloads.schema import SheetQueued
+from ofmhelpers.features.downloads.constants import downloads_constants
 from ofmhelpers.features.refusals import (
     NotFoundError,
     RefusedError,
@@ -23,8 +24,6 @@ lazy from ofmhelpers.features.storage.models import SheetColumn
 lazy from ofmhelpers.features.storage.service import StorageServiceSheet
 
 logger = logging.getLogger(__name__)
-
-BUSY = "Could not start the download. Try again."
 
 
 def today() -> date:
@@ -76,12 +75,12 @@ class Clicker(BaseModel):
             redis = get_redis()
             for link in links:
                 if redis.sadd(key, link):
-                    fresh.append(link)  # noqa: PERF401
+                    fresh.append(link)
             redis.expire(key, settings.downloaders.sheet_claim_s)
         except RedisError as exc:
             logger.warning("sheet links not claimed", exc_info=True)
             self.unclaim(day, fresh)
-            raise TryAgainError(BUSY) from exc
+            raise TryAgainError(downloads_constants().busy) from exc
         return fresh
 
     def unclaim(self, day: date, links: list[str]) -> None:
@@ -132,8 +131,14 @@ class SheetDownloads:
             clicker.wake()
             raise
         mine = store.newest_of(self.links.owner_id, column.links)
-        have = {file.url for file in mine}
-        fresh = clicker.claim(day, [link for link in column.links if link not in have])
+        have = set()
+        for file in mine:
+            have.add(file.url)
+        links_2 = []
+        for link in column.links:
+            if link not in have:
+                links_2.append(link)
+        fresh = clicker.claim(day, links_2)
         answer = SheetQueued(
             day=day,
             new=len(fresh),
@@ -144,7 +149,7 @@ class SheetDownloads:
         if not fresh:
             return answer
         try:
-            job_id = self.links.queue(fresh, {"sheet_date": day.isoformat()})
+            job_id = self.links.queue_sheet_day(fresh, day)
         except Exception:
             clicker.unclaim(day, fresh)
             raise

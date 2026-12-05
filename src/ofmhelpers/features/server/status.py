@@ -2,6 +2,7 @@
 
 import logging
 import time
+from datetime import timedelta
 from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -19,13 +20,16 @@ logger = logging.getLogger(__name__)
 
 
 def duration(seconds: float) -> str:
-    if seconds < 60:  # noqa: PLR2004
+    minute = timedelta(minutes=1).total_seconds()
+    hour = timedelta(hours=1).total_seconds()
+    day = timedelta(days=1).total_seconds()
+    if seconds < minute:
         return f"{seconds:.0f} s"
-    if seconds < 3600:  # noqa: PLR2004
-        return f"{seconds / 60:.0f} min"
-    if seconds < 86400:  # noqa: PLR2004
-        return f"{seconds / 3600:.1f} h"
-    return f"{seconds / 86400:.0f} d"
+    if seconds < hour:
+        return f"{seconds / minute:.0f} min"
+    if seconds < day:
+        return f"{seconds / hour:.1f} h"
+    return f"{seconds / day:.0f} d"
 
 
 def _database() -> int | None:
@@ -37,17 +41,36 @@ def _database() -> int | None:
 
 
 def _jobs() -> list[RunningJob]:
-    who = {str(u.id): u.email for u in list_users()}
+    who = {}
+    for user in list_users():
+        who[str(user.id)] = user.email
     now = time.time()
     jobs = sorted(running_jobs(), key=lambda j: j.created_at)
-    return [
-        RunningJob(
-            task=j.task,
-            who=who.get(j.actor or "", j.actor or "system"),
-            running_s=now - j.created_at,
+    running_jobs_2: list[RunningJob] = []
+    for job in jobs:
+        running_jobs_2.append(
+            RunningJob(
+                task=job.task,
+                who=who.get(job.actor or "", job.actor or "system"),
+                running_s=now - job.created_at,
+            ),
         )
-        for j in jobs
-    ]
+    return running_jobs_2
+
+
+def _queue_problems(queues: list[QueueLoad], wait_warn_s: float) -> list[str]:
+    found: list[str] = []
+    for queue in queues:
+        if queue.waiting and not queue.workers:
+            found.append(
+                f"Queue {queue.name}: {queue.waiting} waiting, no worker running",
+            )
+        elif queue.oldest_wait_s is not None and queue.oldest_wait_s >= wait_warn_s:
+            found.append(
+                f"Queue {queue.name}: {queue.waiting} waiting, first one for "
+                f"{duration(queue.oldest_wait_s)}",
+            )
+    return found
 
 
 def problems(box: Host, queues: list[QueueLoad], jobs: list[RunningJob]) -> list[str]:
@@ -63,15 +86,11 @@ def problems(box: Host, queues: list[QueueLoad], jobs: list[RunningJob]) -> list
         found.append(f"RAM {box.memory.percent:.0f}% used")
     if box.disk.percent >= cfg.warn_percent:
         found.append(f"Disk {box.disk.percent:.0f}% full")
-    for q in queues:
-        if q.waiting and not q.workers:
-            found.append(f"Queue {q.name}: {q.waiting} waiting, no worker running")
-        elif q.oldest_wait_s is not None and q.oldest_wait_s >= cfg.wait_warn_s:
-            found.append(
-                f"Queue {q.name}: {q.waiting} waiting, first one for "
-                f"{duration(q.oldest_wait_s)}",
-            )
-    slow = [j for j in jobs if j.running_s >= cfg.run_warn_s]
+    found.extend(_queue_problems(queues, cfg.wait_warn_s))
+    slow = []
+    for job in jobs:
+        if job.running_s >= cfg.run_warn_s:
+            slow.append(job)
     if slow:
         found.append(
             f"{len(slow)} job{'s' if len(slow) > 1 else ''} running over "

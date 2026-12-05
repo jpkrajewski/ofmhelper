@@ -1,7 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-lazy from collections.abc import Callable
 
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.tracked_accounts.store import untrack
@@ -11,14 +10,11 @@ lazy from ofmhelpers.features.storage.service import StorageServiceFolders
 logger = logging.getLogger(__name__)
 
 
-def _unique(
-    phones: list[Device],
-    wanted: Callable[[Device, DeviceLogin], bool],
-) -> list[DeviceLogin]:
+def _logins_of_accounts(phones: list[Device], wanted: set[int]) -> list[DeviceLogin]:
     seen: dict[int, DeviceLogin] = {}
     for phone in phones:
         for login in phone.logins:
-            if wanted(phone, login):
+            if login.tracked_account_id in wanted:
                 seen.setdefault(login.id, login)
     return list(seen.values())
 
@@ -29,11 +25,10 @@ def remove_accounts(
     folders: StorageServiceFolders,
 ) -> int:
     wanted = set(account_ids)
-    logins = _unique(
-        devices.list_devices(owner),
-        lambda _phone, login: login.tracked_account_id in wanted,
-    )
-    ids = [x.id for x in logins]
+    logins = _logins_of_accounts(devices.list_devices(owner), wanted)
+    ids = []
+    for login_item in logins:
+        ids.append(login_item.id)
     folders.trash_folders(ids)
     for login in devices.phoneless_logins(owner):
         if login.tracked_account_id not in wanted:

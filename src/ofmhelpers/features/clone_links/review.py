@@ -3,9 +3,10 @@
 import logging
 import mimetypes
 import time
+from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-lazy from collections.abc import Callable
+from typing import assert_never
 
 import logfire
 from rq.timeouts import JobTimeoutException
@@ -13,11 +14,8 @@ from rq.timeouts import JobTimeoutException
 from ofmhelpers.cache import enqueue, get_redis
 from ofmhelpers.config import settings
 from ofmhelpers.db.clone_ai_checks import store as clone_ai_checks
-from ofmhelpers.db.clone_ai_checks.schema import (
-    CHECK_FAILED,
-    ReviewReason,
-    ReviewStatus,
-)
+from ofmhelpers.db.clone_ai_checks.constants import clone_ai_checks_constants
+from ofmhelpers.db.clone_ai_checks.schema import ErrorKind, ReviewReason, ReviewStatus
 from ofmhelpers.db.clone_from_links import store
 from ofmhelpers.db.jobs.store import create_job, fail_job, get_job
 from ofmhelpers.features.assets.names import download_name
@@ -35,7 +33,7 @@ from ofmhelpers.integrations.storage import (
     DriveError,
 )
 lazy from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink
-lazy from ofmhelpers.db.drive_folders.schema import DriveFile
+lazy from ofmhelpers.db.documents.drive_folders import DriveFile
 lazy from ofmhelpers.features.clone_links.ai_check import CloneAiCheck
 lazy from ofmhelpers.features.storage.service import StorageService
 lazy from ofmhelpers.integrations.storage import StorageClient
@@ -176,7 +174,7 @@ def _checked(
     except Exception as exc:
         logger.exception("AI check %s raised", review.id)
         span.record_exception(exc)
-        return unanswered(video, CHECK_FAILED)
+        return unanswered(video, clone_ai_checks_constants().check_failed)
 
 
 def _saved(review: CloneFromLink, check: CloneAiCheck) -> int | None:
@@ -219,8 +217,11 @@ def _check(review: CloneFromLink, video: Path, span: logfire.LogfireSpan) -> str
         },
     )
     if check.error:
-        off = check.error_kind in ("quota", "setup") or check.error == CHECK_FAILED
-        span.set_attribute("check_skipped", check.error_kind or "failed")
+        off = (
+            check.error_kind in (ErrorKind.QUOTA, ErrorKind.SETUP)
+            or check.error == clone_ai_checks_constants().check_failed
+        )
+        span.set_attribute("check_skipped", check.error_kind or ErrorKind.FAILED)
         span.set_level("error" if off else "warn")
     logger.info(
         "AI check %s (%s/%s): %s %s%% -> %s%s",
@@ -306,17 +307,17 @@ def _finish(
 
 
 def resume_reviews() -> MappingProxyType[str, str]:
-    s = settings.clone_links
+    clone_links = settings.clone_links
     now = time.time()
     since = now - settings.aigen.resume_max_age_s
     outcomes: dict[str, str] = {}
-    for review in store.cut_off(now - s.review_stale_s):
-        outcomes[f"review {review.id}"] = _guarded(_resume_cut_off, review)
-    for review in store.never_claimed(now - s.review_lost_s):
-        outcomes[f"review {review.id}"] = _guarded(_resume_lost, review)
+    for review in store.cut_off(now - clone_links.review_stale_s):
+        outcomes[f"review {review.id}"] = _guarded(ResumeStep.CUT_OFF, review)
+    for review in store.never_claimed(now - clone_links.review_lost_s):
+        outcomes[f"review {review.id}"] = _guarded(ResumeStep.LOST, review)
     for review in store.failed_since(since):
         if _retryable(review):
-            outcomes[f"review {review.id}"] = _guarded(_resume_failed, review)
+            outcomes[f"review {review.id}"] = _guarded(ResumeStep.FAILED, review)
     for job in store.unreviewed_jobs(CloneLinksTask.RUN, since):
         owner = int(job.actor) if job.actor and job.actor.isdigit() else None
         if owner is None:
@@ -332,9 +333,27 @@ def resume_reviews() -> MappingProxyType[str, str]:
     return MappingProxyType(outcomes)
 
 
-def _guarded(step: Callable[[CloneFromLink], str], review: CloneFromLink) -> str:
+class ResumeStep(StrEnum):
+    CUT_OFF = "cut_off"
+    LOST = "lost"
+    FAILED = "failed"
+
+
+def _resumed(step: ResumeStep, review: CloneFromLink) -> str:
+    match step:
+        case ResumeStep.CUT_OFF:
+            return _resume_cut_off(review)
+        case ResumeStep.LOST:
+            return _resume_lost(review)
+        case ResumeStep.FAILED:
+            return _resume_failed(review)
+        case _:
+            assert_never(step)
+
+
+def _guarded(step: ResumeStep, review: CloneFromLink) -> str:
     try:
-        return step(review)
+        return _resumed(step, review)
     except Exception:
         logger.exception("recovery: review %s not resumed", review.id)
         return "error"

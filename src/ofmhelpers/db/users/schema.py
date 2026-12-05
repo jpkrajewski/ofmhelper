@@ -139,7 +139,7 @@ class SavedKey(BaseModel):
 
 
 class SavedKeys(BaseModel):
-    keys: list[SavedKey] = []
+    keys: list[SavedKey] = Field(default_factory=list)
 
     def get(self, provider: str) -> str:
         return next(

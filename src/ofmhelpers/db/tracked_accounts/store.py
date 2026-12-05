@@ -25,7 +25,11 @@ def _account(row: TrackedAccount) -> TrackedAccount:
 
 def list_accounts(owner: int | None = None) -> list[TrackedAccount]:
     rows = _repository().list_all(settings.accounts.periods_days, owner)
-    return [_account(row) for row in rows if row.platform in platform_names()]
+    _accounts: list[TrackedAccount] = []
+    for row in rows:
+        if row.platform in platform_names():
+            _accounts.append(_account(row))
+    return _accounts
 
 
 def get_account(account_id: int, owner: int | None = None) -> TrackedAccount | None:
@@ -60,7 +64,7 @@ def track(
     revive: bool = True,
 ) -> bool:
     owner = agency_id() if user_id is None else user_id
-    return _repository().add(platform, handle, creator, owner, revive)
+    return _repository().add(platform, handle, creator, owner, revive=revive)
 
 
 def assign_creator(
@@ -102,16 +106,11 @@ def record_scan(
     stats: AccountStats | None,
     error: str | None = None,
 ) -> None:
-    retention = settings.accounts.post_retention_days
     if stats is None:
-        _repository().record_scan(account_id, None, None, [], None, retention, error)
+        _repository().record_failed_scan(account_id, error)
         return
     _repository().record_scan(
         account_id,
-        stats.profile.model_dump(mode="json"),
-        stats.metrics().model_dump(mode="json"),
-        [p.model_dump(mode="json") for p in stats.posts],
-        stats.reach,
-        retention,
-        None,
+        stats,
+        settings.accounts.post_retention_days,
     )

@@ -5,9 +5,11 @@ from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError
 
-from ofmhelpers.db.jobs.schema import GenerationRecord, JobCost
-from ofmhelpers.features.clone_pricing.pricing import UnpricedError, clone_price
-from ofmhelpers.features.clone_pricing.targets import clone_targets
+from ofmhelpers.db.documents.jobs import GenerationRecord, TaskStatus
+from ofmhelpers.db.jobs.schema import JobCost
+from ofmhelpers.features.clone_pricing.errors import UnpricedError
+from ofmhelpers.features.clone_pricing.loaders import clone_targets
+from ofmhelpers.features.clone_pricing.pricing import clone_price
 
 _CENT_PARTS = Decimal("0.0001")
 
@@ -50,10 +52,13 @@ def _clone_estimate(run: _PricedRun) -> float | None:
 
 
 def cost_of(params: dict[str, Any], generations: list[GenerationRecord]) -> JobCost:
-    reported = [g.cost_usd for g in generations if g.cost_usd is not None]
+    reported = []
+    for generation in generations:
+        if generation.cost_usd is not None:
+            reported.append(generation.cost_usd)
     if reported:
         return JobCost(usd=_usd(sum(reported)))
-    made = sum(1 for g in generations if g.state == "done")
+    made = sum(1 for g in generations if g.state == TaskStatus.DONE)
     run = _priced_run(params) if made else None
     estimate = _clone_estimate(run) if run is not None else None
     if run is None or estimate is None:

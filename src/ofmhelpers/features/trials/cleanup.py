@@ -7,9 +7,11 @@ lazy from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.jobs.store import get_job
 from ofmhelpers.features.previews.render import PREVIEW_ERRORS
 from ofmhelpers.features.trials import media
+from ofmhelpers.features.trials.constants import trials_constants
 from ofmhelpers.features.trials.state import (
     FolderState,
     ReelState,
@@ -20,14 +22,12 @@ from ofmhelpers.features.trials.state import (
 
 logger = logging.getLogger(__name__)
 
-_BATCH = 20
-
 
 def _busy(uid: int, job_id: str | None) -> bool:
     if not job_id:
         return False
     job = get_job(job_id, str(uid))
-    return job is not None and job.status == "running"
+    return job is not None and job.status is JobStatus.RUNNING
 
 
 def _old(path: Path, now: float) -> bool:
@@ -87,7 +87,7 @@ def _due(
             if not media.poster_path(copy).is_file():
                 continue
         due[reel.key] = reel.made
-        if len(due) == _BATCH:
+        if len(due) == trials_constants().batch:
             break
     return MappingProxyType(due)
 
@@ -98,7 +98,7 @@ def clean(uid: int, login_id: int, now: float) -> int:
         due = _due(uid, login_id, load(uid, login_id), now)
         batch = _clean_batch(uid, login_id, now, due)
         freed += batch.freed
-        if len(due) < _BATCH or not batch.cleaned:
+        if len(due) < trials_constants().batch or not batch.cleaned:
             return freed
 
 

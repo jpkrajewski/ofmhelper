@@ -4,33 +4,31 @@ import logging
 import os
 from functools import lru_cache
 from http import HTTPStatus
-from typing import Any
-lazy from collections.abc import Mapping
 
 import requests
-from pydantic import ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations import outbound
-from ofmhelpers.integrations.senders.base import SendError
+from ofmhelpers.integrations.senders.telegram.errors import (
+    TelegramError,
+    TelegramMovedError,
+)
 from ofmhelpers.integrations.senders.telegram.models import (
     Bot,
+    BotInProcess,
     Chat,
+    DeleteMessage,
+    GetMe,
+    GetUpdates,
     Message,
     Reply,
+    SendMessage,
     Update,
+    UpdateId,
 )
 
 logger = logging.getLogger(__name__)
-
-
-class TelegramError(SendError): ...
-
-
-class TelegramMovedError(TelegramError):
-    def __init__(self, message: str, chat_id: str) -> None:
-        super().__init__(message, permanent=True)
-        self.chat_id = chat_id
 
 
 class TelegramClient:
@@ -40,55 +38,50 @@ class TelegramClient:
         self._session = outbound.mount(requests.Session())
 
     def me(self) -> Bot:
-        return Bot.model_validate(self._call("getMe", {}).result)
+        return Bot.model_validate(self._call("getMe", GetMe()).result)
 
     def send_message(self, chat_id: str, text: str) -> Message:
-        return Message.model_validate(
-            self._call(
-                "sendMessage",
-                {
-                    "chat_id": chat_id,
-                    "text": text,
-                    "link_preview_options": {"is_disabled": True},
-                },
-            ).result,
-        )
+        sent = self._call("sendMessage", SendMessage(chat_id=chat_id, text=text))
+        return Message.model_validate(sent.result)
 
     def delete_message(self, chat_id: str, message_id: int) -> None:
-        self._call("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+        self._call(
+            "deleteMessage",
+            DeleteMessage(chat_id=chat_id, message_id=message_id),
+        )
 
     def chats(self) -> list[Chat]:
-        updates = [
-            Update.model_validate(u) for u in self._call("getUpdates", {}).result
-        ]
-        found = {u.chat.id: u.chat for u in updates if u.chat is not None}
+        found: dict[int, Chat] = {}
+        for raw in self._call("getUpdates", GetUpdates()).result:
+            chat = Update.model_validate(raw).chat
+            if chat is not None:
+                found[chat.id] = chat
         return list(found.values())
 
     def updates(self, offset: int | None, wait_s: float) -> list[Update]:
-        payload: dict[str, Any] = {
-            "timeout": int(wait_s),
-            "allowed_updates": ["message", "channel_post"],
-        }
-        if offset is not None:
-            payload["offset"] = offset
-        found = self._call("getUpdates", payload, extra_wait_s=wait_s)
+        asked = GetUpdates(
+            timeout=int(wait_s),
+            allowed_updates=["message", "channel_post"],
+            offset=offset,
+        )
+        found = self._call("getUpdates", asked, extra_wait_s=wait_s)
         return [read for raw in found.result if (read := _update(raw)) is not None]
 
     def _call(
         self,
         method: str,
-        payload: dict[str, Any],
+        payload: BaseModel,
         extra_wait_s: float = 0,
     ) -> Reply:
         try:
             response = self._session.post(
                 f"{self._base}/{method}",
-                json=payload,
+                json=payload.model_dump(exclude_none=True),
                 timeout=settings.telegram.timeout_s + extra_wait_s,
             )
         except requests.RequestException as exc:
             reason = str(exc).replace(self._token, "<token>")
-            msg = f"Telegram {method} failed: {type(exc).__name__}: {reason}"
+            msg = f"Telegram {method} failed: {reason}"
             logger.warning("%s", msg)
             raise TelegramError(msg) from None
         try:
@@ -101,15 +94,20 @@ class TelegramClient:
         return reply
 
 
-def _update(raw: Mapping[str, Any]) -> Update | None:
+def _update(raw: JsonValue) -> Update | None:
     try:
         return Update.model_validate(raw)
     except ValidationError:  # silent: the error quotes someone's words
-        update_id = raw.get("update_id") if isinstance(raw, dict) else None
-        if not isinstance(update_id, int):
-            return None
-        logger.warning("telegram update %s unreadable, skipped", update_id)
-        return Update(update_id=update_id)
+        return _skipped(raw)
+
+
+def _skipped(raw: JsonValue) -> Update | None:
+    try:
+        update_id = UpdateId.model_validate(raw).update_id
+    except ValidationError:  # silent: not even an update id to skip by
+        return None
+    logger.warning("telegram update %s unreadable, skipped", update_id)
+    return Update(update_id=update_id)
 
 
 def _refusal(method: str, reply: Reply) -> TelegramError:
@@ -128,12 +126,12 @@ def _refusal(method: str, reply: Reply) -> TelegramError:
 
 
 def telegram_client(token: str) -> TelegramClient:
-    return _client(token, os.getpid())
+    return _client(BotInProcess(token=token, pid=os.getpid()))
 
 
 @lru_cache(maxsize=4)
-def _client(token: str, pid: int) -> TelegramClient:  # noqa: ARG001
-    return TelegramClient(token)
+def _client(bot: BotInProcess) -> TelegramClient:
+    return TelegramClient(bot.token)
 
 
 @lru_cache(maxsize=2)

@@ -7,6 +7,12 @@ from ofmhelpers.web.routers.task_helpers.manifests import (
     keep_videos,
     resolve_existing_ref,
 )
+from ofmhelpers.web.routers.task_helpers.pending import (
+    FixedText,
+    ParamCount,
+    ParamValue,
+    PendingText,
+)
 from ofmhelpers.web.routers.task_helpers.responses import (
     asset_card,
     job_assets,
@@ -14,7 +20,7 @@ from ofmhelpers.web.routers.task_helpers.responses import (
     job_status_payload,
     reference_asset,
 )
-from ofmhelpers.web.routers.task_helpers.routes import add_job_routes
+from ofmhelpers.web.routers.task_helpers.routes import JobPage, add_job_routes
 from ofmhelpers.web.routers.task_helpers.serving import media_response, serve_job_file
 from ofmhelpers.web.routers.task_helpers.uploads import (
     assets_root,
@@ -34,6 +40,11 @@ from ofmhelpers.web.routers.task_helpers.uploads import (
 )
 
 __all__ = [
+    "FixedText",
+    "JobPage",
+    "ParamCount",
+    "ParamValue",
+    "PendingText",
     "add_job_routes",
     "asset_card",
     "assets_root",

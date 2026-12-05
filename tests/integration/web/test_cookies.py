@@ -21,8 +21,8 @@ from ofmhelpers.db.tracked_accounts.store import (
     track,
 )
 from ofmhelpers.db.watched_profiles.store import watch
+from ofmhelpers.features.accounts import saved_cookies
 from ofmhelpers.features.accounts import tracker as account_tracker
-from ofmhelpers.features.cookies import jar as cookie_jar
 from ofmhelpers.features.downloads import media as download_media
 from ofmhelpers.features.reels import watch as reel_watch
 from ofmhelpers.integrations.socials import AccountProfile, AccountStats, SocialError
@@ -91,7 +91,7 @@ def test_replace_then_remove(ann):
     client, user_id = ann
     _upload(client, _jar(ANN_SECRET))
     _upload(client, _jar("newer", ".youtube.com"), "second.txt")
-    saved = cookie_jar.saved(user_id)
+    saved = saved_cookies.saved(user_id)
     assert saved is not None
     assert saved.file_name == "second.txt"
     assert saved.summary.domains == ["tiktok.com", "youtube.com"]

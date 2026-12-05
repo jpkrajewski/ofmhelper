@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import re
 from typing import Annotated
 
 from pydantic import (
@@ -22,6 +21,7 @@ from ofmhelpers.db.watched_profiles.schema import (
     Reel,
     ReelStat,
 )
+from ofmhelpers.integrations.instagram.constants import instagram_constants
 
 __all__ = [
     "CDN_HOST_SUFFIXES",
@@ -34,13 +34,6 @@ __all__ = [
     "Reel",
     "ReelStat",
 ]
-
-_DASH_DURATION = re.compile(
-    r'mediaPresentationDuration="PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?"',
-)
-
-_ID_EPOCH_S = 1314220021.721
-_ID_TIME_SHIFT = 23
 
 
 def _instagram_cdn(value: AnyHttpUrl) -> AnyHttpUrl:
@@ -63,7 +56,7 @@ class _Image(_Base):
 
 
 class _ImageVersions(_Base):
-    candidates: list[_Image] = []
+    candidates: list[_Image] = Field(default_factory=list)
 
     @property
     def first(self) -> str:
@@ -83,8 +76,12 @@ class _ProfileUser(_Base):
 
     @property
     def avatar_url(self) -> str:
-        hd = self.hd_profile_pic_url_info
-        return hd.url if hd else self.profile_pic_url
+        hd_profile_pic_url_info_item = self.hd_profile_pic_url_info
+        return (
+            hd_profile_pic_url_info_item.url
+            if hd_profile_pic_url_info_item
+            else self.profile_pic_url
+        )
 
 
 class _ProfileData(_Base):
@@ -104,7 +101,9 @@ class ReelSummary(_Base):
 
     @property
     def posted_at(self) -> float:
-        return (int(self.pk) >> _ID_TIME_SHIFT) / 1000 + _ID_EPOCH_S
+        return (
+            int(self.pk) >> instagram_constants().models_id_time_shift
+        ) / 1000 + instagram_constants().id_epoch_s
 
     @property
     def pinned(self) -> bool:
@@ -125,7 +124,7 @@ class _PageInfo(_Base):
 
 
 class _ClipsConnection(_Base):
-    edges: list[_ClipEdge] = []
+    edges: list[_ClipEdge] = Field(default_factory=list)
     page_info: _PageInfo = _PageInfo()
 
 
@@ -191,7 +190,7 @@ class _TimelineEdge(_Base):
 
 
 class _TimelineConnection(_Base):
-    edges: list[_TimelineEdge] = []
+    edges: list[_TimelineEdge] = Field(default_factory=list)
     page_info: _PageInfo = _PageInfo()
 
 
@@ -207,7 +206,7 @@ class _GraphQLError(_Base):
 
 
 class GraphQLErrors(_Base):
-    errors: list[_GraphQLError] = []
+    errors: list[_GraphQLError] = Field(default_factory=list)
 
     @property
     def rate_limited(self) -> bool:
@@ -223,7 +222,10 @@ class TimelinePage(_Base):
 
     @property
     def nodes(self) -> list[_TimelineNode]:
-        return [e.node for e in self.feed.edges]
+        nodes_2: list[_TimelineNode] = []
+        for edge in self.feed.edges:
+            nodes_2.append(edge.node)
+        return nodes_2
 
     @property
     def next_cursor(self) -> str | None:
@@ -232,13 +234,13 @@ class TimelinePage(_Base):
 
 
 class _InfoItem(_Base):
-    video_versions: list[_Image] = []
+    video_versions: list[_Image] = Field(default_factory=list)
     video_duration: float | None = None
     taken_at: int = 0
 
 
 class MediaInfo(_Base):
-    items: list[_InfoItem] = []
+    items: list[_InfoItem] = Field(default_factory=list)
 
 
 class ReelMedia(BaseModel):
@@ -254,7 +256,9 @@ class ReelMedia(BaseModel):
     def from_dash(cls, info: _MediaInfo) -> ReelMedia | None:
         if not info.video_versions:
             return None
-        match = _DASH_DURATION.search(info.video_dash_manifest or "")
+        match = instagram_constants().dash_duration.search(
+            info.video_dash_manifest or "",
+        )
         if match is None:
             return None
         hours, minutes, seconds = (float(g or 0) for g in match.groups())

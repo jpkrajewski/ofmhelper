@@ -4,40 +4,28 @@ import logging
 import shutil
 import time
 from pathlib import Path
-lazy from collections.abc import Iterator
-
-lazy from pydantic import JsonValue
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.store import params_naming
+from ofmhelpers.features.assets.constants import assets_constants
 from ofmhelpers.features.assets.store import assets_root_for_actor
 from ofmhelpers.features.edit.service import (
     PREPARE_TASK,
-    STAGING,
     TASK,
     prepared_dir,
 )
 from ofmhelpers.features.previews.render import previews_dir
+from ofmhelpers.utils.json_strings import strings_in
 
 logger = logging.getLogger(__name__)
 
 
-def _strings(value: JsonValue) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, list):
-        for item in value:
-            yield from _strings(item)
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _strings(item)
-
-
 def _in_use() -> set[Path]:
     found: set[Path] = set()
-    for named in params_naming(f"/{STAGING}/", {TASK, PREPARE_TASK}):
-        for text in _strings(named.params):
-            if STAGING in text:
+    staging = assets_constants().edit_staging
+    for named in params_naming(f"/{staging}/", {TASK, PREPARE_TASK}):
+        for text in strings_in(named.params):
+            if staging in text:
                 found.add(Path(text).resolve())
     return found
 
@@ -54,8 +42,9 @@ def _old(path: Path, now: float, age_s: float) -> bool:
 
 
 def _staging_folders() -> list[Path]:
-    root = assets_root_for_actor(None)
-    return [root / STAGING, *root.glob(f"users/*/{STAGING}")]
+    root = assets_root_for_actor(actor=None)
+    staging = assets_constants().edit_staging
+    return [root / staging, *root.glob(f"users/*/{staging}")]
 
 
 def remove_old() -> None:
@@ -77,7 +66,7 @@ def remove_old() -> None:
             if path.is_file() and _old(path, now, web.edit_keep_s):
                 path.unlink(missing_ok=True)
                 removed += 1
-    work = Path(settings.infra.uploads_root) / STAGING
+    work = Path(settings.infra.uploads_root) / assets_constants().edit_staging
     for path in work.glob("tmp*"):
         if path.is_dir() and _old(path, now, 2 * web.edit_cut_timeout_s):
             shutil.rmtree(path, ignore_errors=True)

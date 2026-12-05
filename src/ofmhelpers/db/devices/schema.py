@@ -4,6 +4,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ofmhelpers.db.devices.constants import devices_constants
+
 
 def drawing_url(model_id: str | None, color_id: str | None) -> str:
     return f"/phones/drawing.svg?model={model_id or ''}&color={color_id or ''}"
@@ -40,17 +42,15 @@ class ArchivedLogin(BaseModel):
     on: list[str] = Field(default_factory=list)
 
 
-_THOUSAND = 1_000
-_MILLION = 1_000_000
-
-
 def _compact(n: int) -> str:
-    if n < _THOUSAND:
+    if n < devices_constants().thousand:
         return str(n)
-    thousands = round(n / _THOUSAND, 1)
-    if thousands < _THOUSAND:
+    thousands = round(n / devices_constants().thousand, 1)
+    if thousands < devices_constants().thousand:
         return f"{thousands:.1f}".rstrip("0").rstrip(".") + "k"
-    return f"{round(n / _MILLION, 1):.1f}".rstrip("0").rstrip(".") + "M"
+    return (
+        f"{round(n / devices_constants().million, 1):.1f}".rstrip("0").rstrip(".") + "M"
+    )
 
 
 def followers_text(n: int | None) -> str:

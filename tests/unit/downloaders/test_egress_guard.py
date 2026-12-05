@@ -8,6 +8,7 @@ import requests
 from ofmhelpers.integrations import egress
 from ofmhelpers.integrations.downloaders import generic, kvs, media
 from ofmhelpers.integrations.downloaders.models import YtDlpInfo
+from ofmhelpers.integrations.errors import NotPublicError
 
 INTERNAL = {
     "postgres": "172.18.0.2",
@@ -56,13 +57,13 @@ def real_network(monkeypatch):
 
 @pytest.mark.parametrize("url", PRIVATE_URLS)
 def test_a_link_that_is_not_the_public_web_is_refused(real_network, url):
-    with pytest.raises(egress.NotPublicError):
+    with pytest.raises(NotPublicError):
         egress.check_public(url)
 
 
 def test_one_private_address_among_public_ones_is_refused(real_network, monkeypatch):
     monkeypatch.setattr(egress, "_addresses", lambda _h: ["151.101.1.1", "10.0.0.5"])
-    with pytest.raises(egress.NotPublicError):
+    with pytest.raises(NotPublicError):
         egress.check_public("https://mixed.example.com/")
 
 
@@ -71,7 +72,7 @@ def test_a_host_that_does_not_resolve_is_refused(real_network, monkeypatch):
         raise OSError
 
     monkeypatch.setattr(egress, "_addresses", fail)
-    with pytest.raises(egress.NotPublicError):
+    with pytest.raises(NotPublicError):
         egress.check_public("https://nowhere.example.com/")
 
 
@@ -108,7 +109,7 @@ def test_the_preview_never_probes_an_internal_stream_named_by_the_page(
     monkeypatch,
 ):
     page_info = YtDlpInfo(url="http://169.254.169.254/latest/meta-data/", vcodec="h264")
-    monkeypatch.setattr(generic._Reading, "try_peek", lambda *_a: page_info)
+    monkeypatch.setattr(generic._Reading, "try_peek", lambda *_a, **_k: page_info)
 
     def never(*_a, **_k):
         msg = "ffprobe ran on an internal stream"
@@ -147,7 +148,7 @@ def test_a_redirect_to_an_internal_host_is_not_followed_and_is_closed(
 
     monkeypatch.setattr(egress.outbound, "get", get)
 
-    with pytest.raises(egress.NotPublicError):
+    with pytest.raises(NotPublicError):
         egress.get("https://example.com/v")
 
     assert asked == ["https://example.com/v"]

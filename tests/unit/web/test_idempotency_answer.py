@@ -2,15 +2,8 @@
 
 from starlette.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
-from ofmhelpers.web.idempotency import (
-    RAW,
-    RAW_MAX,
-    TOO_LARGE,
-    _raw_answer,
-    _refusal,
-    _stored_body,
-    _try_again,
-)
+from ofmhelpers.web.constants import web_constants
+from ofmhelpers.web.idempotency import _raw_answer, _refusal, _stored_body, _try_again
 
 
 def test_a_json_answer_is_kept_as_its_json():
@@ -21,20 +14,29 @@ def test_a_json_answer_is_kept_as_its_json():
 def test_a_plain_answer_is_kept_as_text_with_its_media_type():
     answer = PlainTextResponse("started", status_code=202)
     stored = _stored_body(answer, _raw_answer(answer))
-    assert stored == {RAW: {"text": "started", "media_type": "text/plain"}}
+    assert stored == {
+        web_constants().raw: {"text": "started", "media_type": "text/plain"},
+    }
 
 
 def test_an_answer_over_the_cap_is_kept_as_too_large():
-    answer = PlainTextResponse("x" * (RAW_MAX + 1))
+    answer = PlainTextResponse("x" * (web_constants().raw_max + 1))
     stored = _stored_body(answer, _raw_answer(answer))
-    assert stored == {RAW: {"text": TOO_LARGE, "media_type": "text/plain"}}
+    assert stored == {
+        web_constants().raw: {
+            "text": web_constants().too_large,
+            "media_type": "text/plain",
+        },
+    }
 
 
 def test_a_streamed_answer_is_kept_empty_with_its_media_type():
     streamed = StreamingResponse(iter([b"{}"]), media_type="application/json")
     assert _raw_answer(streamed) is None
     stored = _stored_body(streamed, None)
-    assert stored == {RAW: {"text": "", "media_type": "application/json"}}
+    assert stored == {
+        web_constants().raw: {"text": "", "media_type": "application/json"},
+    }
 
 
 def test_refusals_and_try_again_are_told_apart_from_crashes():

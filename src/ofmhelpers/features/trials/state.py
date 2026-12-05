@@ -14,16 +14,13 @@ from redis.exceptions import LockError, RedisError
 
 from ofmhelpers.cache.redis import get_redis
 from ofmhelpers.config import settings
-from ofmhelpers.db.drive_folders.schema import folder_url
+from ofmhelpers.db.documents.drive_folders import folder_url
+from ofmhelpers.features.trials.constants import trials_constants
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 logger = logging.getLogger(__name__)
-
-_LOCK_S = 30
-
-CAPTION_MAX = 80
 _NEVER = datetime.min.replace(tzinfo=UTC)
 
 
@@ -82,7 +79,7 @@ class ReelState(BaseModel):
     def claim_captions(self, job_id: str) -> None:
         self.job_id, self.error = job_id, None
 
-    def select(self, selected: bool) -> None:  # noqa: FBT001
+    def select(self, *, selected: bool) -> None:
         self.approved = selected
 
     def mark_downloaded(self, local: str) -> None:
@@ -111,6 +108,9 @@ class ReelState(BaseModel):
 
     def mark_failed(self, error: str) -> None:
         self.status, self.error, self.job_id = ReelStatus.FAILED, error, None
+
+    def mark_download_failed(self) -> None:
+        self.mark_failed(trials_constants().download_failed)
 
     def try_again(self) -> None:
         self.status = ReelStatus.DOWNLOADED if self.local else ReelStatus.PENDING
@@ -161,11 +161,19 @@ class FolderState(BaseModel):
 
     @property
     def ready(self) -> list[ReelState]:
-        return [r for r in self.reels if r.out]
+        items: list[ReelState] = []
+        for reel in self.reels:
+            if reel.out:
+                items.append(reel)
+        return items
 
     @property
     def failed(self) -> list[ReelState]:
-        return [r for r in self.todo if r.status == ReelStatus.FAILED]
+        items: list[ReelState] = []
+        for todo_item in self.todo:
+            if todo_item.status == ReelStatus.FAILED:
+                items.append(todo_item)
+        return items
 
     @property
     def trials_url(self) -> str | None:
@@ -173,7 +181,11 @@ class FolderState(BaseModel):
 
     @property
     def todo(self) -> list[ReelState]:
-        return [r for r in self.reels if not r.out]
+        items: list[ReelState] = []
+        for reel in self.reels:
+            if not reel.out:
+                items.append(reel)
+        return items
 
 
 def work_dir(user_id: int, login_id: int) -> Path:
@@ -216,7 +228,7 @@ def locked(
     user_id: int,
     login_id: int,
     what: str = "state",
-    wait_s: int = _LOCK_S,
+    wait_s: int = trials_constants().lock_s,
 ) -> Iterator[None]:
     lock = get_redis().lock(
         f"lock:trials:{what}:{user_id}:{login_id}",

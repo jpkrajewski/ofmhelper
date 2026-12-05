@@ -5,7 +5,6 @@ import logging
 import signal
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from functools import partial
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -16,6 +15,7 @@ from ofmhelpers.background.alive import report_alive
 from ofmhelpers.cache import JobQueue, QueueName
 from ofmhelpers.config import settings
 from ofmhelpers.config.retired import retired
+from ofmhelpers.db.chats.schema import ChatPlatform
 from ofmhelpers.features.account import telegram as telegram_link
 from ofmhelpers.features.accounts import tracker as account_tracker
 from ofmhelpers.features.chatting import sources as chat_sources
@@ -40,7 +40,8 @@ from ofmhelpers.features.trials import posted as trials_posted
 from ofmhelpers.features.users import idle as va_idle
 from ofmhelpers.features.viral import cleanup as viral_cleanup
 from ofmhelpers.log import configure_logging
-from ofmhelpers.monitoring.sentry import HEARTBEAT_S, configure_sentry
+from ofmhelpers.monitoring.constants import monitoring_constants
+from ofmhelpers.monitoring.sentry import configure_sentry
 from ofmhelpers.monitoring.telemetry import configure_telemetry, flush_telemetry
 
 logger = logging.getLogger(__name__)
@@ -68,7 +69,27 @@ class Sweep(BaseModel):
             JobQueue(name=self.queue).put_once(key, self.run)
 
 
+class ChatHistorySweep(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    platform: ChatPlatform
+
+    def run(self) -> None:
+        chat_history.run_when_due(self.platform)
+
+    def enabled(self) -> bool:
+        return chat_history.enabled(self.platform)
+
+
+def _chat_histories() -> list[ChatHistorySweep]:
+    histories: list[ChatHistorySweep] = []
+    for platform in chat_sources.platforms():
+        histories.append(ChatHistorySweep(platform=platform))
+    return histories
+
+
 def sweeps() -> list[Sweep]:
+    ask_reader = report_asks.AskReader()
     return [
         Sweep(
             name="recovery",
@@ -90,14 +111,16 @@ def sweeps() -> list[Sweep]:
             name="account tracker",
             run=account_tracker.queue_due_scans,
             interval_s=lambda: settings.accounts.rescan_check_interval_s,
-            enabled=lambda: settings.accounts.scheduled(settings.infra.production),
+            enabled=lambda: settings.accounts.scheduled(
+                production=settings.infra.production,
+            ),
         ),
         Sweep(
             name="link sync",
             run=link_sync.queue_due_syncs,
             interval_s=lambda: settings.links.sync_check_interval_s,
             enabled=lambda: settings.links.syncing_in_background(
-                settings.infra.production,
+                production=settings.infra.production,
             ),
         ),
         Sweep(
@@ -111,7 +134,7 @@ def sweeps() -> list[Sweep]:
             interval_s=lambda: settings.gdrive.check_interval_s,
             enabled=lambda: (
                 storage_jobs.enabled()
-                and settings.gdrive.sweeping(settings.infra.production)
+                and settings.gdrive.sweeping(production=settings.infra.production)
             ),
         ),
         Sweep(
@@ -122,12 +145,12 @@ def sweeps() -> list[Sweep]:
         ),
         *(
             Sweep(
-                name=f"chat history {platform.value}",
-                run=partial(chat_history.run_when_due, platform),
+                name=f"chat history {history.platform.value}",
+                run=history.run,
                 interval_s=lambda: settings.chatting.check_interval_s,
-                enabled=partial(chat_history.enabled, platform),
+                enabled=history.enabled,
             )
-            for platform in chat_sources.platforms()
+            for history in _chat_histories()
         ),
         Sweep(
             name="chat wait events",
@@ -147,8 +170,8 @@ def sweeps() -> list[Sweep]:
         ),
         Sweep(
             name="telegram asks",
-            run=report_asks.answer_asks,
-            interval_s=report_asks.pause_s,
+            run=ask_reader.answer_asks,
+            interval_s=ask_reader.pause_s,
             enabled=telegram_link.enabled,
         ),
         Sweep(
@@ -167,7 +190,9 @@ def sweeps() -> list[Sweep]:
             name="downloads cleanup",
             run=downloads_cleanup.remove_old,
             interval_s=lambda: settings.downloaders.sweep_s,
-            enabled=lambda: settings.downloaders.sweeping(settings.infra.production),
+            enabled=lambda: settings.downloaders.sweeping(
+                production=settings.infra.production,
+            ),
             queue=QueueName.PREVIEWS,
         ),
         Sweep(
@@ -191,7 +216,7 @@ def sweeps() -> list[Sweep]:
         Sweep(
             name="sentry heartbeat",
             run=report_alive,
-            interval_s=lambda: HEARTBEAT_S,
+            interval_s=lambda: monitoring_constants().heartbeat_s,
             waits_first=True,
             enabled=lambda: settings.sentry.dsn is not None,
         ),
@@ -226,7 +251,11 @@ async def _loop(sweep: Sweep) -> None:
 
 @asynccontextmanager
 async def running(all_sweeps: list[Sweep]) -> AsyncGenerator[None]:
-    tasks = [asyncio.create_task(_loop(s), name=f"sweep {s.name}") for s in all_sweeps]
+    tasks = []
+    for all_sweep in all_sweeps:
+        tasks.append(
+            asyncio.create_task(_loop(all_sweep), name=f"sweep {all_sweep.name}"),
+        )
     try:
         yield
     finally:

@@ -1,22 +1,20 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib
 import inspect
 import logging
-import pkgutil
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
-from functools import lru_cache, partial
+from functools import partial
 from pathlib import Path
-from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar
 
 import requests
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 from redis.exceptions import LockError, RedisError
 
 from ofmhelpers.cache.redis import get_redis
 from ofmhelpers.config import settings
+from ofmhelpers.db.documents.jobs import TaskStatus
 from ofmhelpers.integrations import outbound
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
 from ofmhelpers.integrations.ai_providers.schema import KeySlot
@@ -29,8 +27,8 @@ logger = logging.getLogger(__name__)
 
 
 class TaskState(BaseModel):
-    state: Literal["pending", "done", "failed"]
-    urls: list[str] = []
+    state: TaskStatus
+    urls: list[str] = Field(default_factory=list)
     error: str | None = None
     no_credits: bool = False
     unfetched: bool = False
@@ -41,7 +39,6 @@ class Provider(ABC):
     name: ClassVar[str]
     label: ClassVar[str]
     needs_key: ClassVar[bool] = True
-    rank: ClassVar[int] = 100
     idempotent_submit: ClassVar[bool] = False
     testing: ClassVar[bool] = False
 
@@ -56,21 +53,6 @@ class Provider(ABC):
         return ""
 
     def send_lighter(self) -> bool:
-        return False
-
-    def callback_url(self, job_key: str) -> str:  # noqa: ARG002
-        return ""
-
-    @classmethod
-    def callback_task_id(
-        cls,
-        raw: bytes,  # noqa: ARG003
-        headers: Mapping[str, str],  # noqa: ARG003
-    ) -> str | None:
-        return None
-
-    @classmethod
-    def callback_signed(cls) -> bool:
         return False
 
     @classmethod
@@ -89,14 +71,6 @@ class Provider(ABC):
     @classmethod
     def key_slots(cls) -> list[KeySlot]:
         return [KeySlot(id=cls.name, label=cls.label)]
-
-    @classmethod
-    def key_slot(cls, model_id: str) -> str:  # noqa: ARG003
-        return cls.name
-
-    @classmethod
-    def slot_of_key(cls, api_key: str) -> str | None:  # noqa: ARG003
-        return None
 
     @abstractmethod
     def upload(self, path: Path, max_bytes: int | None = None) -> str: ...
@@ -129,54 +103,55 @@ class Provider(ABC):
         return dest
 
 
-class _Registered(BaseModel):
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+class CallbackProvider(Provider):
+    @abstractmethod
+    def callback_url(self, job_key: str) -> str: ...
 
-    classes: dict[str, type[Provider]] = Field(default_factory=dict)
+    @classmethod
+    @abstractmethod
+    def callback_task_id(cls, raw: bytes, headers: Mapping[str, str]) -> str | None: ...
 
-
-@lru_cache(maxsize=1)
-def _registered() -> _Registered:
-    return _Registered()
-
-
-def register_provider[P: type[Provider]](cls: P) -> P:
-    _registered().classes[cls.name] = cls
-    return cls
+    @classmethod
+    @abstractmethod
+    def callback_signed(cls) -> bool: ...
 
 
-@lru_cache(maxsize=1)
-def _import_providers() -> None:
-    package = importlib.import_module("ofmhelpers.integrations.ai_providers")
-    for module in pkgutil.iter_modules(package.__path__):
-        if module.ispkg:
-            try:
-                importlib.import_module(f"{package.__name__}.{module.name}.provider")
-            except ModuleNotFoundError as exc:
-                if not (exc.name or "").endswith(".provider"):
-                    raise
+class SlottedKeysProvider(Provider):
+    @classmethod
+    @abstractmethod
+    def key_slot(cls, model_id: str) -> str: ...
+
+    @classmethod
+    @abstractmethod
+    def slot_of_key(cls, api_key: str) -> str | None: ...
 
 
-def provider_classes() -> MappingProxyType[str, type[Provider]]:
-    _import_providers()
-    ordered = sorted(_registered().classes.values(), key=lambda c: (c.rank, c.name))
-    return MappingProxyType({cls.name: cls for cls in ordered})
+def callback_url_for(provider: Provider, job_key: str) -> str:
+    if isinstance(provider, CallbackProvider):
+        return provider.callback_url(job_key)
+    return ""
 
 
-def provider_names() -> list[str]:
-    return list(provider_classes())
+def callback_task_id_for(
+    cls: type[Provider],
+    raw: bytes,
+    headers: Mapping[str, str],
+) -> str | None:
+    if issubclass(cls, CallbackProvider):
+        return cls.callback_task_id(raw, headers)
+    return None
 
 
-def provider_class(name: str) -> type[Provider]:
-    try:
-        return provider_classes()[name]
-    except KeyError:
-        msg = f"Unknown AI provider: {name}"
-        raise KeyError(msg) from None
+def key_slot_for(cls: type[Provider], model_id: str) -> str:
+    if issubclass(cls, SlottedKeysProvider):
+        return cls.key_slot(model_id)
+    return cls.name
 
 
-def get_provider(name: str, api_key: str) -> Provider:
-    return provider_class(name)(api_key)
+def slot_of_key_for(cls: type[Provider], api_key: str) -> str | None:
+    if issubclass(cls, SlottedKeysProvider):
+        return cls.slot_of_key(api_key)
+    return None
 
 
 def uploader(provider: Provider, spec: ModelSpec) -> Callable[[Path], str]:

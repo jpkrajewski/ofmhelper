@@ -50,16 +50,19 @@ class AdjustDraws(BaseModel):
 
     @classmethod
     def sample(cls, s: AdjustSettings, rng: random.Random) -> AdjustDraws:
+        mapping = {}
+        for name, value in s:
+            if name in cls.model_fields:
+                mapping[name] = draw(value, rng)
         return cls(
-            **{name: draw(value, rng) for name, value in s if name in cls.model_fields},
+            **mapping,
         )
 
     def colour(self, c: AdjustConstants) -> list[str]:
         chain = []
         if self.temp:
-            chain.append(
-                f"colortemperature=temperature={c.neutral_k - self.temp * c.temp_k_per_unit:.0f}",  # noqa: E501
-            )
+            kelvin = c.neutral_k - self.temp * c.temp_k_per_unit
+            chain.append(f"colortemperature=temperature={kelvin:.0f}")
         if self.tint:
             g = -self.tint * c.tint_per_unit
             chain.append(f"colorbalance=gs={g:.4f}:gm={g:.4f}:gh={g:.4f}")
@@ -80,7 +83,10 @@ class AdjustDraws(BaseModel):
         brightness = (self.lightness or 0.0) * c.lightness_per_unit
         if (saturation, gamma, brightness) == (1, 1, 0):
             return None
-        return f"eq=saturation={saturation:.4f}:gamma={gamma:.4f}:brightness={brightness:.4f}"  # noqa: E501
+        return (
+            f"eq=saturation={saturation:.4f}:gamma={gamma:.4f}"
+            f":brightness={brightness:.4f}"
+        )
 
     def _curve(self, c: AdjustConstants) -> str | None:
         knobs = (
@@ -93,20 +99,30 @@ class AdjustDraws(BaseModel):
         )
         if not any(knobs):
             return None
-        u = c.curve_per_unit
+        curve_per_unit = c.curve_per_unit
         brilliance, fade = self.brilliance or 0.0, self.fade or 0.0
         blacks, whites = self.blacks or 0.0, self.whites or 0.0
-        y0 = max(0.0, blacks * u) + fade * c.fade_black_per_unit
-        x0 = max(0.0, -blacks * u)
-        y1 = 0.25 + (self.shadow or 0.0) * u + brilliance * c.brilliance_shadow_per_unit
-        y3 = (
+        black_y = max(0.0, blacks * curve_per_unit) + fade * c.fade_black_per_unit
+        black_x = max(0.0, -blacks * curve_per_unit)
+        shadow_y = (
+            0.25
+            + (self.shadow or 0.0) * curve_per_unit
+            + brilliance * c.brilliance_shadow_per_unit
+        )
+        highlight_y = (
             0.75
-            + (self.highlight or 0.0) * u
+            + (self.highlight or 0.0) * curve_per_unit
             - brilliance * c.brilliance_highlight_per_unit
         )
-        y4 = 1 + min(0.0, whites * u) - fade * c.fade_white_per_unit
-        x4 = 1 - max(0.0, whites * u)
-        points = [(x0, y0), (0.25, y1), (0.5, 0.5), (0.75, y3), (x4, y4)]
+        white_y = 1 + min(0.0, whites * curve_per_unit) - fade * c.fade_white_per_unit
+        white_x = 1 - max(0.0, whites * curve_per_unit)
+        points = [
+            (black_x, black_y),
+            (0.25, shadow_y),
+            (0.5, 0.5),
+            (0.75, highlight_y),
+            (white_x, white_y),
+        ]
         rising: list[tuple[float, float]] = []
         for x, y in points:
             low = rising[-1][1] + c.min_step if rising else 0.0

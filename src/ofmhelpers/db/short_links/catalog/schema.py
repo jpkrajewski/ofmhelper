@@ -132,26 +132,3 @@ class LinkDays(BaseModel):
 class LinkHours(BaseModel):
     remote_id: str
     hours: list[HourStat]
-
-
-class Usage(BaseModel):
-    used: int
-    limit: int | None
-    active: int | None = None
-    active_limit: int | None = None
-
-    @property
-    def full(self) -> bool:
-        return self.limit is not None and self.used >= self.limit
-
-    @property
-    def room(self) -> int | None:
-        free = [
-            limit - used
-            for limit, used in (
-                (self.limit, self.used),
-                (self.active_limit, self.active),
-            )
-            if limit is not None and used is not None
-        ]
-        return max(min(free), 0) if free else None

@@ -16,7 +16,10 @@ from ofmhelpers.media.repurpose.transformations.constants import (
     AdjustConstants,
     VideoConstants,
 )
-from ofmhelpers.media.repurpose.transformations.handheld import Handheld
+from ofmhelpers.media.repurpose.transformations.handheld import (
+    Handheld,
+    HandheldMotion,
+)
 from ofmhelpers.media.repurpose.transformations.patterns import Pattern
 from ofmhelpers.media.repurpose.transformations.patterns import write as write_pattern
 from ofmhelpers.media.repurpose.values import (
@@ -324,10 +327,7 @@ def _handheld(
 
     return Handheld.sample(
         rng,
-        tilt=s.tilt,
-        perspective=s.perspective,
-        shake=s.shake,
-        drift=s.drift,
+        motion=HandheldMotion.model_validate(s, from_attributes=True),
         seconds=seconds,
         aspect=src.aspect,
         constants=s.constants.handheld,
@@ -369,8 +369,8 @@ def _rotate(s: VideoSettings, rng: random.Random) -> float | None:
 def _rotate_cover(rotate: float | None, aspect: float, eps: float) -> float | None:
     if rotate is None or abs(rotate) < eps:
         return None
-    a = math.radians(abs(rotate))
-    return math.cos(a) + aspect * math.sin(a) + 0.01
+    radians = math.radians(abs(rotate))
+    return math.cos(radians) + aspect * math.sin(radians) + 0.01
 
 
 def _draw(
@@ -496,18 +496,18 @@ class VideoTransformer:
         caption_input: int | None = None,
         working_fps: float | None = None,
     ) -> str:
-        d = self.draws
-        w, h = d.output_size
+        draws_item = self.draws
+        w, h = draws_item.output_size
         chain = [
             "setpts=PTS-STARTPTS",
             *self._working_frames(working_fps, scaler),
             *self._framing(),
             *self._rotation(),
-            *d.handheld.filters(self.settings.constants.handheld),
+            *draws_item.handheld.filters(self.settings.constants.handheld),
             *self._colour(),
             *self._late(),
             *self._texture(),
-            f"setpts=PTS/{d.timeline.speed}",
+            f"setpts=PTS/{draws_item.timeline.speed}",
             f"scale={w}:{h}:flags={scaler}",
             *self._output_stage(),
         ]
@@ -535,123 +535,139 @@ class VideoTransformer:
         return chain
 
     def _framing(self) -> list[str]:
-        d = self.draws
-        chain = ["hflip"] if d.mirror else []
-        if d.zoom and d.zoom > 1:
-            down = d.shift_y or 0.0
+        draws_item = self.draws
+        chain = ["hflip"] if draws_item.mirror else []
+        if draws_item.zoom and draws_item.zoom > 1:
+            down = draws_item.shift_y or 0.0
             chain.append(
-                f"crop=trunc(iw/{d.zoom:.4f}/2)*2:trunc(ih/{d.zoom:.4f}/2)*2"
+                f"crop=trunc(iw/{draws_item.zoom:.4f}/2)*2:trunc(ih/{draws_item.zoom:.4f}/2)*2"
                 f":(iw-ow)/2:max(0\\,min(ih-oh\\,(ih-oh)/2-ih*{down:.4f}))",
             )
-        if d.corner and d.corner_zoom and d.corner_zoom > 1:
-            x = "iw-ow" if d.corner[0] else "0"
-            y = "ih-oh" if d.corner[1] else "0"
-            z = f"{d.corner_zoom:.4f}"
-            chain.append(f"crop=trunc(iw/{z}/2)*2:trunc(ih/{z}/2)*2:{x}:{y}")
-        if d.stretch and max(d.stretch) > 1:
-            sx, sy = (max(1.0, v) for v in d.stretch)
+        if draws_item.corner and draws_item.corner_zoom and draws_item.corner_zoom > 1:
+            corner_x = "iw-ow" if draws_item.corner[0] else "0"
+            corner_y = "ih-oh" if draws_item.corner[1] else "0"
+            corner_zoom = f"{draws_item.corner_zoom:.4f}"
+            chain.append(
+                f"crop=trunc(iw/{corner_zoom}/2)*2:trunc(ih/{corner_zoom}/2)*2:{corner_x}:{corner_y}",
+            )
+        if draws_item.stretch and max(draws_item.stretch) > 1:
+            sx, sy = (max(1.0, v) for v in draws_item.stretch)
             chain.append(f"crop=trunc(iw/{sx:.4f}/2)*2:trunc(ih/{sy:.4f}/2)*2")
         return chain
 
     def _rotation(self) -> list[str]:
-        d = self.draws
-        if d.rotate is None or d.rotate_cover is None:
+        draws_item = self.draws
+        if draws_item.rotate is None or draws_item.rotate_cover is None:
             return []
-        o = d.rotate_cover
+        rotate_cover = draws_item.rotate_cover
         return [
-            f"scale=w=trunc(iw*{o:.5f}/2)*2:h=trunc(ih*{o:.5f}/2)*2",
             (
-                f"rotate={d.rotate:.4f}*PI/180:"
+                f"scale=w=trunc(iw*{rotate_cover:.5f}/2)*2"
+                f":h=trunc(ih*{rotate_cover:.5f}/2)*2"
+            ),
+            (
+                f"rotate={draws_item.rotate:.4f}*PI/180:"
                 "ow=trunc(iw/2)*2:oh=trunc(ih/2)*2:fillcolor=black"
             ),
-            f"crop=w=trunc(iw/{o:.5f}/2)*2:h=trunc(ih/{o:.5f}/2)*2",
+            (
+                f"crop=w=trunc(iw/{rotate_cover:.5f}/2)*2"
+                f":h=trunc(ih/{rotate_cover:.5f}/2)*2"
+            ),
         ]
 
     def _colour(self) -> list[str]:
-        d = self.draws
-        eq = [
-            f"{name}={value:.4f}"
-            for name, value in (
-                ("saturation", d.saturation),
-                ("contrast", d.contrast),
-                ("brightness", d.brightness),
-                ("gamma", d.gamma),
+        draws_item = self.draws
+        eq_options = []
+        for name, value in (
+            ("saturation", draws_item.saturation),
+            ("contrast", draws_item.contrast),
+            ("brightness", draws_item.brightness),
+            ("gamma", draws_item.gamma),
+        ):
+            if value is not None:
+                eq_options.append(f"{name}={value:.4f}")
+        chain = [f"eq={':'.join(eq_options)}"] if eq_options else []
+        if draws_item.colortemp is not None:
+            chain.append(f"colortemperature=temperature={draws_item.colortemp}")
+        if draws_item.tone is not None:
+            chain.append(_tone_curve(*draws_item.tone))
+        if draws_item.tint:
+            chain.append(
+                f"colorbalance=rs={draws_item.tint:.4f}:bs={-draws_item.tint:.4f}",
             )
-            if value is not None
-        ]
-        chain = [f"eq={':'.join(eq)}"] if eq else []
-        if d.colortemp is not None:
-            chain.append(f"colortemperature=temperature={d.colortemp}")
-        if d.tone is not None:
-            chain.append(_tone_curve(*d.tone))
-        if d.tint:
-            chain.append(f"colorbalance=rs={d.tint:.4f}:bs={-d.tint:.4f}")
-        if d.adjust:
-            chain += d.adjust.colour(self._adjusting)
-        if d.sharpen:
-            chain.append(f"unsharp=5:5:{d.sharpen:.3f}:5:5:0.0")
-        if d.black_and_white:
+        if draws_item.adjust:
+            chain += draws_item.adjust.colour(self._adjusting)
+        if draws_item.sharpen:
+            chain.append(f"unsharp=5:5:{draws_item.sharpen:.3f}:5:5:0.0")
+        if draws_item.black_and_white:
             chain.append("hue=s=0")
         return chain
 
     def _late(self) -> list[str]:
-        d = self.draws
+        draws_item = self.draws
         chain = []
-        if d.vignette:
-            angle = d.vignette * self.settings.constants.right_angle
+        if draws_item.vignette:
+            angle = draws_item.vignette * self.settings.constants.right_angle
             chain.append(f"vignette=a={angle:.4f}")
-        if d.adjust:
-            chain += d.adjust.vignette_filters(self._adjusting)
-        if d.chroma:
-            cb, cv = d.chroma
+        if draws_item.adjust:
+            chain += draws_item.adjust.vignette_filters(self._adjusting)
+        if draws_item.chroma:
+            cb, cv = draws_item.chroma
             chain.append(f"chromashift=cbh={cb}:crh={-cb}:cbv={cv}")
-        if d.border and d.look in ("border", "any"):
-            chain.append(_border(d.border))
+        if draws_item.border and draws_item.look in ("border", "any"):
+            chain.append(_border(draws_item.border))
         return chain
 
     def _texture(self) -> list[str]:
-        d = self.draws
+        draws_item = self.draws
         chain = []
-        if d.noise and d.noise >= self.settings.constants.noise_min:
+        if draws_item.noise and draws_item.noise >= self.settings.constants.noise_min:
             chain.append(
-                f"noise=alls={d.noise:.2f}:allf={self.settings.noise_flags}"
-                f":all_seed={d.noise_seed}",
+                f"noise=alls={draws_item.noise:.2f}:allf={self.settings.noise_flags}"
+                f":all_seed={draws_item.noise_seed}",
             )
-        if d.exposure:
-            chain.append(f"exposure=exposure={d.exposure:.4f}")
-        if d.adjust:
-            chain += d.adjust.exposure_filters(self._adjusting)
+        if draws_item.exposure:
+            chain.append(f"exposure=exposure={draws_item.exposure:.4f}")
+        if draws_item.adjust:
+            chain += draws_item.adjust.exposure_filters(self._adjusting)
         return chain
 
     def _output_stage(self) -> list[str]:
-        d = self.draws
+        draws_item = self.draws
         chain = []
-        if d.sharpen_late:
-            chain.append(f"unsharp=5:5:{d.sharpen_late:.4f}")
-        if d.adjust:
-            seed = (d.noise_seed + 1) % (1 << 31)
-            chain += d.adjust.output_filters(seed, self._adjusting)
-        if d.particles and d.particles >= self.settings.constants.noise_min:
-            seed = (d.noise_seed + 2) % (1 << 31)
+        if draws_item.sharpen_late:
+            chain.append(f"unsharp=5:5:{draws_item.sharpen_late:.4f}")
+        if draws_item.adjust:
+            seed = (draws_item.noise_seed + 1) % (1 << 31)
+            chain += draws_item.adjust.output_filters(seed, self._adjusting)
+        if (
+            draws_item.particles
+            and draws_item.particles >= self.settings.constants.noise_min
+        ):
+            seed = (draws_item.noise_seed + 2) % (1 << 31)
             chain.append(
-                f"format=yuv420p,noise=alls={d.particles:.2f}:allf=t:all_seed={seed}",
+                f"format=yuv420p,noise=alls={draws_item.particles:.2f}:allf=t:all_seed={seed}",
             )
         return chain
 
     def _overlay(self, work_dir: Path) -> str | None:
-        d = self.draws
-        if not d.pattern or not d.pattern_opacity or d.look not in ("pattern", "any"):
+        draws_item = self.draws
+        if (
+            not draws_item.pattern
+            or not draws_item.pattern_opacity
+            or draws_item.look not in ("pattern", "any")
+        ):
             return None
         image = write_pattern(
-            Pattern(d.pattern),
-            d.output_size,
-            d.pattern_seed,
+            Pattern(draws_item.pattern),
+            draws_item.output_size,
+            draws_item.pattern_seed,
             work_dir / "pattern.png",
             self.settings.constants.patterns,
         )
         return (
             f"[ov0];movie={_graph_path(image)},format=rgba,"
-            f"colorchannelmixer=aa={d.pattern_opacity:.4f}[ov1];[ov0][ov1]overlay=0:0"
+            f"colorchannelmixer=aa={draws_item.pattern_opacity:.4f}[ov1];[ov0][ov1]overlay=0:0"
         )
 
 

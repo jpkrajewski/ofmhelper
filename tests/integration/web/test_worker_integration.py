@@ -15,7 +15,6 @@ from ofmhelpers.cache import (
     QueueName,
     active_job_ids,
     enqueue,
-    enqueue_to,
     get_queue,
     get_redis,
 )
@@ -49,40 +48,6 @@ def test_enqueued_job_runs_in_a_worker_and_finishes_in_postgres():
     job = get_job(job_id)
     assert job.status == "done"
     assert job.result == [{"name": "out.mp4", "path": None}]
-
-
-def test_a_job_queued_under_run_jobs_old_path_still_runs():
-    old_path = "ofmhelpers.db.stores.jobs.run_job"
-    job_id = create_job("seedance", {})
-    rq_job = get_queue().enqueue(
-        old_path,
-        job_id,
-        worker_tasks.make_result,
-        {"name": "out.mp4"},
-    )
-    assert rq_job.func_name == old_path
-
-    _drain_queue()
-
-    job = get_job(job_id)
-    assert job.status == "done"
-    assert job.result == [{"name": "out.mp4", "path": None}]
-
-
-def test_a_failing_job_queued_under_the_old_path_is_recorded_failed():
-    job_id = create_job("seedance", {})
-    get_queue().enqueue(
-        "ofmhelpers.db.stores.jobs.run_job",
-        job_id,
-        worker_tasks.always_fails,
-        {},
-    )
-
-    _drain_queue()
-
-    job = get_job(job_id)
-    assert job.status == "failed"
-    assert job.error == "Wrong API Key"
 
 
 def test_worker_marks_a_raising_job_failed_never_stuck_running():
@@ -164,8 +129,7 @@ def test_configured_worker_emits_one_json_record_after_a_real_fork(tmp_path):
 
 def _queue_run(queue: str) -> tuple[str, str]:
     job_id = create_job("clone_links", {})
-    rq_job = enqueue_to(
-        queue,
+    rq_job = JobQueue(name=queue).put(
         run_job,
         (job_id, worker_tasks.make_result, {"name": "out.mp4"}),
     )

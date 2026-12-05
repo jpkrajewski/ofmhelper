@@ -2,12 +2,8 @@
 
 from pydantic import BaseModel, Field
 
-from ofmhelpers.db.clone_ai_checks.schema import (
-    CloneAiCheck,
-    ErrorKind,
-    Glitch,
-    Verdict,
-)
+from ofmhelpers.db.clone_ai_checks.schema import CloneAiCheck, ErrorKind, Verdict
+from ofmhelpers.db.documents.clone_ai_checks import Glitch, GlitchSeverity
 
 __all__ = ["CloneAiCheck", "CloneAiVerdict", "ErrorKind", "Glitch", "Verdict"]
 
@@ -25,6 +21,6 @@ class CloneAiVerdict(BaseModel):
     )
 
     def verdict(self, glitchy_percent: int) -> Verdict:
-        blocking = any(g.severity == "blocking" for g in self.glitches)
+        blocking = any(g.severity == GlitchSeverity.BLOCKING for g in self.glitches)
         unsure = self.glitch_percent >= glitchy_percent
         return Verdict.GLITCHY if blocking or unsure else Verdict.GOOD

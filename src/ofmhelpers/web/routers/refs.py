@@ -13,11 +13,10 @@ from ofmhelpers.features.assets.store import strip_asset_hash_prefix
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, Actor, AssetsRoot, OwnerId
+from ofmhelpers.web.routers.constants import routers_constants
 from ofmhelpers.web.routers.task_helpers import media_response
 
 router = APIRouter(prefix="/refs", tags=["refs"], dependencies=[Access(Area.REFS)])
-
-MAX_CHECKED = 50
 
 
 def _limit(limit: Annotated[int | None, Query(ge=1)] = None) -> int | None:
@@ -47,7 +46,7 @@ def list_refs(
 def missing_refs(
     assets_root: AssetsRoot,
     actor: Actor,
-    path: Annotated[list[str], Query(max_length=MAX_CHECKED)],
+    path: Annotated[list[str], Query(max_length=routers_constants().max_checked)],
 ) -> MissingRefs:
     return refs.missing(assets_root, path, actor)
 
@@ -55,7 +54,7 @@ def missing_refs(
 @router.get("/stored")
 def stored_refs(
     assets_root: AssetsRoot,
-    digest: Annotated[list[Sha256], Query(max_length=MAX_CHECKED)],
+    digest: Annotated[list[Sha256], Query(max_length=routers_constants().max_checked)],
 ) -> StoredRefs:
     return refs.stored(assets_root, digest)
 

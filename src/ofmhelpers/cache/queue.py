@@ -2,14 +2,15 @@
 
 import logging
 from datetime import UTC, datetime
-from typing import Any, Self, cast
+from typing import Any, Self
 lazy from collections.abc import Callable
 
 import logfire
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from rq import Queue, Retry, Worker
 from rq.job import Job, JobStatus, get_current_job
 
+from ofmhelpers.cache.constants import cache_constants
 from ofmhelpers.cache.redis import get_redis
 from ofmhelpers.config import settings
 from ofmhelpers.config.settings import JOB_QUEUES, QueueName
@@ -28,19 +29,22 @@ def get_queue(name: QueueName = QueueName.DEFAULT) -> Queue:
 
 class QueueJob(BaseModel):
     rq_job_id: str
-    func: str
+    func: str | None
     queue: QueueName
-    waited_s: float
+    waited_s: float | None
     waiting: int
 
     @classmethod
     def taken(cls, job: Job, queue: Queue) -> Self:
-        waited = datetime.now(UTC) - cast("datetime", job.enqueued_at)
+        waited_s = None
+        if job.enqueued_at is not None:
+            waited = datetime.now(UTC) - job.enqueued_at
+            waited_s = round(waited.total_seconds(), 1)
         return cls(
             rq_job_id=job.id,
-            func=cast("str", job.description),
+            func=job.description,
             queue=QueueName(queue.name),
-            waited_s=round(waited.total_seconds(), 1),
+            waited_s=waited_s,
             waiting=queue.count,
         )
 
@@ -48,20 +52,22 @@ class QueueJob(BaseModel):
 _IN_LINE = frozenset(
     {JobStatus.QUEUED, JobStatus.STARTED, JobStatus.DEFERRED, JobStatus.SCHEDULED},
 )
-_ONCE_FAILURE_TTL_S = 3600
 
 
 class Line(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     running: int = 0
-    waiting: list[str] = []
+    waiting: list[str] = Field(default_factory=list)
 
     def __contains__(self, job_id: str) -> bool:
         return job_id in self.waiting
 
     def ahead(self, job_id: str) -> int | None:
-        places = [i for i, waiting in enumerate(self.waiting) if waiting == job_id]
+        places = []
+        for i, waiting in enumerate(self.waiting):
+            if waiting == job_id:
+                places.append(i)
         return self.running + places[-1] if places else None
 
 
@@ -77,7 +83,8 @@ class JobQueue:
         job_timeout: int | None = None,
         retry: Retry | None = None,
         failure_ttl: int | None = None,
-        at_front: bool = False,  # noqa: FBT001, FBT002
+        *,
+        at_front: bool = False,
     ) -> Job | None:
         kwargs = kwargs or {}
         if not settings.infra.rq_async:
@@ -123,7 +130,7 @@ class JobQueue:
             job_id=key,
             description=f"{fn.__module__}.{fn.__qualname__}",
             result_ttl=0,
-            failure_ttl=_ONCE_FAILURE_TTL_S,
+            failure_ttl=cache_constants().once_failure_ttl_s,
         )
         return True
 
@@ -156,7 +163,10 @@ class JobQueue:
             queue = get_queue(self.name)
             running = queue.started_job_registry.count
             waiting = Job.fetch_many(queue.get_job_ids(), connection=get_redis())
-            ids = [str(j.args[0]) for j in waiting if j is not None and j.args]
+            ids = []
+            for waiting_item in waiting:
+                if waiting_item is not None and waiting_item.args:
+                    ids.append(str(waiting_item.args[0]))
         except Exception:
             logger.warning("could not read queue %s", self.name, exc_info=True)
             return Line()
@@ -178,10 +188,15 @@ def active_job_ids() -> set[str] | None:
             if current is not None:
                 rq_ids.append(current)
         rq_jobs = Job.fetch_many(rq_ids, connection=redis)
-        return {str(j.args[0]) for j in rq_jobs if j is not None and j.args}
+        unique_strs: set[str] = set()
+        for rq_job in rq_jobs:
+            if rq_job is not None and rq_job.args:
+                unique_strs.add(str(rq_job.args[0]))
     except Exception:
         logger.warning("could not read the queue's active jobs", exc_info=True)
         return None
+    else:
+        return unique_strs
 
 
 class QueueLoad(BaseModel):
@@ -198,9 +213,9 @@ def _waited_s(queue: Queue) -> float | None:
     job = Job.fetch_many(first, connection=get_redis())[0] if first else None
     if job is None or job.enqueued_at is None:
         return None
-    at = job.enqueued_at
-    at = at if at.tzinfo else at.replace(tzinfo=UTC)
-    return (datetime.now(UTC) - at).total_seconds()
+    enqueued_at = job.enqueued_at
+    enqueued_at = enqueued_at if enqueued_at.tzinfo else enqueued_at.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - enqueued_at).total_seconds()
 
 
 def queue_loads() -> list[QueueLoad]:
@@ -209,7 +224,10 @@ def queue_loads() -> list[QueueLoad]:
         loads = []
         for name in QueueName:
             queue = get_queue(name)
-            mine = [w for w in workers if name.value in w.queue_names()]
+            mine = []
+            for worker in workers:
+                if name.value in worker.queue_names():
+                    mine.append(worker)
             loads.append(
                 QueueLoad(
                     name=name.value,
@@ -252,21 +270,4 @@ def enqueue(
         args,
         kwargs,
         job_timeout=job_timeout,
-    )
-
-
-def enqueue_to(  # noqa: PLR0913, PLR0917
-    queue: QueueName,
-    fn: Callable[..., Any],
-    args: tuple[Any, ...] = (),
-    kwargs: dict[str, Any] | None = None,
-    job_timeout: int | None = None,
-    at_front: bool = False,  # noqa: FBT001, FBT002
-) -> Job | None:
-    return JobQueue(name=queue).put(
-        fn,
-        args,
-        kwargs,
-        job_timeout=job_timeout,
-        at_front=at_front,
     )

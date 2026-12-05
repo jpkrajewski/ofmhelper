@@ -6,6 +6,7 @@ lazy from collections.abc import Callable
 
 from pydantic import BaseModel, SkipValidation
 
+from ofmhelpers.background.errors import NotReplayableError
 from ofmhelpers.background.registry import RESTARTS, RESUMABLE
 from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.store import get_job, reopen_settled
@@ -13,7 +14,7 @@ from ofmhelpers.features.assets.store import assets_root_for_actor
 from ofmhelpers.features.clone_links.constants import CloneLinksTask
 from ofmhelpers.features.clone_long.constants import CloneLongTask
 from ofmhelpers.features.fakes import install_fakes
-from ofmhelpers.features.generate.legacy import legacy_tools
+from ofmhelpers.features.generate.loaders import legacy_tools
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.trials import folder as trials
 from ofmhelpers.integrations.ai_providers.apiyi import fake as apiyi_fake
@@ -53,9 +54,6 @@ NOT_REPLAYABLE: frozendict[str, str] = frozendict(
         "viewing_end": "the end of View as, not work",
     },
 )
-
-
-class NotReplayableError(ValueError): ...
 
 
 class Replay(BaseModel):

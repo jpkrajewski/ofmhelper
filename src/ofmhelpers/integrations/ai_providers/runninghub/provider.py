@@ -1,15 +1,17 @@
 # Copyright (C) 2026 jpkrajewski
 
+from typing import override
 lazy from pathlib import Path
 
 from ofmhelpers.config import settings
-from ofmhelpers.integrations.ai_providers.base import (
-    Provider,
-    TaskState,
-    register_provider,
-)
+from ofmhelpers.db.documents.jobs import TaskStatus
+from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
+from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
 from ofmhelpers.integrations.ai_providers.runninghub.client import RunningHubClient
+from ofmhelpers.integrations.ai_providers.runninghub.constants import (
+    runninghub_constants,
+)
 from ofmhelpers.integrations.ai_providers.runninghub.models import (
     FAILED,
     PENDING,
@@ -19,26 +21,25 @@ from ofmhelpers.integrations.ai_providers.runninghub.models import (
 from ofmhelpers.integrations.ai_providers.spec import Fields
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 
-WIRE_TYPE = "x-wire"
 
-
-@register_provider
 class RunningHubProvider(Provider):
-    name = "runninghub"
+    name = ProviderType.RUNNINGHUB
     label = "RunningHub"
-    rank = 20
 
     def __init__(self, api_key: str) -> None:
         super().__init__(api_key)
         self.client = RunningHubClient(api_key)
 
     @classmethod
+    @override
     def default_key(cls) -> str | None:
         return settings.runninghub.api_key_admin
 
+    @override
     def upload(self, path: Path, max_bytes: int | None = None) -> str:
         return self.client.upload(path, max_bytes)
 
+    @override
     def submit(self, spec: ModelSpec, payload: Payload, idempotency_key: str) -> str:
         return self.client.submit(
             spec.model_id,
@@ -46,18 +47,19 @@ class RunningHubProvider(Provider):
             job=idempotency_key,
         )
 
+    @override
     def status(self, task_id: str) -> TaskState:
         task = self.client.query(task_id)
         if task.status == SUCCESS:
             if not task.urls:
                 msg = f"RunningHub: task {task_id} succeeded without a result"
                 raise ProviderUnavailableError(msg)
-            return TaskState(state="done", urls=task.urls)
+            return TaskState(state=TaskStatus.DONE, urls=task.urls)
         if task.status in PENDING:
-            return TaskState(state="pending")
+            return TaskState(state=TaskStatus.PENDING)
         if task.status in FAILED:
             return TaskState(
-                state="failed",
+                state=TaskStatus.FAILED,
                 error=task.failure,
                 no_credits=is_no_credits(task.code),
             )
@@ -74,6 +76,6 @@ def wire_body(spec: ModelSpec, payload: Payload) -> Fields:
             continue
         if name not in body and "default" in field:
             body[name] = field["default"]
-        if field.get(WIRE_TYPE) == "string" and name in body:
+        if field.get(runninghub_constants().wire_type) == "string" and name in body:
             body[name] = str(body[name])
     return Fields(values=body)

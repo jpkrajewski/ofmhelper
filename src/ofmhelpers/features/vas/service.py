@@ -9,6 +9,7 @@ from ofmhelpers.db.jobs.schema import Spend, SpendPeriod, UserDay
 from ofmhelpers.db.jobs.store import days, sessions, spend
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, User
+from ofmhelpers.features.vas.constants import vas_constants
 from ofmhelpers.features.vas.hours import day_hours, worded
 from ofmhelpers.features.vas.models import (
     Amount,
@@ -21,9 +22,6 @@ from ofmhelpers.features.vas.models import (
     VasView,
 )
 
-_WEEK_DAYS = 7
-REEL_TASKS = frozenset({"clone", "clone_long"})
-_NONE = "—"
 _CENT = Decimal("0.01")
 
 
@@ -31,22 +29,23 @@ def periods(now: datetime) -> list[SpendPeriod]:
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     starts = {
         Period.TODAY: today,
-        Period.WEEK: today - timedelta(days=_WEEK_DAYS - 1),
+        Period.WEEK: today - timedelta(days=vas_constants().week_days - 1),
         Period.MONTH: today.replace(day=1),
     }
     end = (today + timedelta(days=1)).timestamp()
-    return [
-        SpendPeriod(name=period, from_ts=start.timestamp(), to_ts=end)
-        for period, start in starts.items()
-    ]
+    spend_periods: list[SpendPeriod] = []
+    for period, start in starts.items():
+        spend_periods.append(
+            SpendPeriod(name=period, from_ts=start.timestamp(), to_ts=end),
+        )
+    return spend_periods
 
 
-def _vas(reader: int, user_ids: Collection[int], everyone: bool) -> list[User]:  # noqa: FBT001
-    found = [
-        user
-        for user in users.list_users()
-        if user.role == Role.VA and (everyone or user.id in user_ids)
-    ]
+def _vas(reader: int, user_ids: Collection[int], *, everyone: bool) -> list[User]:
+    found = []
+    for each_user in users.list_users():
+        if each_user.role == Role.VA and (everyone or each_user.id in user_ids):
+            found.append(each_user)
     return sorted(
         (user for user in found if user.id != reader),
         key=lambda user: user.label.lower(),
@@ -54,16 +53,21 @@ def _vas(reader: int, user_ids: Collection[int], everyone: bool) -> list[User]: 
 
 
 def _columns(user_id: int, sums: list[Spend]) -> list[Column]:
-    mine = {s.period: s for s in sums if s.user_id == user_id}
-    return [
-        Column(
-            period=period,
-            amount=Amount.model_validate(mine[period], from_attributes=True)
-            if period in mine
-            else Amount(),
+    mine = {}
+    for sums_item in sums:
+        if sums_item.user_id == user_id:
+            mine[sums_item.period] = sums_item
+    columns: list[Column] = []
+    for period in Period:
+        columns.append(
+            Column(
+                period=period,
+                amount=Amount.model_validate(mine[period], from_attributes=True)
+                if period in mine
+                else Amount(),
+            ),
         )
-        for period in Period
-    ]
+    return columns
 
 
 def _row(va: User, sums: list[Spend]) -> VaSpend:
@@ -80,19 +84,29 @@ def _totals(rows: list[VaSpend]) -> list[Column]:
     for row in rows:
         for column in row.columns:
             totals[column.period] = totals[column.period].plus(column.amount)
-    return [Column(period=period, amount=amount) for period, amount in totals.items()]
+    columns: list[Column] = []
+    for period, amount in totals.items():
+        columns.append(Column(period=period, amount=amount))
+    return columns
 
 
 def _owners(vas: list[User], rows: list[VaSpend]) -> list[OwnerSpend]:
-    names = {user.id: user.label for user in users.list_users()}
+    names = {}
+    for user in users.list_users():
+        names[user.id] = user.label
     grouped: dict[int | None, list[VaSpend]] = {}
     for va, row in zip(vas, rows, strict=True):
         grouped.setdefault(va.owner_id, []).append(row)
-    found = [
-        OwnerSpend(owner=names.get(owner_id or 0), vas=rows_of)
-        for owner_id, rows_of in grouped.items()
-    ]
-    return sorted(found, key=lambda g: (g.owner is None, (g.owner or "").lower()))
+    found = []
+    for owner_id, rows_of in grouped.items():
+        found.append(OwnerSpend(owner=names.get(owner_id or 0), vas=rows_of))
+    return sorted(
+        found,
+        key=lambda found_item: (
+            found_item.owner is None,
+            (found_item.owner or "").lower(),
+        ),
+    )
 
 
 def _clock(at: float, zone: ZoneInfo) -> str:
@@ -100,14 +114,17 @@ def _clock(at: float, zone: ZoneInfo) -> str:
 
 
 def _logged_out(day: UserDay, va: User, zone: ZoneInfo, today: date) -> str:
-    outs = [at for at in (day.logout_at, day.idle_logout_at) if at is not None]
+    outs = []
+    for logged_out_at in (day.logout_at, day.idle_logout_at):
+        if logged_out_at is not None:
+            outs.append(logged_out_at)
     out = max(outs, default=None)
     if day.last_login_at is not None and (out is None or day.last_login_at > out):
         if day.day == today and va.last_seen_at is not None:
             return f"Active {_clock(va.last_seen_at, zone)}"
-        return _NONE
+        return vas_constants().none
     if out is None:
-        return _NONE
+        return vas_constants().none
     return _clock(out, zone) + (" · idle" if out == day.idle_logout_at else "")
 
 
@@ -117,11 +134,13 @@ def _day(day: UserDay, va: User, zone: ZoneInfo, today: date, worked_s: float) -
         user_id=va.id,
         name=va.label,
         day=day.day,
-        logged_in=_clock(first, zone) if first is not None else _NONE,
+        logged_in=_clock(first, zone) if first is not None else vas_constants().none,
         logged_out=_logged_out(day, va, zone, today),
         hours=worded(worked_s),
         reels=day.reels,
-        spent=f"${day.usd.quantize(_CENT):,}" if day.usd is not None else _NONE,
+        spent=f"${day.usd.quantize(_CENT):,}"
+        if day.usd is not None
+        else vas_constants().none,
     )
 
 
@@ -129,21 +148,39 @@ def _days(vas: list[User], month: SpendPeriod, at: datetime) -> list[VaDay]:
     zone = at.tzinfo
     if not isinstance(zone, ZoneInfo):
         return []
-    by_id = {va.id: (index, va) for index, va in enumerate(vas)}
-    found = days(list(by_id), month.from_ts, month.to_ts, zone.key, REEL_TASKS)
+    by_id = {}
+    for index, va in enumerate(vas):
+        by_id[va.id] = (index, va)
+    found = days(
+        list(by_id),
+        month.from_ts,
+        month.to_ts,
+        zone.key,
+        vas_constants().reel_tasks,
+    )
     spans = sessions(list(by_id), month.from_ts, month.to_ts)
-    worked = {(h.user_id, h.day): h.seconds for h in day_hours(spans, vas, zone)}
-    rows = sorted(found, key=lambda d: (-d.day.toordinal(), by_id[d.user_id][0]))
-    return [
-        _day(
-            d,
-            by_id[d.user_id][1],
-            zone,
-            at.date(),
-            worked.get((d.user_id, d.day), 0.0),
+    worked = {}
+    for hour in day_hours(spans, vas, zone):
+        worked[(hour.user_id, hour.day)] = hour.seconds
+    rows = sorted(
+        found,
+        key=lambda found_item: (
+            -found_item.day.toordinal(),
+            by_id[found_item.user_id][0],
+        ),
+    )
+    _days_2: list[VaDay] = []
+    for row in rows:
+        _days_2.append(
+            _day(
+                row,
+                by_id[row.user_id][1],
+                zone,
+                at.date(),
+                worked.get((row.user_id, row.day), 0.0),
+            ),
         )
-        for d in rows
-    ]
+    return _days_2
 
 
 def page_view(
@@ -154,16 +191,21 @@ def page_view(
     zone: TimeZone,
     now: datetime | None = None,
 ) -> VasView:
-    at = (now or datetime.now(UTC)).astimezone(ZoneInfo(zone.zone))
-    vas = _vas(reader, user_ids, everyone)
-    spans = periods(at)
-    sums = spend([va.id for va in vas], spans)
-    rows = [_row(va, sums) for va in vas]
+    astimezone = (now or datetime.now(UTC)).astimezone(ZoneInfo(zone.zone))
+    vas = _vas(reader, user_ids, everyone=everyone)
+    spans = periods(astimezone)
+    items = []
+    for vas_item in vas:
+        items.append(vas_item.id)
+    sums = spend(items, spans)
+    rows = []
+    for each_va in vas:
+        rows.append(_row(each_va, sums))
     month = next(span for span in spans if span.name == Period.MONTH)
     return VasView(
         owners=_owners(vas, rows),
         totals=_totals(rows),
-        days=_days(vas, month, at),
+        days=_days(vas, month, astimezone),
         grouped=everyone,
         zone=zone.label,
     )

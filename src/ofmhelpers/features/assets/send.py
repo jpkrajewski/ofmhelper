@@ -69,6 +69,9 @@ def send(
     if not videos:
         msg = "This run has no video"
         raise RefusedError(msg)
+    pairs = []
+    for video in videos:
+        pairs.append(("video", video))
     return Redirect(
-        redirect=chosen.page + "?" + urlencode([("video", v) for v in videos]),
+        redirect=chosen.page + "?" + urlencode(pairs),
     )

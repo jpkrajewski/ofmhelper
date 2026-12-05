@@ -6,9 +6,10 @@ import pytest
 from pydantic import ValidationError
 
 from ofmhelpers.features.trials import captions, media
-from ofmhelpers.features.trials.captions import CHOICES, Captions, ReelNotes
-from ofmhelpers.features.trials.state import CAPTION_MAX
+from ofmhelpers.features.trials.captions import Captions, ReelNotes
+from ofmhelpers.features.trials.constants import trials_constants
 from ofmhelpers.integrations.llm import LLMUnavailableError, LLMUse, MediaKind
+from ofmhelpers.integrations.llm.registry import LLMFactory
 
 
 class _Model:
@@ -35,10 +36,10 @@ def models(monkeypatch):
         property(lambda _s: ["g1", "g2"]),
     )
 
-    def get_llm(use, provider):
+    def create(_factory, use, provider):
         return _Model(provider, asked, answers, video=use is LLMUse.VIDEO)
 
-    monkeypatch.setattr(captions, "get_llm", get_llm)
+    monkeypatch.setattr(LLMFactory, "create", create)
     monkeypatch.setattr(media, "ai_proxy", lambda src: src.with_suffix(".ai.mp4"))
     return asked, answers
 
@@ -78,7 +79,7 @@ def test_one_ask_asks_for_all_the_choices(models, monkeypatch):
     captions.captions_for(ReelNotes(description="a walk"))
 
     assert len(prompts) == 1
-    assert f"Write {CHOICES} different" in prompts[0].parts[0].text
+    assert f"Write {trials_constants().choices} different" in prompts[0].parts[0].text
     assert "a walk" in prompts[0].parts[0].text
 
 
@@ -97,9 +98,9 @@ def test_the_choices_come_back_clean_fitting_and_none_twice():
         ],
     ).captions
 
-    assert len(found) == CHOICES
+    assert len(found) == trials_constants().choices
     assert found[0] == "QUOTED ONE"
-    assert found[1] == "x" * CAPTION_MAX
+    assert found[1] == "x" * trials_constants().caption_max
     assert found[2] == "two lines"
 
 

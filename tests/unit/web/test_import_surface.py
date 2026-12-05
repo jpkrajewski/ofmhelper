@@ -5,7 +5,6 @@ import pickle
 import pytest
 from rq.utils import import_attribute
 
-from ofmhelpers.db.jobs import store
 from ofmhelpers.web.routers import task_helpers
 
 TASK_HELPERS = (
@@ -20,6 +19,11 @@ TASK_HELPERS = (
     "build_ordered_paths",
     "job_assets",
     "add_job_routes",
+    "FixedText",
+    "JobPage",
+    "ParamCount",
+    "ParamValue",
+    "PendingText",
     "job_inputs",
     "job_status_payload",
     "keep_files",
@@ -86,26 +90,3 @@ def test_a_run_function_pickled_under_its_router_path_is_the_features(old, new):
     stored = f"c{module}\n{name}\n.".encode()
 
     assert pickle.loads(stored) is import_attribute(new)  # noqa: S301
-
-
-def test_run_job_still_answers_at_the_stores_path_rq_looks_up():
-    old = import_attribute("ofmhelpers.db.stores.jobs.run_job")
-
-    assert callable(old)
-    assert import_attribute("ofmhelpers.features.jobs.runner.run_job") is not old
-
-
-def test_the_stores_run_job_hands_the_job_to_the_registered_runner(monkeypatch):
-    seen = []
-    monkeypatch.setattr(store, "_runners", lambda: [lambda *args: seen.append(args)])
-
-    store.run_job("j1", print, {"a": 1})
-
-    assert seen == [("j1", print, {"a": 1})]
-
-
-def test_the_stores_run_job_refuses_loudly_with_no_runner(monkeypatch):
-    monkeypatch.setattr(store, "_runners", list)
-
-    with pytest.raises(RuntimeError, match="no job runner registered"):
-        store.run_job("j1", print, {})

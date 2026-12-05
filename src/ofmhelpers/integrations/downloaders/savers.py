@@ -10,33 +10,11 @@ import requests
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations import outbound
+from ofmhelpers.integrations.downloaders.constants import downloaders_constants
 from ofmhelpers.integrations.downloaders.models import DownloadResult
 from ofmhelpers.integrations.downloaders.sites import saver_supported
 
 logger = logging.getLogger(__name__)
-
-_BROWSER = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-)
-_CHUNK = 1 << 20
-
-_SAVERS = (
-    ("saveinta", "https://saveinta.com"),
-    ("snapreels", "https://snapreels.net"),
-)
-
-_DL_HOST = re.compile(r"^https://dl\.snapcdn\.app/", re.IGNORECASE)
-_TOKEN = re.compile(r'k_exp="(\d+)".*?k_token="([a-f0-9]+)"', re.DOTALL)
-_CONTENT_EXT = {
-    "video/mp4": ".mp4",
-    "video/webm": ".webm",
-    "video/quicktime": ".mov",
-    "image/jpeg": ".jpg",
-    "image/png": ".png",
-    "image/webp": ".webp",
-    "audio/mpeg": ".mp3",
-}
 
 
 def download(url: str, output_dir: Path, *, single: bool = False) -> DownloadResult:
@@ -48,7 +26,7 @@ def download(url: str, output_dir: Path, *, single: bool = False) -> DownloadRes
         )
     limit = settings.downloaders.single_post_items if single else None
     errors: list[str] = []
-    for name, base in _SAVERS:
+    for name, base in downloaders_constants().savers:
         try:
             paths = _fetch(url, base, output_dir, limit)
         except Exception as exc:
@@ -68,10 +46,10 @@ def download(url: str, output_dir: Path, *, single: bool = False) -> DownloadRes
 
 def _fetch(url: str, base: str, out: Path, limit: int | None) -> list[Path]:
     timeout = settings.downloaders.http_timeout_s
-    headers = {"User-Agent": _BROWSER}
+    headers = {"User-Agent": downloaders_constants().savers_browser}
     page = outbound.get(f"{base}/en", headers=headers, timeout=timeout)
     page.raise_for_status()
-    token = _TOKEN.search(page.text)
+    token = downloaders_constants().token.search(page.text)
     if token is None:
         return []
     answer = outbound.post(
@@ -115,13 +93,16 @@ def _links(data: str) -> list[str]:
     links = []
     for raw in found:
         link = raw.replace("\\/", "/")
-        if _DL_HOST.match(link) and link not in links:
+        if downloaders_constants().dl_host.match(link) and link not in links:
             links.append(link)
     return links
 
 
 def _stem(url: str) -> str:
-    segments = [s for s in urlsplit(url).path.split("/") if s]
+    segments = []
+    for part in urlsplit(url).path.split("/"):
+        if part:
+            segments.append(part)
     return segments[-1] if segments else "post"
 
 
@@ -134,9 +115,13 @@ def _save(url: str, dest: Path, headers: dict[str, str], timeout: int) -> Path |
             if kind.startswith("text/") or kind == "application/json":
                 logger.warning("saver link %s answered %s, not media", url, kind)
                 return None
-            ext = _CONTENT_EXT.get(kind) or Path(urlsplit(url).path).suffix or ".bin"
+            ext = (
+                downloaders_constants().content_ext.get(kind)
+                or Path(urlsplit(url).path).suffix
+                or ".bin"
+            )
             with tmp.open("wb") as fh:
-                for chunk in r.iter_content(_CHUNK):
+                for chunk in r.iter_content(downloaders_constants().savers_chunk):
                     fh.write(chunk)
     except requests.RequestException:
         tmp.unlink(missing_ok=True)
@@ -146,29 +131,29 @@ def _save(url: str, dest: Path, headers: dict[str, str], timeout: int) -> Path |
     return final
 
 
-_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/"
-
-
 def _unpack(data: str) -> str:  # noqa: C901, PLR0912
     match = re.search(r"\}\((.*)\)\);?\s*$", data, re.DOTALL)
     if match is None:
         return data
     args, current, quote = [], "", None
-    for ch in match.group(1):
+    for block_item in match.group(1):
         if quote:
-            current += ch
-            if ch == quote and not current.endswith("\\" + ch):
+            current += block_item
+            if block_item == quote and not current.endswith("\\" + block_item):
                 quote = None
-        elif ch in "\"'":
-            quote = ch
-            current += ch
-        elif ch == ",":
+        elif block_item in "\"'":
+            quote = block_item
+            current += block_item
+        elif block_item == ",":
             args.append(current.strip())
             current = ""
         else:
-            current += ch
+            current += block_item
     args.append(current.strip())
-    args = [a[1:-1] if a[:1] in "\"'" and a[-1:] == a[:1] else a for a in args]
+    items = []
+    for arg in args:
+        items.append(arg[1:-1] if arg[:1] in "\"'" and arg[-1:] == arg[:1] else arg)
+    args = items
     packed_arg_count = 5
     if len(args) < packed_arg_count:
         return data
@@ -184,8 +169,8 @@ def _unpack(data: str) -> str:  # noqa: C901, PLR0912
             continue
         try:
             value = 0
-            for ch in block:
-                value = value * radix + charset.index(ch)
+            for block_item in block:
+                value = value * radix + charset.index(block_item)
             out.append(chr(value - offset))
         except ValueError, OverflowError:  # silent: not packed: the page as it is
             return data

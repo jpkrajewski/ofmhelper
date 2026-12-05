@@ -1,13 +1,13 @@
 # Copyright (C) 2026 jpkrajewski
 
 import json
-from typing import Any, Self
+from typing import Any, Self, override
 
-from pydantic import BaseModel, computed_field
+from pydantic import BaseModel, Field, computed_field
 
 from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink, ReviewReason
+from ofmhelpers.db.documents.jobs import JobPreview, JobStatus
 from ofmhelpers.db.drive_folders.schema import DriveUpload
-from ofmhelpers.db.jobs.schema import JobPreview
 from ofmhelpers.features.jobs.schema import (
     CloneSource,
     ErrorText,
@@ -65,17 +65,17 @@ class JobStatusPayload(BaseModel):
     preview: JobPreview | None = None
     stage: str | None = None
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def error_reason(self) -> str:
         return error_reason(self.error)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def error_line(self) -> str:
         return error_line(self.error)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def error_text(self) -> ErrorText:
         return error_text(self.error)
@@ -84,31 +84,31 @@ class JobStatusPayload(BaseModel):
 class JobCard(BaseModel):
     job_id: str
     task: str
-    status: str
+    status: JobStatus
     error: str | None
     created_at: float
     params: dict[str, Any]
     assets: list[AssetCard]
-    failed_sources: list[FailedSource] = []
+    failed_sources: list[FailedSource] = Field(default_factory=list)
     hidden: bool = False
     made_by: str | None = None
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def params_json(self) -> str:
         return json.dumps(self.params)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def error_reason(self) -> str:
         return error_reason(self.error)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def error_line(self) -> str:
         return error_line(self.error)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def error_text(self) -> ErrorText:
         return error_text(self.error)
@@ -154,7 +154,7 @@ class TaskCard(JobCard):
 
 
 class CloneCard(TaskCard):
-    drive_uploads: list[DriveUpload] = []
+    drive_uploads: list[DriveUpload] = Field(default_factory=list)
     source: CloneSource | None = None
 
 
@@ -163,6 +163,7 @@ class CloneLinksCard(TaskCard):
     saved_here: bool = True
 
     @classmethod
+    @override
     def from_job(
         cls,
         job: Job,
@@ -185,12 +186,12 @@ class CloneLinksCard(TaskCard):
 
     @property
     def missing_review(self) -> str | None:
-        if self.status != "done" or self.review is not None:
+        if self.status is not JobStatus.DONE or self.review is not None:
             return None
         return ReviewReason.NOT_STARTED if self.saved_here else ReviewReason.NOT_SAVED
 
     @property
     def review_settled(self) -> bool:
-        if self.status != "done":
-            return self.status == "failed"
+        if self.status is not JobStatus.DONE:
+            return self.status is JobStatus.FAILED
         return self.review is None or not self.review.running

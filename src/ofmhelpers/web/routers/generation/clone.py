@@ -9,10 +9,8 @@ from ofmhelpers.db.clone_examples.schema import ExamplePart
 from ofmhelpers.db.drive_folders.schema import DriveUpload, UploadRequest, UploadsQueued
 from ofmhelpers.features.assets import send as sending
 from ofmhelpers.features.clone import examples
-from ofmhelpers.features.clone.export import (
-    EXPORT_FAILURES,
-    ExportFailedError,
-)
+from ofmhelpers.features.clone.errors import ExportFailedError
+from ofmhelpers.features.clone.export import EXPORT_FAILURES
 from ofmhelpers.features.clone.models import CloneForm, CloneSubmission, default_prompt
 from ofmhelpers.features.clone.page import form_view
 from ofmhelpers.features.clone.run import run_clone as _run_clone
@@ -25,36 +23,31 @@ from ofmhelpers.features.clone.service import (
     cards_of,
     drive_picker,
     upload_states,
-    video_seconds,
 )
 from ofmhelpers.features.clone.service import card as _card
+from ofmhelpers.features.clone_pricing.loaders import clone_targets
 from ofmhelpers.features.clone_pricing.pricing import clip_duration
-from ofmhelpers.features.clone_pricing.targets import (
-    CloneTarget,
-    clone_targets,
-)
-from ofmhelpers.features.clone_pricing.targets import clone_values as _clone_values
+from ofmhelpers.features.clone_pricing.targets import CloneTarget, CloneValues
 from ofmhelpers.features.jobs.schema import CloneQueued
 from ofmhelpers.features.redirect import Redirect
 from ofmhelpers.features.storage.service import StorageServiceUploads
-from ofmhelpers.media.video_probe import duration_s
 from ofmhelpers.web.access import Action, Area
 from ofmhelpers.web.dependencies import (
     Access,
     Actor,
     Actors,
-    ApiKeys,
     AssetsRoot,
+    Caller,
     Can,
     OwnerId,
     PaidFormFields,
     Storage,
     Viewing,
 )
-from ofmhelpers.web.gallery import Gallery, GalleryParams
+from ofmhelpers.web.gallery import Gallery, GalleryPageSize, GalleryParams
 from ofmhelpers.web.idempotency import Idempotent, IdempotentRoute
 from ofmhelpers.web.responses import NO_STORE
-from ofmhelpers.web.routers.task_helpers import add_job_routes
+from ofmhelpers.web.routers.task_helpers import FixedText, JobPage, add_job_routes
 from ofmhelpers.web.templates_config import render, render_partial, render_polled
 
 __all__ = [
@@ -63,9 +56,9 @@ __all__ = [
     "FILES_PREFIX",
     "TASK",
     "CloneTarget",
+    "CloneValues",
     "ExportFailedError",
     "_card",
-    "_clone_values",
     "_run_clone",
     "clip_duration",
     "default_prompt",
@@ -82,7 +75,7 @@ router = APIRouter(
 
 CLONE_TARGETS = clone_targets()
 
-gallery = Gallery({TASK})
+gallery = Gallery({TASK}, GalleryPageSize())
 
 
 def _clone_form(
@@ -95,8 +88,15 @@ def _clone_form(
 CloneFormFields = Annotated[CloneForm, Depends(_clone_form)]
 
 
-def _video_seconds(path: str) -> float:
-    return video_seconds(path, duration_s)
+def _clone_submit(actor: Actor, owner: OwnerId, assets_root: AssetsRoot) -> Submit:
+    return Submit(
+        actor=actor,
+        owner=owner,
+        assets_root=assets_root,
+    )
+
+
+CloneSubmit = Annotated[Submit, Depends(_clone_submit)]
 
 
 def _rendered_cards(
@@ -113,24 +113,24 @@ def _rendered_cards(
 
 
 @router.get("")
-def form(  # noqa: PLR0913, PLR0917
+def form(
     request: Request,
-    actor: Actor,
-    viewer: Viewing,
+    caller: Caller,
     storage: Storage,
-    api_keys: ApiKeys,
-    assets_root: AssetsRoot,
     query: GalleryParams,
     video: Annotated[list[str] | None, Query()] = None,
 ) -> Response:
+    viewer = caller.viewer
     first = gallery.page(viewer, query)
     context = {
         "gallery": cards(first.jobs),
         "next_offset": first.next_offset,
         "hidden_count": gallery.hidden_count(viewer),
         "dates": query,
-        "api_keys": api_keys,
-        **dict(form_view(actor, viewer.team, assets_root, video or [])),
+        "api_keys": caller.api_keys,
+        **dict(
+            form_view(caller.actor, viewer.team, caller.assets_root, video or []),
+        ),
         **dict(drive_picker(storage.uploads)),
     }
     response = render(request, "clone.html", context)
@@ -217,21 +217,13 @@ def drive_upload_states(
 
 
 @router.post("/run", status_code=202, dependencies=[Idempotent])
-def run(  # noqa: PLR0913, PLR0917
+def run(
     request: Request,
     form: CloneFormFields,
+    submit: CloneSubmit,
     actor: Actor,
-    owner: OwnerId,
     storage: Storage,
-    assets_root: AssetsRoot,
 ) -> CloneQueued:
-    submit = Submit(
-        actor=actor,
-        owner=owner,
-        assets_root=assets_root,
-        run=_run_clone,
-        probe=_video_seconds,
-    )
     job_ids = submit.start(form)
     return CloneQueued(
         job_ids=job_ids,
@@ -257,9 +249,11 @@ def example_file(example_id: int, part: ExamplePart) -> Response:
 
 add_job_routes(
     router,
-    "Clone",
-    lambda _job: "Generating video… this can take a few minutes.",
-    back_url="/clone",
-    back_label="clone more",
-    show_inputs=True,
+    JobPage(
+        title="Clone",
+        back_url="/clone",
+        back_label="clone more",
+        show_inputs=True,
+    ),
+    FixedText("Generating video… this can take a few minutes."),
 )

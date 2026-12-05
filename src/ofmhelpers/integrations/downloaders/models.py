@@ -27,7 +27,7 @@ __all__ = [
 class ExtractorArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    values: dict[str, dict[str, list[str]]] = {}
+    values: dict[str, dict[str, list[str]]] = Field(default_factory=dict)
 
     @model_serializer
     def _as_given(self) -> dict[str, dict[str, list[str]]]:
@@ -91,13 +91,13 @@ class YtDlpInfo(BaseModel):
 
     type: str | None = Field(default=None, alias="_type")
     entries: list[YtDlpInfo | None] | None = None
-    requested_downloads: list[RequestedDownload] = []
+    requested_downloads: list[RequestedDownload] = Field(default_factory=list)
     filepath: str | None = None
     duration: float | None = None
     thumbnail: str | None = None
     url: str | None = None
     vcodec: str | None = None
-    requested_formats: list[YtDlpFormat] = []
+    requested_formats: list[YtDlpFormat] = Field(default_factory=list)
 
     def video_url(self) -> str | None:
         streams = self.requested_formats or [

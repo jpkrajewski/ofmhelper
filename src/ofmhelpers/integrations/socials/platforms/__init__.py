@@ -17,7 +17,10 @@ _PLATFORM_TYPES: tuple[type[Platform], ...] = (
 
 @lru_cache(maxsize=1)
 def platforms() -> MappingProxyType[str, Platform]:
-    return MappingProxyType({cls.key: cls() for cls in _PLATFORM_TYPES})
+    mapping = {}
+    for cls in _PLATFORM_TYPES:
+        mapping[cls.key] = cls()
+    return MappingProxyType(mapping)
 
 
 def get_platform(key: str) -> Platform:

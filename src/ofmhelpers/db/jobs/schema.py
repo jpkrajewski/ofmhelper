@@ -2,11 +2,12 @@
 
 from datetime import date
 from decimal import Decimal
-from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
+
+from ofmhelpers.db.documents.jobs import JobMeta, JobPreview, JobStatus
 
 
 class DownloadResult(BaseModel):
@@ -19,12 +20,6 @@ class DownloadResult(BaseModel):
     again_error: str | None = None
 
 
-class JobStatus(StrEnum):
-    running = "running"
-    done = "done"
-    failed = "failed"
-
-
 class JobHeader(BaseModel):
     task: str
     actor: str | None
@@ -34,27 +29,6 @@ class ResultFile(BaseModel):
     name: str
     path: str | None
     remote_url: str | None = None
-
-
-class JobPreview(BaseModel):
-    remote_url: str
-    kind: str | None = None
-
-
-class GenerationRecord(BaseModel):
-    part: int = 0
-    provider: str
-    model: str
-    task_id: str
-    state: str | None = None
-    cost_usd: float | None = None
-    seconds: float | None = None
-    key_tail: str | None = None
-
-
-class JobMeta(BaseModel):
-    generations: list[GenerationRecord] = Field(default_factory=list)
-    executions: list[JsonValue] = Field(default_factory=list)
 
 
 class JobCost(BaseModel):
@@ -71,7 +45,7 @@ class Job(BaseModel):
     task: str
     params: dict[str, Any] = Field(default_factory=dict)
     user_id: int | None = None
-    status: JobStatus = JobStatus.running
+    status: JobStatus = JobStatus.RUNNING
     result: list[Any] | dict[str, Any] | str | None = None
     error: str | None = None
     created_at: float
@@ -104,17 +78,30 @@ class Job(BaseModel):
     def result_files(self) -> list[ResultFile]:
         if self.is_grouped:
             return []
-        return [ResultFile.model_validate(f) for f in self._entries]
+        model_validate_results: list[ResultFile] = []
+        for entry in self._entries:
+            model_validate_results.append(ResultFile.model_validate(entry))
+        return model_validate_results
 
     def local_paths(self) -> list[str | None]:
         if self.is_grouped:
-            return [str(p) for r in self.download_results() for p in r.output_paths]
-        return [f.path for f in self.result_files()]
+            strs: list[str | None] = []
+            for download in self.download_results():
+                for output_path in download.output_paths:
+                    strs.append(str(output_path))
+            return strs
+        paths: list[str | None] = []
+        for result_file in self.result_files():
+            paths.append(result_file.path)
+        return paths
 
     def download_results(self) -> list[DownloadResult]:
         if not self.is_grouped:
             return []
-        return [DownloadResult.model_validate(r) for r in self._entries]
+        model_validate_results: list[DownloadResult] = []
+        for entry in self._entries:
+            model_validate_results.append(DownloadResult.model_validate(entry))
+        return model_validate_results
 
 
 class JobPage(BaseModel):
@@ -129,6 +116,23 @@ class Created(BaseModel):
 
     since: float | None = None
     until: float | None = None
+
+
+class PageFilter(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    status: str | None = None
+    hidden: bool | None = None
+    by_use: bool = False
+    created: Created = Field(default_factory=Created)
+    not_uploaded: bool = False
+
+
+class GalleryFilter(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    filters: PageFilter = Field(default_factory=PageFilter)
+    reader: int | None = None
 
 
 class GalleryJobs(BaseModel):

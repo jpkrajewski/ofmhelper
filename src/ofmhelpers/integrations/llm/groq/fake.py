@@ -3,19 +3,14 @@
 from functools import lru_cache
 
 from ofmhelpers.integrations.llm.chat_completions_fake import FakeChatCompletions
-
-FAKE_KEY = "fake-groq-key"
-HOST = "api.groq.com"
-MODELS = frozenset(
-    {
-        "qwen/qwen3.8-27b",
-        "meta-models/muse-spark-open",
-        "openai/gpt-oss-20b",
-        "openai/gpt-oss-120b",
-    },
-)
+from ofmhelpers.integrations.llm.groq.constants import groq_constants
 
 
 @lru_cache(maxsize=1)
 def fake_groq() -> FakeChatCompletions:
-    return FakeChatCompletions(HOST, FAKE_KEY, MODELS, max_images=3)
+    return FakeChatCompletions(
+        groq_constants().host,
+        groq_constants().fake_key,
+        groq_constants().models,
+        max_images=3,
+    )

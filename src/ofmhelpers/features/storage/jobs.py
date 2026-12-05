@@ -2,11 +2,10 @@
 
 import logging
 from collections import defaultdict
-lazy from collections.abc import Callable
 
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.drive_folders import store as drive_folders
-from ofmhelpers.db.drive_folders.schema import SyncReport
+from ofmhelpers.db.drive_folders.schema import SyncReport, UploadStatus
 from ofmhelpers.db.drive_uploads import store as uploads
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role
@@ -31,29 +30,33 @@ def _by_owner(targets: list[DriveTarget]) -> list[_OwnerTargets]:
     grouped: dict[int, list[DriveTarget]] = defaultdict(list)
     for target in targets:
         grouped[target.user_id].append(target)
-    return [_OwnerTargets(user_id=u, targets=t) for u, t in grouped.items()]
+    __owner_targets_list: list[_OwnerTargets] = []
+    for u, t in grouped.items():
+        __owner_targets_list.append(_OwnerTargets(user_id=u, targets=t))
+    return __owner_targets_list
 
 
 def _va_owners(owner: int | None) -> list[int]:
-    found = {
-        u.owner_id
-        for u in users.list_users()
-        if u.role == Role.VA and u.active and u.owner_id is not None
-    }
+    found = set()
+    for user in users.list_users():
+        if user.role == Role.VA and user.active and user.owner_id is not None:
+            found.add(user.owner_id)
     return sorted(found if owner is None else found & {owner})
 
 
 def _owners(owner: int | None) -> list[_OwnerTargets]:
     found = _by_owner(drive_folders.targets(owner))
-    seen = {o.user_id for o in found}
-    return found + [
-        _OwnerTargets(user_id=user_id, targets=[])
-        for user_id in _va_owners(owner)
-        if user_id not in seen
-    ]
+    seen = set()
+    for found_item in found:
+        seen.add(found_item.user_id)
+    __owner_targets_list = []
+    for user_id in _va_owners(owner):
+        if user_id not in seen:
+            __owner_targets_list.append(_OwnerTargets(user_id=user_id, targets=[]))
+    return found + __owner_targets_list
 
 
-def _synced(work: Callable[[SyncReport], None]) -> SyncReport:
+def sync(owner: int | None = None) -> SyncReport:
     report = SyncReport()
     if read_live():
         logger.info("drive: live-read mode, sweep skipped (no writes to live)")
@@ -62,7 +65,9 @@ def _synced(work: Callable[[SyncReport], None]) -> SyncReport:
         if not held:
             report.busy = True
             return report
-        work(report)
+        for found in _owners(owner):
+            storage = storage_of(found.user_id, interactive=False)
+            storage.uploads.folders.sync_owner(found.targets, report)
     logger.info(
         "drive: synced -- %d created, %d found, %d renamed, %d POSTED folders,"
         " %d newly posted, %d not connected, %d failed",
@@ -75,15 +80,6 @@ def _synced(work: Callable[[SyncReport], None]) -> SyncReport:
         len(report.failed),
     )
     return report
-
-
-def sync(owner: int | None = None) -> SyncReport:
-    def each_owner(report: SyncReport) -> None:
-        for found in _owners(owner):
-            storage = storage_of(found.user_id, interactive=False)
-            storage.uploads.folders.sync_owner(found.targets, report)
-
-    return _synced(each_owner)
 
 
 def queue_sync(owner: int) -> None:
@@ -122,18 +118,18 @@ def run_bin(
 
 
 def _va_target(va_id: int) -> VaTarget | None:
-    va = users.get_user(va_id)
-    if va is None or va.owner_id is None:
+    user = users.get_user(va_id)
+    if user is None or user.owner_id is None:
         return None
-    folder = next(iter(drive_folders.va_folders([va])), None)
-    return VaTarget(owner_id=va.owner_id, folder=folder) if folder else None
+    folder = next(iter(drive_folders.va_folders([user])), None)
+    return VaTarget(owner_id=user.owner_id, folder=folder) if folder else None
 
 
 def upload_files(upload_ids: list[int]) -> None:
     folders = drive_folders.account_folders()
     for upload_id in upload_ids:
         found = uploads.get(upload_id)
-        if found is None or found.status != "queued":
+        if found is None or found.status != UploadStatus.QUEUED:
             continue
         upload = found
         uploader = uploads.uploader(upload_id)

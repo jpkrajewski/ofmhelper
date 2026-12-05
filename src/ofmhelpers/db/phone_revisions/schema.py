@@ -1,9 +1,10 @@
 # Copyright (C) 2026 jpkrajewski
 
 from datetime import datetime
-from typing import Any
 
 from pydantic import BaseModel
+
+from ofmhelpers.db.documents.phone_revisions import PhoneSnapshot
 
 
 class PhoneRevision(BaseModel):
@@ -18,7 +19,7 @@ class PhoneState(BaseModel):
     user_id: int
     taken_at: datetime
     change: str
-    snapshot: dict[str, Any]
+    snapshot: PhoneSnapshot
 
 
 class PhoneDump(BaseModel):

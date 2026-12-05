@@ -1,8 +1,9 @@
 # Copyright (C) 2026 jpkrajewski
 
-from collections.abc import Callable, Collection, Mapping
+from abc import ABC, abstractmethod
+from collections.abc import Collection, Mapping
 from datetime import date, datetime, time, timedelta
-from typing import Annotated, Self
+from typing import Annotated, Self, override
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
@@ -14,7 +15,7 @@ from ofmhelpers.db.jobs.schema import Created
 from ofmhelpers.features.jobs.gallery import GalleryAsk, gallery_jobs, hidden_jobs
 from ofmhelpers.monitoring.telemetry import LoggedFields
 from ofmhelpers.web.access import Action, allowed
-from ofmhelpers.web.time_zones import time_zone
+from ofmhelpers.web.time_zones import TIME_ZONES
 lazy from ofmhelpers.db.jobs.schema import GalleryJobs
 lazy from ofmhelpers.db.users.schema import Viewer
 lazy from ofmhelpers.web.dependencies import Viewing, Zone
@@ -29,13 +30,17 @@ class GalleryQuery(LoggedFields):
     date_to: Day | None = None
     va: int | None = Field(default=None, ge=1)
     not_uploaded: bool = False
-    _zone: str = PrivateAttr(default_factory=lambda: time_zone(None).zone)
+    _zone: str = PrivateAttr(default=TIME_ZONES[0].zone)
 
     @model_validator(mode="before")
     @classmethod
     def _blank_is_unset(cls, data: JsonValue) -> JsonValue:
         if isinstance(data, Mapping):
-            return {k: v for k, v in data.items() if v != ""}
+            mapping = {}
+            for k, v in data.items():
+                if v != "":
+                    mapping[k] = v
+            return mapping
         return data
 
     @model_validator(mode="after")
@@ -72,31 +77,43 @@ class GalleryQuery(LoggedFields):
     def today(self) -> date:
         return datetime.now(ZoneInfo(self._zone)).date()
 
-    def link(self, changes: dict[str, date | int | bool | None]) -> str:
-        values = {
-            "date_from": self.date_from,
-            "date_to": self.date_to,
-            "va": self.va,
-            "not_uploaded": self.not_uploaded,
-        }
-        values.update(changes)
-        return self._encoded(values)
+    @property
+    def without_dates(self) -> str:
+        changed = self.model_copy()
+        changed.date_from = None
+        changed.date_to = None
+        return changed.filters
+
+    @property
+    def everyone(self) -> str:
+        changed = self.model_copy()
+        changed.va = None
+        return changed.filters
+
+    def of_maker(self, maker_id: int) -> str:
+        changed = self.model_copy()
+        changed.va = maker_id
+        return changed.filters
+
+    @property
+    def uploaded_switched(self) -> str:
+        changed = self.model_copy()
+        changed.not_uploaded = not self.not_uploaded
+        return changed.filters
 
     @property
     def filters(self) -> str:
-        return self.link({})
-
-    @staticmethod
-    def _encoded(values: dict[str, date | int | bool | None]) -> str:
-        date_from = values["date_from"]
-        date_to = values["date_to"]
         picked = {
-            "date_from": date_from.isoformat() if isinstance(date_from, date) else None,
-            "date_to": date_to.isoformat() if isinstance(date_to, date) else None,
-            "va": values["va"],
-            "not_uploaded": 1 if values["not_uploaded"] else None,
+            "date_from": self.date_from.isoformat() if self.date_from else None,
+            "date_to": self.date_to.isoformat() if self.date_to else None,
+            "va": self.va,
+            "not_uploaded": 1 if self.not_uploaded else None,
         }
-        query = urlencode({k: v for k, v in picked.items() if v is not None})
+        mapping = {}
+        for k, v in picked.items():
+            if v is not None:
+                mapping[k] = v
+        query = urlencode(mapping)
         return f"?{query}" if query else ""
 
 
@@ -113,8 +130,21 @@ def gallery_query(
 GalleryParams = Annotated[GalleryQuery, Depends(gallery_query)]
 
 
-def _default_limit() -> int:
-    return settings.web.gallery_limit
+class PageSize(ABC):
+    @abstractmethod
+    def size(self) -> int: ...
+
+
+class GalleryPageSize(PageSize):
+    @override
+    def size(self) -> int:
+        return settings.web.gallery_limit
+
+
+class DownloadPageSize(PageSize):
+    @override
+    def size(self) -> int:
+        return settings.web.download_gallery_page
 
 
 def _hides(viewer: Viewer) -> bool:
@@ -125,12 +155,12 @@ class Gallery:
     def __init__(
         self,
         tasks: Collection[str],
-        limit: Callable[[], int] = _default_limit,
+        page_size: PageSize,
         *,
         by_use: bool = False,
     ) -> None:
         self.tasks = set(tasks)
-        self.limit = limit
+        self.page_size = page_size
         self.by_use = by_use
 
     def page(self, viewer: Viewer, query: GalleryQuery | None = None) -> GalleryJobs:
@@ -144,7 +174,7 @@ class Gallery:
             GalleryAsk(
                 tasks=frozenset(self.tasks),
                 offset=asked.offset,
-                limit=self.limit(),
+                limit=self.page_size.size(),
                 readers=readers,
                 hidden=asked.hidden if _hides(viewer) else None,
                 reader=viewer.user.id,

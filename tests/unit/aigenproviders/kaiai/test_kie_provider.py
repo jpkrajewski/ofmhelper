@@ -2,6 +2,7 @@
 
 import json
 import logging
+lazy from unittest import mock
 
 import pytest
 from kie_http_fake import kie_http, response
@@ -181,7 +182,7 @@ def test_status_fail_carries_kies_reason(provider):
     assert (state.state, state.error) == ("failed", "content flagged")
 
 
-def _not_json() -> object:
+def _not_json() -> mock.Mock:
     answer = response({})
     answer.json.side_effect = json.JSONDecodeError("Expecting value", "<html>", 0)
     return answer

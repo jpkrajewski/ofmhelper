@@ -5,19 +5,14 @@ from types import MappingProxyType
 lazy from contextlib import AbstractContextManager
 
 from ofmhelpers.db.devices.store import list_devices, phoneless_logins
+from ofmhelpers.db.drive_folders.constants import drive_folders_constants
 from ofmhelpers.db.drive_folders.models import DriveTarget
 from ofmhelpers.db.drive_folders.repository import DriveFolderRepository
-from ofmhelpers.db.drive_folders.schema import (
-    AccountScan,
-    StoredFolder,
-    StoredFolders,
-    VaFolder,
-)
+from ofmhelpers.db.drive_folders.schema import StoredFolder, StoredFolders, VaFolder
 from ofmhelpers.db.users.store import list_users
+lazy from ofmhelpers.db.documents.drive_folders import AccountScan
 lazy from ofmhelpers.db.drive_folders.schema import PostedSeen
 lazy from ofmhelpers.db.users.schema import User
-
-_SERVICE = "instagram"
 
 
 @lru_cache(maxsize=1)
@@ -31,7 +26,10 @@ def targets(owner: int | None = None) -> list[DriveTarget]:
         if device.retired:
             continue
         for login in device.logins:
-            if login.service == _SERVICE and login.id not in found:
+            if (
+                login.service == drive_folders_constants().service
+                and login.id not in found
+            ):
                 found[login.id] = DriveTarget(
                     login_id=login.id,
                     handle=login.username,
@@ -53,7 +51,7 @@ def _by_followers(targets: list[DriveTarget]) -> list[DriveTarget]:
 def phoneless_targets(owner: int) -> list[DriveTarget]:
     found: list[DriveTarget] = []
     for login in phoneless_logins(owner):
-        if login.service != _SERVICE:
+        if login.service != drive_folders_constants().service:
             continue
         target = DriveTarget(
             login_id=login.id,
@@ -100,7 +98,9 @@ def va_folders(vas: list[User], *, any_root: bool = False) -> list[VaFolder]:
     if not vas:
         return []
     roots = _root_folder_ids()
-    owner_of = {va.id: va.owner_id for va in vas}
+    owner_of = {}
+    for vas_item in vas:
+        owner_of[vas_item.id] = vas_item.owner_id
     return [
         f
         for f in _repository().va_folders(sorted(owner_of))
@@ -133,11 +133,8 @@ def record_posted(seen: list[PostedSeen], seen_at: float) -> int | None:
     return _repository().record_posted(seen, seen_at)
 
 
-def save_scans(scans: dict[int, AccountScan], at: float) -> None:
-    _repository().save_scans(
-        {k: v.model_dump(mode="json", by_alias=True) for k, v in scans.items()},
-        at,
-    )
+def save_scans(scans: dict[int, AccountScan], scanned_at: float) -> None:
+    _repository().save_scans(scans, scanned_at)
 
 
 def sync_lock() -> AbstractContextManager[bool]:

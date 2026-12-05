@@ -2,7 +2,6 @@
 
 import logging
 from typing import Annotated
-lazy from collections.abc import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
@@ -30,16 +29,6 @@ from ofmhelpers.web.templates_config import render
 logger = logging.getLogger(__name__)
 
 
-def _vault_reason() -> Iterator[None]:
-    try:
-        yield
-    except service.SecretsUnreadableError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-
-VAULT_REASON = [Depends(_vault_reason)]
-
-
 def _own_eyes(viewer: Viewing) -> None:
     if viewer.by is not None:
         raise HTTPException(
@@ -47,8 +36,6 @@ def _own_eyes(viewer: Viewing) -> None:
             detail="Passwords are shown only to their owner",
         )
 
-
-SECRET = [Depends(_own_eyes), *VAULT_REASON]
 
 router = APIRouter(
     prefix="/phones",
@@ -135,7 +122,7 @@ def revision(
 
 @router.get(
     "/revisions/{revision_id}/logins/{login_id}/secret",
-    dependencies=SECRET,
+    dependencies=[Depends(_own_eyes)],
     summary="A login's password as a revision left it",
 )
 def revision_secret(
@@ -151,7 +138,7 @@ def revision_secret(
 
 @router.get(
     "/revisions/{revision_id}/export.xlsx",
-    dependencies=SECRET,
+    dependencies=[Depends(_own_eyes)],
     summary="The phones of a revision as Excel",
 )
 def revision_export(
@@ -171,7 +158,7 @@ def revision_export(
     return _workbook_answer(book)
 
 
-@router.get("/export.xlsx", dependencies=SECRET)
+@router.get("/export.xlsx", dependencies=[Depends(_own_eyes)])
 def export(scope: Scope, user: CurrentUser) -> Response:
     book = service.export(scope)
     logger.info(
@@ -196,19 +183,19 @@ def _secret_answer(content: str) -> Response:
     return Response(content=content, media_type="application/json", headers=NO_STORE)
 
 
-@router.get("/logins/{login_id}/secret", dependencies=SECRET)
+@router.get("/logins/{login_id}/secret", dependencies=[Depends(_own_eyes)])
 def secret(login_id: int, login: Login, user: CurrentUser) -> Response:
     found = login.secret()
     reason = f"Login {login_id} revealed by {user.email}"
     return _secret_answer(model_json_dump(found, reason))
 
 
-@router.post("/add", status_code=201, dependencies=VAULT_REASON)
+@router.post("/add", status_code=201)
 def add(body: DeviceFields, owner_id: OwnerId) -> _Created:
     return _Created(id=service.add(body, owner_id))
 
 
-@router.post("/{device_id}", dependencies=VAULT_REASON)
+@router.post("/{device_id}")
 def edit(body: DeviceFields, phone: Phone) -> _Done:
     phone.edit(body)
     return _Done()
@@ -232,17 +219,17 @@ def delete(phone: Phone) -> _Done:
     return _Done()
 
 
-@router.post("/{device_id}/logins", status_code=201, dependencies=VAULT_REASON)
+@router.post("/{device_id}/logins", status_code=201)
 def add_login(body: LoginFields, phone: Phone) -> LoginAdded:
     return phone.add_login(body)
 
 
-@router.post("/{device_id}/accounts", status_code=201, dependencies=VAULT_REASON)
+@router.post("/{device_id}/accounts", status_code=201)
 def assign_account(body: AssignAccount, phone: Phone) -> LoginAdded:
     return phone.assign(body)
 
 
-@router.post("/logins/{login_id}", dependencies=VAULT_REASON)
+@router.post("/logins/{login_id}")
 def edit_login(body: LoginFields, login: Login) -> _Done:
     login.edit(body)
     return _Done()

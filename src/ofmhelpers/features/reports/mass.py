@@ -9,22 +9,22 @@ from ofmhelpers.db.chats import store as chats
 from ofmhelpers.db.chats.schema import DeliveryKind
 from ofmhelpers.db.report_runs import store as report_runs
 from ofmhelpers.features.events import Event, emit
+from ofmhelpers.features.reports.constants import reports_constants
 lazy from ofmhelpers.features.reports.daily import NAME as DAILY_NAME
 
 logger = logging.getLogger(__name__)
 
 SLOT = "chatting.mass"
-_DAY = 86400
 
 
 def senders(since: float, until: float) -> list[str]:
     off = settings.chatting.events_off()
+    unique_model_usernames = set()
+    for count in chats.counts_between(DeliveryKind.MASS, since, until):
+        if count.platform.value not in off:
+            unique_model_usernames.add(count.model_username)
     return sorted(
-        {
-            t.model_username
-            for t in chats.counts_between(DeliveryKind.MASS, since, until)
-            if t.platform.value not in off
-        },
+        unique_model_usernames,
     )
 
 
@@ -32,7 +32,10 @@ def lines(since: float, until: float) -> list[str]:
     found = senders(since, until)
     if not found:
         return ["Mass message sent: none"]
-    return [f"Mass message sent: @{name}" for name in found]
+    items: list[str] = []
+    for name in found:
+        items.append(f"Mass message sent: @{name}")
+    return items
 
 
 def tell_mass(now: float | None = None) -> None:
@@ -44,7 +47,7 @@ def tell_mass(now: float | None = None) -> None:
 
 def _tell(now: float) -> None:
     last = report_runs.last_run(DAILY_NAME)
-    since = last.ran_at if last is not None else now - _DAY
+    since = last.ran_at if last is not None else now - reports_constants().day
     if not senders(since, now):
         return
     found = lines(since, now)

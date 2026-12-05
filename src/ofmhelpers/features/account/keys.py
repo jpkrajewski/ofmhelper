@@ -8,21 +8,21 @@ from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, SavedKeys
-from ofmhelpers.integrations.ai_providers.base import (
-    Provider,
-    provider_class,
-    provider_classes,
-)
+from ofmhelpers.features.account.constants import account_constants
+from ofmhelpers.integrations.ai_providers.base import key_slot_for, slot_of_key_for
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
+lazy from ofmhelpers.integrations.ai_providers.base import Provider
 lazy from ofmhelpers.integrations.ai_providers.tasks import ProviderTask
 
 logger = logging.getLogger(__name__)
 
-KEY_TAIL = 4
-SAVED_KEY = "use-saved-key"
-
 
 def key_tail(api_key: str) -> str | None:
-    return api_key[-KEY_TAIL:] if len(api_key) >= 2 * KEY_TAIL else None
+    return (
+        api_key[-account_constants().key_tail :]
+        if len(api_key) >= 2 * account_constants().key_tail
+        else None
+    )
 
 
 def _model_id(model: str) -> str:
@@ -50,8 +50,14 @@ class Keys(BaseModel):
         )
 
     def _own(self, provider: type[Provider]) -> list[str]:
-        found = [self.saved.get(slot.id) for slot in provider.key_slots()]
-        return [key for key in found if key]
+        found = []
+        for slot in provider.key_slots():
+            found.append(self.saved.get(slot.id))
+        keys_2: list[str] = []
+        for key in found:
+            if key:
+                keys_2.append(key)
+        return keys_2
 
     def _env(self, provider: type[Provider]) -> list[str]:
         if not self.admin:
@@ -60,19 +66,19 @@ class Keys(BaseModel):
         return [*([default] if default else []), *provider.env_keys()]
 
     def prefill(self, provider: str) -> str:
-        cls = provider_class(provider)
+        cls = ProviderFactory().provider_class(provider)
         return next(iter([*self._own(cls), *self._env(cls)]), "")
 
     def for_run(self, provider: str, model: str, typed: str) -> str:
-        cls = provider_class(provider)
-        typed = "" if typed.strip() == SAVED_KEY else typed.strip()
+        cls = ProviderFactory().provider_class(provider)
+        typed = "" if typed.strip() == account_constants().saved_key else typed.strip()
         known = [*self._own(cls), *self._env(cls)]
         if typed and typed not in known:
             return typed
-        wanted = cls.key_slot(_model_id(model))
+        wanted = key_slot_for(cls, _model_id(model))
         first = [self.saved.get(wanted), self.saved.get(cls.key_slots()[0].id)]
         ordered = list(dict.fromkeys(key for key in [*first, *known] if key))
-        fitting = (key for key in ordered if cls.slot_of_key(key) == wanted)
+        fitting = (key for key in ordered if slot_of_key_for(cls, key) == wanted)
         return next(fitting, next(iter(ordered), ""))
 
 
@@ -82,8 +88,8 @@ def keep_used(user_id: int, made: list[ProviderTask]) -> None:
         return
     saved = users.api_keys(user_id)
     for task in made:
-        cls = provider_class(task.provider)
-        slot = cls.key_slot(_model_id(task.model))
+        cls = ProviderFactory().provider_class(task.provider)
+        slot = key_slot_for(cls, _model_id(task.model))
         if not cls.needs_key or not task.api_key or task.api_key in cls.env_keys():
             continue
         if saved.get(slot):
@@ -94,14 +100,17 @@ def keep_used(user_id: int, made: list[ProviderTask]) -> None:
 
 
 def prefilled(user_id: int | None) -> MappingProxyType[str, str]:
-    names = [cls.name for cls in provider_classes().values()]
+    names = ProviderFactory().names()
     if user_id is None:
         return MappingProxyType(dict.fromkeys(names, ""))
     keys = Keys.of(user_id)
+    mapping = {}
+    for name in names:
+        mapping[name] = account_constants().saved_key if keys.prefill(name) else ""
     return MappingProxyType(
-        {name: SAVED_KEY if keys.prefill(name) else "" for name in names},
+        mapping,
     )
 
 
 def known_provider(provider: str) -> None:
-    provider_class(provider)
+    ProviderFactory().provider_class(provider)

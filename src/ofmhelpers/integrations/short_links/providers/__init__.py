@@ -15,7 +15,10 @@ _PROVIDER_TYPES: tuple[type[LinkProvider], ...] = (
 
 
 def link_providers() -> MappingProxyType[str, type[LinkProvider]]:
-    return MappingProxyType({cls.key: cls for cls in _PROVIDER_TYPES})
+    mapping = {}
+    for cls in _PROVIDER_TYPES:
+        mapping[cls.key] = cls
+    return MappingProxyType(mapping)
 
 
 def get_link_provider(key: str) -> type[LinkProvider]:

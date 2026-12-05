@@ -14,6 +14,7 @@ from ofmhelpers.features.assets.store import (
     register_generated_asset,
     uploads_root,
 )
+from ofmhelpers.features.character_sheet.constants import character_sheet_constants
 from ofmhelpers.features.jobs.models import JobCard
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.jobs.schema import JobQueued
@@ -23,7 +24,6 @@ lazy from ofmhelpers.features.assets.models import ImageUpload
 TASK = "character_sheet"
 PREFIX = "/character-sheet"
 FILES_PREFIX = f"{PREFIX}/files"
-SHEET_NAME = "character_sheet.png"
 
 
 def upload_root() -> Path:
@@ -36,9 +36,12 @@ def run_combine(
     assets_root: str | None = None,
 ) -> list[ResultFile]:
     directory = Path(job_dir)
+    items = []
+    for name in files:
+        items.append(directory / name)
     sheet = combine_side_by_side(
-        [directory / name for name in files],
-        directory / SHEET_NAME,
+        items,
+        directory / character_sheet_constants().sheet_name,
     )
     register_generated_asset(sheet, Path(assets_root) if assets_root else None)
     return [ResultFile(name=sheet.name, path=str(sheet))]
@@ -51,7 +54,10 @@ def _card(job: Job) -> JobCard:
 
 def cards(actor: str) -> list[JobCard]:
     recent = list_jobs_page({TASK}, 0, settings.web.gallery_limit, actor).jobs
-    return [_card(job) for job in recent]
+    _cards: list[JobCard] = []
+    for job in recent:
+        _cards.append(_card(job))
+    return _cards
 
 
 def _saved(uploads: Sequence[ImageUpload], job_dir: Path) -> list[str]:

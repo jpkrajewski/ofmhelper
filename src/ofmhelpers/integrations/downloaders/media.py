@@ -17,6 +17,7 @@ from ofmhelpers.integrations.cookie_jar import cookie_file
 from ofmhelpers.integrations.downloaders import generic, images, kvs, savers
 from ofmhelpers.integrations.downloaders.models import DownloadResult
 from ofmhelpers.integrations.downloaders.sites import images_first
+from ofmhelpers.integrations.errors import NotPublicError
 from ofmhelpers.media.video_probe import duration_s
 
 logger = logging.getLogger(__name__)
@@ -71,7 +72,7 @@ class _Download(BaseModel):
         url = self.url
         try:
             egress.check_public(url)
-        except egress.NotPublicError:
+        except NotPublicError:
             logger.warning("download %s refused: not public", url, exc_info=True)
             return DownloadResult(
                 url=url,
@@ -93,7 +94,10 @@ class _Download(BaseModel):
                 result.error,
             )
             errors.append(f"{tool.name}: {result.error or 'no files'}")
-        known = [e for e in errors if "unsupported url" not in e.lower()]
+        known = []
+        for error in errors:
+            if "unsupported url" not in error.lower():
+                known.append(error)
         return DownloadResult(url=url, success=False, error=" | ".join(known or errors))
 
 
@@ -139,4 +143,7 @@ def downloaded(
 
 def download_all(urls: list[str], cookies: str | None = None) -> list[DownloadResult]:
     with cookie_file(cookies) as cookiefile:
-        return [download(url, cookiefile) for url in urls]
+        downloads: list[DownloadResult] = []
+        for url in urls:
+            downloads.append(download(url, cookiefile))
+        return downloads

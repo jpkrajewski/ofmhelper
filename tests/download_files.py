@@ -63,7 +63,7 @@ def fake_downloads(monkeypatch, tmp_path: Path) -> FakeDownloads:
 
 def fake_posters(monkeypatch) -> None:
 
-    def thumb(source: Path, dest: Path, size: int, **_: object) -> None:
+    def thumb(source: Path, dest: Path, size: int, **_: str | float) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(b"RIFF")
 

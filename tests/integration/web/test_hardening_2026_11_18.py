@@ -21,7 +21,9 @@ from ofmhelpers.features.events import Event
 from ofmhelpers.features.events.dispatch import dispatch
 from ofmhelpers.features.trials.state import work_dir
 from ofmhelpers.features.users import credentials
-from ofmhelpers.integrations.senders.telegram.fake import TOKEN, fake_telegram
+from ofmhelpers.features.users.errors import PasswordRejectedError
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
+from ofmhelpers.integrations.senders.telegram.fake import fake_telegram
 from ofmhelpers.integrations.senders.telegram.inbox import Start
 from ofmhelpers.integrations.signin import Identity
 from ofmhelpers.integrations.signin.passwords import hash_password, verify_password
@@ -44,7 +46,10 @@ def test_a_deactivated_owners_accounts_are_not_running():
 
 @pytest.fixture
 def telegram_on(fake_externals, monkeypatch):
-    monkeypatch.setenv("OFM_TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv(
+        "OFM_TELEGRAM_BOT_TOKEN",
+        telegram_constants().fake_bot_credential,
+    )
     monkeypatch.setenv("OFM_TELEGRAM_CHAT_IDS", "111")
     monkeypatch.setenv("OFM_EVENTS_SENDERS_OFF", "")
 
@@ -127,7 +132,7 @@ def test_the_password_is_written_only_while_it_is_the_one_verified(monkeypatch):
         return ok
 
     monkeypatch.setattr(credentials, "verify_password", changed_meanwhile)
-    with pytest.raises(credentials.PasswordRejectedError, match="changed meanwhile"):
+    with pytest.raises(PasswordRejectedError, match="changed meanwhile"):
         credentials.change_password(me.id, PASSWORD, NEW, NEW)
 
     assert real("someone else won", users.password_hash(me.id))

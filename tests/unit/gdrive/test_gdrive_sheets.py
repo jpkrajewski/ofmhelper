@@ -14,8 +14,8 @@ from ofmhelpers.integrations.storage import (
 )
 from ofmhelpers.integrations.storage.gdrive import Drive
 from ofmhelpers.integrations.storage.gdrive import client as drive_client
+from ofmhelpers.integrations.storage.gdrive.constants import gdrive_constants
 from ofmhelpers.integrations.storage.gdrive.fake import FakeDrive
-from ofmhelpers.integrations.storage.gdrive.models import SHEET_MIME
 from ofmhelpers.integrations.storage.gdrive.sheets import read_xlsx
 
 LINK = "https://www.instagram.com/reel/abc/?cplk=xyz"
@@ -89,7 +89,7 @@ def test_a_sheet_is_found_by_name_and_read(drive):
     found = drive.find_file(ROOT, "content_links")
 
     assert found is not None
-    assert (found.id, found.mime_type) == (made, SHEET_MIME)
+    assert (found.id, found.mime_type) == (made, gdrive_constants().models_sheet_mime)
     assert drive.sheet(made).tabs == tabs
     assert drive.calls == ["find_file", "sheet"]
     assert drive.writes == []
@@ -99,8 +99,8 @@ def test_find_file_takes_the_oldest_of_a_name_and_never_a_folder_or_trash(drive)
     drive.create_folder(ROOT, "content_links")
     assert drive.find_file(ROOT, "content_links") is None
 
-    first = drive.add_file(ROOT, "content_links", SHEET_MIME)
-    drive.add_file(ROOT, "content_links", SHEET_MIME)
+    first = drive.add_file(ROOT, "content_links", gdrive_constants().models_sheet_mime)
+    drive.add_file(ROOT, "content_links", gdrive_constants().models_sheet_mime)
     assert drive.find_file(ROOT, "content_links").id == first
 
     drive.trash(first)

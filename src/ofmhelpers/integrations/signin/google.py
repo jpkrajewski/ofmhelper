@@ -1,5 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
+from typing import override
 from urllib.parse import urlencode
 
 from pydantic import BaseModel, SecretStr
@@ -7,23 +8,19 @@ from pydantic import BaseModel, SecretStr
 from ofmhelpers.config import settings
 from ofmhelpers.db.users.schema import Identity
 from ofmhelpers.integrations.signin.base import (
+    CodeGrant,
     Provider,
-    SignInError,
     TokenReply,
     checked,
     claims,
     token_request,
 )
-from ofmhelpers.integrations.storage.gdrive.client import GOOGLE_TOKEN_URL
+from ofmhelpers.integrations.signin.constants import signin_constants
+from ofmhelpers.integrations.signin.errors import SignInError
 from ofmhelpers.integrations.storage.gdrive.client import SCOPES as DRIVE_SCOPES
+from ofmhelpers.integrations.storage.gdrive.constants import gdrive_constants
 
 __all__ = ["DRIVE_SCOPES"]
-
-AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
-TOKEN_URL = GOOGLE_TOKEN_URL
-ISSUERS = ("https://accounts.google.com", "accounts.google.com")
-SIGN_IN_SCOPES = ("openid", "email", "profile")
-CONNECT_SCOPES = (*SIGN_IN_SCOPES, *DRIVE_SCOPES)
 
 
 class _OAuthClient(BaseModel):
@@ -32,13 +29,13 @@ class _OAuthClient(BaseModel):
 
 
 def _client() -> _OAuthClient:
-    s = settings.signin
-    if not s.google_configured or s.google_client_secret is None:
+    signin = settings.signin
+    if not signin.google_configured or signin.google_client_secret is None:
         msg = "Sign in with Google is not set up"
         raise SignInError(msg)
     return _OAuthClient(
-        client_id=s.google_client_id,
-        client_secret=s.google_client_secret.get_secret_value(),
+        client_id=signin.google_client_id,
+        client_secret=signin.google_client_secret.get_secret_value(),
     )
 
 
@@ -50,9 +47,11 @@ class Google(Provider):
     linkable = True
     connects_drive = True
 
+    @override
     def configured(self) -> bool:
         return settings.signin.google_configured
 
+    @override
     def consent_url(
         self,
         redirect_uri: str,
@@ -67,7 +66,11 @@ class Google(Provider):
             "client_id": client_id,
             "redirect_uri": redirect_uri,
             "response_type": "code",
-            "scope": " ".join(CONNECT_SCOPES if connect else SIGN_IN_SCOPES),
+            "scope": " ".join(
+                (*signin_constants().sign_in_scopes, *DRIVE_SCOPES)
+                if connect
+                else signin_constants().sign_in_scopes,
+            ),
             "state": state,
             "nonce": nonce,
             "code_challenge": challenge,
@@ -81,26 +84,30 @@ class Google(Provider):
             }
         else:
             query["prompt"] = "select_account"
-        return f"{AUTH_URL}?{urlencode(query)}"
+        return f"{signin_constants().auth_url}?{urlencode(query)}"
 
+    @override
     def exchange(self, code: str, redirect_uri: str, verifier: str) -> TokenReply:
         oauth = _client()
-        form = {
-            "code": code,
-            "client_id": oauth.client_id,
-            "client_secret": oauth.client_secret,
-            "redirect_uri": redirect_uri,
-            "grant_type": "authorization_code",
-        }
-        if verifier:
-            form["code_verifier"] = verifier
-        return token_request(TOKEN_URL, form, self.label)
+        grant = CodeGrant(
+            code=code,
+            client_id=oauth.client_id,
+            client_secret=oauth.client_secret,
+            redirect_uri=redirect_uri,
+            code_verifier=verifier or None,
+        )
+        return token_request(
+            gdrive_constants().google_oauth_endpoint,
+            grant,
+            self.label,
+        )
 
+    @override
     def identity(self, reply: TokenReply, nonce: str) -> Identity:
         found = checked(
             claims(reply.id_token),
             nonce,
-            issuers=ISSUERS,
+            issuers=signin_constants().google_issuers,
             audience=_client().client_id,
         )
         return Identity(

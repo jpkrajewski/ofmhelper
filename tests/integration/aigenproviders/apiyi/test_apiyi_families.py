@@ -395,17 +395,17 @@ def test_a_pictures_run_on_apiyi_is_nano_banana_pro_at_2k(provider, image):
     target = pictures.PICTURE_TARGETS["apiyi"]
     values = picture_targets.values(
         target,
-        {
-            "prompt": "Refer to the first images, replicate the last one",
-            "reference_images": [str(image), str(image)],
-            "aspect_ratio": pictures.run_aspect(
+        picture_targets.PictureChoice(
+            prompt="Refer to the first images, replicate the last one",
+            reference_images=[str(image), str(image)],
+            aspect_ratio=pictures.run_aspect(
                 "3:4",
                 str(image),
                 target.spec,
                 target.aspect,
             ),
-            "resolution": pictures._resolution(target.spec, target.resolution),
-        },
+            resolution=pictures._resolution(target.spec, target.resolution),
+        ),
     ).model_dump()
     target.spec.check(values)
 

@@ -12,6 +12,7 @@ from guards.event import (
     block,
     budget_timeout,
     context,
+    live_writers,
 )
 from guards.shell import Statement, shell_statements
 from guards.shell_writes import SCRIPTED_WRITE, changed_by_this_call
@@ -149,7 +150,7 @@ def restarted_services(statement: Statement) -> list[str]:
 def succeeded(event: HookEvent) -> bool:
     if event.hook_event_name != "PostToolUse":
         return False
-    response = (event.model_extra or {}).get("tool_response")
+    response = event.tool_response
     if not isinstance(response, dict):
         return True
     codes = [response.get(key) for key in ("exitCode", "exit_code", "returncode")]
@@ -208,6 +209,7 @@ def check(event: HookEvent) -> Verdict | None:
     changed = markers.since("worker-code")
     if (
         event.agent_id
+        or live_writers(event)
         or event.stop_hook_active
         or not changed
         or markers.since("restart-asked") > changed

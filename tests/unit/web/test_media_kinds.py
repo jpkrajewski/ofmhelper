@@ -3,10 +3,10 @@
 import pytest
 
 from ofmhelpers.features.kinds import FileKind
-from ofmhelpers.integrations.downloaders.generic import VIDEO_EXTENSIONS
+from ofmhelpers.integrations.downloaders.constants import downloaders_constants
 
 
-@pytest.mark.parametrize("ext", sorted(VIDEO_EXTENSIONS))
+@pytest.mark.parametrize("ext", sorted(downloaders_constants().video_extensions))
 def test_every_video_a_download_keeps_is_a_video(ext: str) -> None:
     assert FileKind.from_ext(f"reel{ext}") == FileKind.VIDEO
     assert FileKind.from_ext(f"REEL{ext.upper()}") == FileKind.VIDEO

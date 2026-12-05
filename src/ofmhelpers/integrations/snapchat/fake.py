@@ -1,13 +1,15 @@
 # Copyright (C) 2026 jpkrajewski
 
 import time
+from typing import override
 from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 lazy import requests
 
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
+from ofmhelpers.integrations.snapchat.constants import snapchat_constants
 from ofmhelpers.integrations.snapchat.schema import (
     Highlight,
     NextData,
@@ -16,10 +18,6 @@ from ofmhelpers.integrations.snapchat.schema import (
     SpotlightMetadata,
     UserProfile,
 )
-
-HOST = "www.snapchat.com"
-CDN = "https://cf-st.sc-cdn.net/fake"
-_HOUR_S = 3600
 
 
 class FakeSpotlight(BaseModel):
@@ -31,7 +29,7 @@ class FakeSnapProfile(BaseModel):
     username: str
     title: str
     subscribers: int
-    spotlights: list[FakeSpotlight] = []
+    spotlights: list[FakeSpotlight] = Field(default_factory=list)
     hidden: int = 1
     public: bool = True
 
@@ -64,7 +62,7 @@ def _user(profile: FakeSnapProfile) -> UserProfile:
             "username": profile.username,
             "title": profile.title,
             "subscriberCount": str(profile.subscribers),
-            "profilePictureUrl": f"{CDN}/{profile.username}.jpg",
+            "profilePictureUrl": f"{snapchat_constants().cdn}/{profile.username}.jpg",
             "hostUserId": f"host-{profile.username}",
         },
     )
@@ -77,9 +75,11 @@ def _spotlight(spot: FakeSpotlight, index: int) -> SpotlightMetadata:
     return SpotlightMetadata.model_validate(
         {
             "videoMetadata": {
-                "uploadDateMs": int((time.time() - spot.age_h * _HOUR_S) * 1000),
+                "uploadDateMs": int(
+                    (time.time() - spot.age_h * snapchat_constants().hour_s) * 1000,
+                ),
                 "viewCount": spot.views,
-                "thumbnailUrl": f"{CDN}/{index}.jpg",
+                "thumbnailUrl": f"{snapchat_constants().cdn}/{index}.jpg",
             },
             "engagementStats": {"viewCount": spot.views},
         },
@@ -113,6 +113,7 @@ def page(profile: FakeSnapProfile) -> str:
 
 
 class SnapchatProfileHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -126,4 +127,4 @@ class SnapchatProfileHandler(FakeHandler):
 
 
 def routes() -> list[FakeRoute]:
-    return [FakeRoute(host=HOST, handler=SnapchatProfileHandler())]
+    return [FakeRoute(host=snapchat_constants().host, handler=SnapchatProfileHandler())]

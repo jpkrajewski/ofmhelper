@@ -15,21 +15,25 @@ from ofmhelpers.cache.rate_limit import (
     user_login_blocked,
 )
 from ofmhelpers.config import settings
+from ofmhelpers.features.signin.constants import signin_constants
 from ofmhelpers.features.signin.outcome import Outcome, signed_in
-from ofmhelpers.features.signin.state import STATE_COOKIE, unseal
+from ofmhelpers.features.signin.state import unseal
 from ofmhelpers.features.users import credentials
+from ofmhelpers.features.users.errors import PasswordRejectedError, WrongPasswordError
 from ofmhelpers.integrations.signin import SignInError
 from ofmhelpers.integrations.signin.owner import owner_code, password_ok
 
 logger = logging.getLogger(__name__)
 
-_TOO_MANY = "Too many failed attempts. Try again later."
-
 
 def login(request: Request, email: str | None, password: str, next_url: str) -> Outcome:
     if login_blocked(request):
         logger.warning("login rate limit hit from %s", client_id(request))
-        return Outcome(next_url=next_url, error=_TOO_MANY, status_code=429)
+        return Outcome(
+            next_url=next_url,
+            error=signin_constants().too_many,
+            status_code=429,
+        )
     if email is None:
         email = settings.signin.password_admin
     user = credentials.password_sign_in(email, password)
@@ -52,10 +56,10 @@ def login(request: Request, email: str | None, password: str, next_url: str) -> 
 def change_password(user_id: int, current: str, password: str, confirm: str) -> None:
     if user_login_blocked(user_id):
         logger.warning("password change rate limit hit for user %s", user_id)
-        raise credentials.PasswordRejectedError(_TOO_MANY)
+        raise PasswordRejectedError(signin_constants().too_many)
     try:
         credentials.change_password(user_id, current, password, confirm)
-    except credentials.WrongPasswordError:
+    except WrongPasswordError:
         record_failed_user_login(user_id)
         logger.warning("wrong current password for user %s", user_id)
         raise
@@ -65,7 +69,11 @@ def change_password(user_id: int, current: str, password: str, confirm: str) -> 
 def va_login(request: Request, employer: str, password: str, next_url: str) -> Outcome:
     if login_blocked(request):
         logger.warning("login rate limit hit from %s", client_id(request))
-        return Outcome(next_url=next_url, error=_TOO_MANY, status_code=429)
+        return Outcome(
+            next_url=next_url,
+            error=signin_constants().too_many,
+            status_code=429,
+        )
     user = credentials.va_sign_in(employer, password)
     if user is None:
         record_failed_login(request)
@@ -86,9 +94,13 @@ def va_login(request: Request, employer: str, password: str, next_url: str) -> O
 def owner_consent(request: Request, state: str, password: str) -> Outcome:
     if login_blocked(request):
         logger.warning("login rate limit hit from %s", client_id(request))
-        return Outcome(error=_TOO_MANY, status_code=429)
+        return Outcome(error=signin_constants().too_many, status_code=429)
     try:
-        carried = unseal(request.cookies.get(STATE_COOKIE, ""), "owner", state)
+        carried = unseal(
+            request.cookies.get(signin_constants().state_cookie, ""),
+            "owner",
+            state,
+        )
     except SignInError as exc:  # silent: shown on the page
         return Outcome(error=str(exc), status_code=400)
     if not password_ok(password):

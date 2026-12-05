@@ -105,7 +105,7 @@ def statement_depth(statement: ast.stmt, depth: int) -> int:
     if isinstance(statement, ast.Try | ast.TryStar):
         handler_depths = []
         for handler in statement.handlers:
-            handler_depths.append(body_depth(handler.body, nested_depth))  # noqa: PERF401
+            handler_depths.append(body_depth(handler.body, nested_depth))
         return max(
             nested_depth,
             *handler_depths,
@@ -117,7 +117,7 @@ def statement_depth(statement: ast.stmt, depth: int) -> int:
         return body_depth(statement.body, nested_depth)
     case_depths = []
     for case in statement.cases:
-        case_depths.append(body_depth(case.body, nested_depth))  # noqa: PERF401
+        case_depths.append(body_depth(case.body, nested_depth))
     return max(nested_depth, *case_depths)
 
 

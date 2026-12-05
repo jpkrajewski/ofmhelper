@@ -5,7 +5,7 @@ import logging
 import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 lazy from collections.abc import Callable, Iterator
 
 from fastapi.responses import HTMLResponse, Response
@@ -20,6 +20,7 @@ from ofmhelpers.features.storage.posting import window as posting_window
 from ofmhelpers.features.users.presence import idle_limit_s
 from ofmhelpers.features.users.viewing import makers
 from ofmhelpers.web.access import Action, Area, opens
+from ofmhelpers.web.constants import web_constants
 from ofmhelpers.web.nav import nav, nav_of
 from ofmhelpers.web.time_zones import TIME_ZONES, time_zone
 lazy from ofmhelpers.db.users.schema import Viewer
@@ -30,7 +31,6 @@ logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 TEMPLATE_RECHECK_S = 1.0
-NONCE_KEY = "csp_nonce"
 
 
 class TemplateSource(BaseModel):
@@ -38,11 +38,13 @@ class TemplateSource(BaseModel):
     filename: str | None
     is_current: Callable[[], bool]
 
+    @override
     def __iter__(self) -> Iterator[str | Callable[[], bool] | None]:  # type: ignore[override]
         return iter((self.source, self.filename, self.is_current))
 
 
 class TemplateFiles(FileSystemLoader):
+    @override
     def get_source(  # type: ignore[override]
         self,
         environment: Environment,
@@ -86,8 +88,8 @@ def _viewer_of(request: Request) -> Viewer | None:
 
 def csp_nonce(request: Request) -> str:
     nonce: str = ""
-    if NONCE_KEY in request.state:
-        nonce = request.state[NONCE_KEY]
+    if web_constants().nonce_key in request.state:
+        nonce = request.state[web_constants().nonce_key]
     if not nonce:
         logger.error("template rendered without a CSP nonce: its scripts are blocked")
     return nonce

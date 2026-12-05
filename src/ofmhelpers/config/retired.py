@@ -4,15 +4,15 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 _FILE = Path(__file__).with_name("retired.json")
 
 
 class RetiredModule(BaseModel):
     area: str
-    routers: list[str] = []
-    tests: list[str] = []
+    routers: list[str] = Field(default_factory=list)
+    tests: list[str] = Field(default_factory=list)
 
 
 class Retired(BaseModel):
@@ -31,7 +31,10 @@ class Retired(BaseModel):
 
     @property
     def tests(self) -> list[str]:
-        return [t for m in self.modules for t in m.tests]
+        items: list[str] = []
+        for module in self.modules:
+            items.extend(module.tests)
+        return items
 
 
 @lru_cache(maxsize=1)

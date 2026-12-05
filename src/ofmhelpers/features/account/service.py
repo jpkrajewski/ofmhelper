@@ -15,13 +15,14 @@ from ofmhelpers.db.users.schema import (
     User,
 )
 from ofmhelpers.features.account import stacked_keys, telegram
+from ofmhelpers.features.account.constants import account_constants
 from ofmhelpers.features.account.keys import key_tail
 from ofmhelpers.features.links.sync import sync_now
 from ofmhelpers.features.refusals import NotFoundError, UnavailableError
 from ofmhelpers.features.signin import passwords
 from ofmhelpers.features.storage import dropbox_connect
-from ofmhelpers.features.users import credentials
-from ofmhelpers.integrations.ai_providers.base import provider_classes
+from ofmhelpers.features.users.errors import PasswordRejectedError
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 from ofmhelpers.integrations.short_links.providers import link_providers
 from ofmhelpers.integrations.signin import Provider, linkable, providers
 from ofmhelpers.integrations.stacked import (
@@ -32,8 +33,6 @@ from ofmhelpers.integrations.stacked import (
 )
 
 logger = logging.getLogger(__name__)
-
-UNKNOWN_PROVIDER = "Unknown provider"
 _LINK_NOTES = {
     "taken": ("That {} account is already linked to someone else.", 409),
     "failed": ("Connecting your {} account failed: try again.", 400),
@@ -87,13 +86,19 @@ class KeyedProvider(BaseModel):
 
 
 def keyed_providers() -> list[KeyedProvider]:
-    labels = {
-        slot.id: slot.label
-        for cls in provider_classes().values()
-        if cls.needs_key
-        for slot in cls.key_slots()
-    } | {cls.key: cls.label() for cls in link_providers().values()}
-    return [KeyedProvider(name=name, label=label) for name, label in labels.items()]
+    mapping = {}
+    for each_cls in ProviderFactory().classes().values():
+        if each_cls.needs_key:
+            for slot in each_cls.key_slots():
+                mapping[slot.id] = slot.label
+    mapping_2 = {}
+    for each_cls_2 in link_providers().values():
+        mapping_2[each_cls_2.key] = each_cls_2.label()
+    labels = mapping | mapping_2
+    keyed_providers_2: list[KeyedProvider] = []
+    for name, label in labels.items():
+        keyed_providers_2.append(KeyedProvider(name=name, label=label))
+    return keyed_providers_2
 
 
 def _stacked() -> KeyedProvider:
@@ -131,16 +136,22 @@ def _dropbox_card(user: User | None) -> DropboxCard | None:
 def page_view(user_id: int, notice: Notice, *, chats: bool) -> PageView:
     saved = users.api_keys(user_id)
     user = users.get_user(user_id)
+    linked_2 = {}
+    for account in users.linked_accounts(user_id):
+        linked_2[account.provider] = account
+    keys_2 = {}
+    for provider in keyed_for(chats=chats):
+        keys_2[provider.name] = (
+            provider.label,
+            key_tail(saved.get(provider.name) or ""),
+        )
     return PageView(
         dropbox=_dropbox_card(user),
         google_in_use=user is None or user.storage_provider == StorageProvider.GDRIVE,
         user=user,
-        linked={a.provider: a for a in users.linked_accounts(user_id)},
+        linked=linked_2,
         providers=linkable(),
-        keys={
-            p.name: (p.label, key_tail(saved.get(p.name) or ""))
-            for p in keyed_for(chats=chats)
-        },
+        keys=keys_2,
         min_length=settings.signin.password_min_length,
         message=notice.message,
         error=notice.error,
@@ -181,7 +192,7 @@ def change_password(
 ) -> PasswordChange:
     try:
         passwords.change_password(user_id, current, password, confirm)
-    except credentials.PasswordRejectedError as exc:  # silent: shown on the page
+    except PasswordRejectedError as exc:  # silent: shown on the page
         return PasswordChange(notice=Notice(error=str(exc), status_code=400))
     return PasswordChange(
         notice=Notice(message="Password saved."),
@@ -190,20 +201,24 @@ def change_password(
 
 
 def keys_form(fields: Mapping[str, object]) -> ApiKeysForm:
-    known = [p.name for p in (*keyed_providers(), _stacked())]
+    known = []
+    for provider in (*keyed_providers(), _stacked()):
+        known.append(provider.name)
     keys: dict[str, SecretStr] = {}
     for name in known:
         keys[name] = SecretStr(str(fields.get(f"key_{name}", "")))
     form = ApiKeysForm(keys=keys, remove=str(fields.get("remove") or "") or None)
     if form.remove is not None and form.remove not in known:
-        raise NotFoundError(UNKNOWN_PROVIDER)
+        raise NotFoundError(account_constants().unknown_provider)
     return form
 
 
 def save_keys(user_id: int, form: ApiKeysForm, *, chats: bool) -> Notice:
-    known = {p.name: p.label for p in keyed_for(chats=chats)}
+    known = {}
+    for provider in keyed_for(chats=chats):
+        known[provider.name] = provider.label
     if (set(form.keys) | {form.remove} - {None}) - set(known):
-        raise NotFoundError(UNKNOWN_PROVIDER)
+        raise NotFoundError(account_constants().unknown_provider)
     if form.remove is not None:
         users.set_api_key(user_id, form.remove, "")
         return Notice(message=f"{known[form.remove]} key removed.")
@@ -222,9 +237,12 @@ def save_keys(user_id: int, form: ApiKeysForm, *, chats: bool) -> Notice:
 
 def unlink(user_id: int, provider: str) -> PasswordChange:
     if provider not in providers() or not providers()[provider].linkable:
-        raise NotFoundError(UNKNOWN_PROVIDER)
+        raise NotFoundError(account_constants().unknown_provider)
     user = users.get_user(user_id)
-    others = [a for a in users.linked_accounts(user_id) if a.provider != provider]
+    others = []
+    for account in users.linked_accounts(user_id):
+        if account.provider != provider:
+            others.append(account)
     if user is not None and not user.has_password and not others:
         return PasswordChange(
             notice=Notice(

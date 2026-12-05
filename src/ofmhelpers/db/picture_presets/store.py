@@ -21,7 +21,10 @@ def _preset(row: PicturePreset, viewer: int) -> PicturePreset:
 
 
 def visible(viewer: int) -> list[PicturePreset]:
-    return [_preset(r, viewer) for r in _repository().visible(viewer, agency_id())]
+    _presets: list[PicturePreset] = []
+    for preset in _repository().visible(viewer, agency_id()):
+        _presets.append(_preset(preset, viewer))
+    return _presets
 
 
 def get(preset_id: int, viewer: int) -> PicturePreset | None:

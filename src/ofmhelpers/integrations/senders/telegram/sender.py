@@ -1,24 +1,22 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
+from typing import override
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations.senders.base import Sender
 from ofmhelpers.integrations.senders.telegram.client import (
     TelegramClient,
-    TelegramError,
-    TelegramMovedError,
     telegram_client,
 )
-from ofmhelpers.integrations.senders.telegram.models import MAX_TEXT
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
+from ofmhelpers.integrations.senders.telegram.errors import (
+    TelegramError,
+    TelegramMovedError,
+)
 lazy from ofmhelpers.integrations.senders.schema import Event
 
 logger = logging.getLogger(__name__)
-
-_CUT = "…"
-_GAP = "\n\n"
-_MAX_TITLE = MAX_TEXT // 4
-_MAX_LINK = MAX_TEXT // 2
 
 
 def _units(text: str) -> int:
@@ -36,31 +34,39 @@ def _cut(text: str, room: int) -> str:
             break
         kept.append(char)
         used += size
-    return "".join(kept) + _CUT
+    return "".join(kept) + telegram_constants().cut
 
 
 def message_text(event: Event) -> str:
     url = event.url or ""
     link = url if url.startswith(("https://", "http://")) else ""
-    if _units(link) > _MAX_LINK:
+    if _units(link) > telegram_constants().max_text // 2:
         link = ""
-    title = _cut(event.title, _MAX_TITLE)
-    room = MAX_TEXT - _units(title) - _units(link) - 2 * len(_GAP)
+    title = _cut(event.title, telegram_constants().max_text // 4)
+    room = (
+        telegram_constants().max_text
+        - _units(title)
+        - _units(link)
+        - 2 * len(telegram_constants().gap)
+    )
     body = _cut(event.text, room) if event.text and room > 1 else ""
-    return _GAP.join(part for part in (title, body, link) if part)
+    return telegram_constants().gap.join(part for part in (title, body, link) if part)
 
 
 class TelegramSender(Sender):
     name = "telegram"
 
+    @override
     def targets(self) -> list[str]:
-        s = settings.telegram
-        return s.chat_id_list() if s.bot_token is not None else []
+        telegram = settings.telegram
+        return telegram.chat_id_list() if telegram.bot_token is not None else []
 
+    @override
     def pace_s(self, target: str) -> float:
-        s = settings.telegram
-        return s.group_pace_s if target.startswith("-") else s.chat_pace_s
+        telegram = settings.telegram
+        return telegram.group_pace_s if target.startswith("-") else telegram.chat_pace_s
 
+    @override
     def send(self, target: str, event: Event) -> str:
         client = _client()
         text = message_text(event)
@@ -75,7 +81,8 @@ class TelegramSender(Sender):
             sent = client.send_message(moved.chat_id, text)
         return f"{sent.chat.id}:{sent.message_id}"
 
-    def delete(self, target: str, ref: str) -> None:  # noqa: ARG002
+    @override
+    def delete(self, target: str, ref: str) -> None:
         chat_id, message_id = ref.rsplit(":", 1)
         _client().delete_message(chat_id, int(message_id))
 

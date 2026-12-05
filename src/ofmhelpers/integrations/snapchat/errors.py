@@ -1,0 +1,16 @@
+# Copyright (C) 2026 jpkrajewski
+
+
+class SnapchatError(Exception): ...
+
+
+class SnapchatNotFoundError(SnapchatError): ...
+
+
+class SnapchatNotPublicError(SnapchatError): ...
+
+
+class SnapchatRateLimitedError(SnapchatError): ...
+
+
+class SnapchatUnavailableError(SnapchatError): ...

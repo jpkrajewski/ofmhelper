@@ -3,7 +3,6 @@
 import logging
 import re
 import time
-from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ValidationError
@@ -15,8 +14,9 @@ lazy from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ofmhelpers.cache import get_redis
 from ofmhelpers.config import settings
-from ofmhelpers.db.short_links.schema import SelfClick
+from ofmhelpers.db.short_links.schema import LinkHitKind, SelfClick
 from ofmhelpers.features.links import bridge as self_links
+from ofmhelpers.web.middleware.constants import middleware_constants
 from ofmhelpers.web.templates_config import render
 
 logger = logging.getLogger(__name__)
@@ -25,30 +25,6 @@ logger = logging.getLogger(__name__)
 class _Beacon(BaseModel):
     slug: str | None = None
     referrer: str | None = None
-
-
-_SLUG = re.compile(r"^[a-z0-9._-]+$", re.IGNORECASE)
-_TRACK_PATH = "/api/track-direct"
-_BOT = re.compile(
-    r"bot|crawler|spider|facebookexternalhit|embed|preview|slurp|scan|lighthouse",
-    re.IGNORECASE,
-)
-_FB_APP = re.compile(r"FBAN|FBAV|FB_IAB|FBIOS", re.IGNORECASE)
-_HEADERS = {
-    "x-robots-tag": "noindex, nofollow, noarchive",
-    "referrer-policy": "no-referrer",
-    "x-frame-options": "DENY",
-    "cache-control": "no-store",
-}
-_PLATFORMS = (
-    ("instagram", "Instagram"),
-    ("tiktok", "TikTok"),
-    ("telegram", "Telegram"),
-    ("snapchat", "Snapchat"),
-    ("reddit", "Reddit"),
-    ("facebook", r"FBAN|FBAV|FB_IAB|FBIOS|facebook"),
-    ("x", r"Twitter|\bX\b"),
-)
 
 
 def _app_hosts() -> set[str]:
@@ -69,7 +45,10 @@ def _is_bridge_host(host: str) -> bool:
 
 
 def _platform(ua: str) -> str | None:
-    return next((name for name, pat in _PLATFORMS if re.search(pat, ua)), None)
+    return next(
+        (name for name, pat in middleware_constants().platforms if re.search(pat, ua)),
+        None,
+    )
 
 
 def _device(ua: str) -> str | None:
@@ -80,20 +59,13 @@ def _device(ua: str) -> str | None:
     return "desktop" if ua else None
 
 
-_BROWSERS = (
-    ("Edge", r"Edg"),
-    ("Opera", r"OPR|Opera"),
-    ("Samsung", r"SamsungBrowser"),
-    ("Firefox", r"Firefox|FxiOS"),
-    ("Chrome", r"CriOS|Chrome"),
-    ("Safari", r"Safari"),
-)
-
-
 def _browser(ua: str) -> str | None:
     if not ua:
         return None
-    return next((name for name, pat in _BROWSERS if re.search(pat, ua)), "Other")
+    return next(
+        (name for name, pat in middleware_constants().browsers if re.search(pat, ua)),
+        "Other",
+    )
 
 
 def _is_http(url: str) -> bool:
@@ -106,26 +78,27 @@ def _cut(value: str | None, limit: int) -> str | None:
 
 def _visitor(
     request: Request,
-    kind: Literal["view", "click"],
+    kind: LinkHitKind,
     link_id: int,
-    referrer: str | None,
+    *,
+    referrer: str | None = None,
 ) -> SelfClick:
-    h = request.headers
-    ua = h.get("user-agent", "")
+    headers = request.headers
+    headers_item = headers.get("user-agent", "")
     client = request.client.host if request.client else None
     return SelfClick(
         link_id=link_id,
         kind=kind,
-        ip=_cut(h.get("cf-connecting-ip") or client, 64),
-        country=_cut(h.get("cf-ipcountry") or None, 8),
-        region=_cut(h.get("cf-region") or None, 64),
-        city=_cut(h.get("cf-ipcity") or None, 128),
-        tz=_cut(h.get("cf-timezone") or None, 64),
-        referrer=_cut(referrer or h.get("referer") or None, 2048),
-        platform=_platform(ua),
-        device=_device(ua),
-        browser=_browser(ua),
-        ua=_cut(ua, 1000) or None,
+        ip=_cut(headers.get("cf-connecting-ip") or client, 64),
+        country=_cut(headers.get("cf-ipcountry") or None, 8),
+        region=_cut(headers.get("cf-region") or None, 64),
+        city=_cut(headers.get("cf-ipcity") or None, 128),
+        tz=_cut(headers.get("cf-timezone") or None, 64),
+        referrer=_cut(referrer or headers.get("referer") or None, 2048),
+        platform=_platform(headers_item),
+        device=_device(headers_item),
+        browser=_browser(headers_item),
+        ua=_cut(headers_item, 1000) or None,
     )
 
 
@@ -173,11 +146,11 @@ class BridgeMiddleware:
 
     async def _handle(self, request: Request, host: str) -> Response:
         path = request.url.path
-        if request.method == "POST" and path == _TRACK_PATH:
+        if request.method == "POST" and path == middleware_constants().track_path:
             return await self._track(request, host)
         if request.method in ("GET", "HEAD"):
             slug = path.strip("/")
-            if slug and "/" not in slug and _SLUG.match(slug):
+            if slug and "/" not in slug and middleware_constants().slug.match(slug):
                 return await self._page(request, host, slug)
         return await self._not_found(request)
 
@@ -189,16 +162,23 @@ class BridgeMiddleware:
             {"destination": None},
             404,
         )
-        response.headers.update(_HEADERS)
+        response.headers.update(middleware_constants().headers)
         return response
 
     async def _page(self, request: Request, host: str, slug: str) -> Response:
-        ua = request.headers.get("user-agent", "")
+        headers = request.headers.get("user-agent", "")
         link = await run_in_threadpool(self_links.bridge_target, host, slug)
         if link is None or not _is_http(link.destination):
             return await self._not_found(request)
-        if request.method == "GET" and not _BOT.search(ua) and _allow(request):
-            await run_in_threadpool(_record, _visitor(request, "view", link.id, None))
+        if (
+            request.method == "GET"
+            and not middleware_constants().bot.search(headers)
+            and _allow(request)
+        ):
+            await run_in_threadpool(
+                _record,
+                _visitor(request, LinkHitKind.VIEW, link.id),
+            )
         response = await run_in_threadpool(
             render,
             request,
@@ -206,10 +186,10 @@ class BridgeMiddleware:
             {
                 "destination": link.destination,
                 "slug": slug,
-                "blocked": bool(_FB_APP.search(ua)),
+                "blocked": bool(middleware_constants().fb_app.search(headers)),
             },
         )
-        response.headers.update(_HEADERS)
+        response.headers.update(middleware_constants().headers)
         return response
 
     async def _track(self, request: Request, host: str) -> Response:
@@ -217,13 +197,23 @@ class BridgeMiddleware:
             body = _Beacon.model_validate_json(await request.body())
         except ValidationError:
             logger.debug("bridge: track body refused", exc_info=True)
-            return Response(status_code=204, headers=_HEADERS)
+            return Response(status_code=204, headers=middleware_constants().headers)
         slug = (body.slug or "").strip("/")
-        if slug and "/" not in slug and _SLUG.match(slug) and _allow(request):
+        if (
+            slug
+            and "/" not in slug
+            and middleware_constants().slug.match(slug)
+            and _allow(request)
+        ):
             link = await run_in_threadpool(self_links.bridge_target, host, slug)
             if link is not None:
                 await run_in_threadpool(
                     _record,
-                    _visitor(request, "click", link.id, body.referrer),
+                    _visitor(
+                        request,
+                        LinkHitKind.CLICK,
+                        link.id,
+                        referrer=body.referrer,
+                    ),
                 )
-        return Response(status_code=204, headers=_HEADERS)
+        return Response(status_code=204, headers=middleware_constants().headers)

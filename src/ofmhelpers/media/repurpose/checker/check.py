@@ -8,25 +8,15 @@ from pydantic import BaseModel, ConfigDict
 lazy from PIL import Image
 
 from ofmhelpers.media.repurpose.checker import audio, frames, sscd, tmk, visual
+from ofmhelpers.media.repurpose.checker.constants import checker_constants
 from ofmhelpers.media.repurpose.checker.normalize import is_flat, normalize
 from ofmhelpers.media.repurpose.checker.schema import (
     AudioScore,
     CheckReport,
     HashKind,
+    HashScore,
 )
 from ofmhelpers.media.repurpose.probe import probe
-
-_DEFAULT_FPS = 1.0
-_SOURCE_FPS = 10.0
-_DEFAULT_TIMEOUT_S = 600
-CAUGHT_SHARE = 0.5
-
-
-class _Usable(BaseModel):
-    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
-
-    images: list[Image.Image]
-    times: np.ndarray
 
 
 class _SourceHashes(BaseModel):
@@ -37,13 +27,23 @@ class _SourceHashes(BaseModel):
     count: int
 
 
-def _usable(sampled: frames.Sampled) -> _Usable:
+def _usable(sampled: frames.Sampled) -> visual.TimedFrames:
     images = sampled.images
-    picked = [i for i, f in enumerate(images) if not is_flat(f)] or list(
+    items = []
+    for each_i, f in enumerate(images):
+        if not is_flat(f):
+            items.append(each_i)
+    picked = items or list(
         range(len(images)),
     )
-    times = np.array([sampled.times[i] for i in picked])
-    return _Usable(images=[normalize(images[i]) for i in picked], times=times)
+    items_2 = []
+    for picked_item in picked:
+        items_2.append(sampled.times[picked_item])
+    times = np.array(items_2)
+    normalized: list[Image.Image] = []
+    for index in picked:
+        normalized.append(normalize(images[index]))
+    return visual.TimedFrames(images=normalized, times=times)
 
 
 @lru_cache(maxsize=32)
@@ -51,8 +51,11 @@ def _source(path: str, mtime: float, fps: float, timeout_s: int) -> _SourceHashe
     del mtime
     sampled = frames.sample(Path(path), fps, timeout_s)
     usable = _usable(sampled)
+    kept_2 = {}
+    for kind in HashKind:
+        kept_2[kind] = visual.stored(kind, usable.images)
     return _SourceHashes(
-        kept={kind: visual.stored(kind, usable.images) for kind in HashKind},
+        kept=kept_2,
         times=usable.times,
         count=len(sampled.images),
     )
@@ -62,26 +65,20 @@ def check(
     source: str | Path,
     copy: str | Path,
     *,
-    fps: float = _DEFAULT_FPS,
-    source_fps: float = _SOURCE_FPS,
-    timeout_s: int = _DEFAULT_TIMEOUT_S,
+    fps: float = checker_constants().default_fps,
+    source_fps: float = checker_constants().source_fps,
+    timeout_s: int = checker_constants().default_timeout_s,
 ) -> CheckReport:
     source, copy = Path(source), Path(copy)
     stored = _source(str(source), source.stat().st_mtime, source_fps, timeout_s)
     copy_sampled = frames.sample(copy, fps, timeout_s)
     copy_usable = _usable(copy_sampled)
-    copy_frames, copy_t = copy_usable.images, copy_usable.times
-    hashes = [
-        visual.score(
-            kind,
-            stored.kept[kind],
-            stored.times,
-            copy_frames,
-            copy_t,
-            1 / fps,
+    copy_frames = copy_usable.images
+    hashes: list[HashScore] = []
+    for kind in HashKind:
+        hashes.append(
+            visual.score(kind, stored.kept[kind], stored.times, copy_usable, 1 / fps),
         )
-        for kind in HashKind
-    ]
     found = (
         [sscd.score(source, source_fps, copy_sampled, 1 / fps, timeout_s)]
         if sscd.available()
@@ -99,8 +96,10 @@ def check(
         descriptors=found,
         tmk=whole,
         audio=sound,
-        looks_like_source=any(h.sequence.share >= CAUGHT_SHARE for h in hashes)
-        or any(d.sequence.share >= CAUGHT_SHARE for d in found)
+        looks_like_source=any(
+            h.sequence.share >= checker_constants().caught_share for h in hashes
+        )
+        or any(d.sequence.share >= checker_constants().caught_share for d in found)
         or bool(whole and whole.matched),
         sounds_like_source=_sounds_like_source(sound),
     )
@@ -124,13 +123,13 @@ def _source_sound(path: str, mtime: float, timeout_s: int) -> list[int]:
 
 
 def _sounds_like_source(sound: AudioScore | None) -> bool | None:
-    return sound.matched_share >= CAUGHT_SHARE if sound else None
+    return sound.matched_share >= checker_constants().caught_share if sound else None
 
 
 def check_sound_again(
     picture: CheckReport,
     *,
-    timeout_s: int = _DEFAULT_TIMEOUT_S,
+    timeout_s: int = checker_constants().default_timeout_s,
 ) -> CheckReport:
     sound = _sound(picture.source_file, picture.copy_file, timeout_s)
     return CheckReport(

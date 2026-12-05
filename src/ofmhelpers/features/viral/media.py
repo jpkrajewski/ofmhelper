@@ -2,9 +2,8 @@
 
 lazy from pathlib import Path
 
+from ofmhelpers.features.viral.constants import viral_constants
 from ofmhelpers.media.ffmpeg import binary, run
-
-_TIMEOUT_S = 120
 
 
 def has_audio(path: Path) -> bool:
@@ -21,7 +20,7 @@ def has_audio(path: Path) -> bool:
             "csv=p=0",
             str(path),
         ],
-        timeout_s=_TIMEOUT_S,
+        timeout_s=viral_constants().timeout_s,
     )
     return bool(out.strip())
 
@@ -49,6 +48,6 @@ def add_audio(video: Path, audio: Path) -> None:
             "+faststart",
             str(out),
         ],
-        timeout_s=_TIMEOUT_S,
+        timeout_s=viral_constants().timeout_s,
     )
     out.replace(video)

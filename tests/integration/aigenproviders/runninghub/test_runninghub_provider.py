@@ -71,8 +71,8 @@ def test_the_body_fills_required_defaults_and_sends_seconds_as_a_string():
 
 def test_a_clone_run_is_valid_for_wan_3_on_runninghub():
     target = clone.CLONE_TARGETS["runninghub"]
-    values = clone._clone_values(
-        target,
+    values = clone.CloneValues(
+        target=target,
         prompt="Replace Video 1's person with Image 1",
         resolution="720p",
         duration=12,

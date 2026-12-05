@@ -6,12 +6,14 @@ from pathlib import Path
 
 from ofmhelpers.cache import enqueue
 from ofmhelpers.config.types import AccountFolder
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.drive_folders import store as drive_folders
 from ofmhelpers.db.drive_folders.models import UploadTarget
 from ofmhelpers.db.drive_folders.schema import (
     DriveUpload,
     StoredFolder,
     UploadsQueued,
+    UploadStatus,
     VaFolder,
 )
 from ofmhelpers.db.drive_uploads import store
@@ -22,7 +24,7 @@ from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.refusals import RefusedError, UnavailableError
 from ofmhelpers.features.storage.constants import StorageTask
 from ofmhelpers.features.storage.models import ReviewPlace
-from ofmhelpers.features.storage.schema import _Creators, _UploadFile
+from ofmhelpers.features.storage.schema import JobFile, _Creators, _UploadFile
 from ofmhelpers.integrations.signin import SignInError
 from ofmhelpers.integrations.socials import get_platform
 from ofmhelpers.integrations.storage import (
@@ -43,13 +45,29 @@ logger = logging.getLogger(__name__)
 
 def _files(job_id: str, readers: Readers) -> list[_UploadFile]:
     job = get_job(job_id, readers)
-    if job is None or job.status != "done":
+    if job is None or job.status is not JobStatus.DONE:
         return []
-    return [
-        _UploadFile(index=index, path=Path(raw))
-        for index, raw in enumerate(job.local_paths())
-        if raw is not None and Path(raw).is_file()
-    ]
+    __upload_files: list[_UploadFile] = []
+    for index, raw in enumerate(job.local_paths()):
+        if raw is not None and Path(raw).is_file():
+            __upload_files.append(_UploadFile(index=index, path=Path(raw)))
+    return __upload_files
+
+
+def _job_files(job_ids: list[str], readers: Readers) -> list[JobFile]:
+    files: list[JobFile] = []
+    for job in job_ids:
+        for upload_file in _files(job, readers):
+            files.append(JobFile(job_id=job, index=upload_file.index))
+    return files
+
+
+def _readable_jobs(job_ids: list[str], readers: Readers) -> list[str]:
+    found = []
+    for job_id in job_ids:
+        if get_job(job_id, readers) is not None:
+            found.append(job_id)
+    return found
 
 
 class StorageServiceUploads:
@@ -76,12 +94,12 @@ class StorageServiceUploads:
         return self.client is not None
 
     def _creators(self) -> _Creators:
+        by_handle = {}
+        for account in list_accounts(self.user_id):
+            if account.platform == self.constants.upload_platform and account.creator:
+                by_handle[account.handle] = account.creator
         return _Creators(
-            by_handle={
-                a.handle: a.creator
-                for a in list_accounts(self.user_id)
-                if a.platform == self.constants.upload_platform and a.creator
-            },
+            by_handle=by_handle,
         )
 
     def _handle(self, username: str) -> str:
@@ -115,25 +133,23 @@ class StorageServiceUploads:
             folder = folders.get(t.login_id)
             if folder is None:
                 continue
-            found.append(
-                UploadTarget(
-                    login_id=t.login_id,
-                    folder_name=t.folder_name,
-                    handle=t.handle,
-                    owner=t.owner,
-                    creator=creators.of(self._handle(t.handle)),
-                    waiting=len(folder.scan.waiting) if folder.scan else None,
-                    followers=t.followers,
-                ),
-            )
+            target = UploadTarget.model_validate(t, from_attributes=True)
+            target.creator = creators.of(self._handle(t.handle))
+            target.waiting = len(folder.scan.waiting) if folder.scan else None
+            found.append(target)
         return found
 
     def _va_targets(self, va_ids: list[int]) -> list[VaFolder]:
-        theirs = {f.user_id: f for f in self.folders.va_folders.of_owner()}
+        theirs = {}
+        for folder in self.folders.va_folders.of_owner():
+            theirs[folder.user_id] = folder
         if not set(va_ids) <= set(theirs):
             msg = self.constants.va_no_folder.format(page=self.constants.drive_page)
             raise RefusedError(msg)
-        return [theirs[va] for va in dict.fromkeys(va_ids)]
+        items: list[VaFolder] = []
+        for va_id in dict.fromkeys(va_ids):
+            items.append(theirs[va_id])
+        return items
 
     def _queued(
         self,
@@ -145,58 +161,61 @@ class StorageServiceUploads:
         if not login_ids and not va_ids:
             msg = self.constants.pick_folder
             raise RefusedError(msg)
-        mine = {t.login_id for t in drive_folders.targets(self.user_id)}
+        mine = set()
+        for each_t in drive_folders.targets(self.user_id):
+            mine.add(each_t.login_id)
         if (va_ids or mine & set(login_ids)) and self.client is None:
             msg = self.constants.connect_first
             raise RefusedError(msg)
-        usable = {t.login_id: t for t in self.targets()}
+        usable = {}
+        for each_t_2 in self.targets():
+            usable[each_t_2.login_id] = each_t_2
         if not set(login_ids) <= mine or not set(login_ids) <= set(usable):
             msg = self.constants.account_no_folder.format(
                 page=self.constants.drive_page,
             )
             raise RefusedError(msg)
         vas = self._va_targets(va_ids)
-        files = [
-            (job, index)
-            for job in job_ids
-            for index in (f.index for f in _files(job, readers))
-        ]
-        ids = [
-            upload_id
-            for login_id in dict.fromkeys(login_ids)
-            for job_id, index in files
-            if (
-                upload_id := store.queue(
-                    job_id,
-                    index,
+        files = _job_files(job_ids, readers)
+        ids: list[int] = []
+        for login_id in dict.fromkeys(login_ids):
+            for file in files:
+                upload_id = store.queue(
+                    file.job_id,
+                    file.index,
                     login_id,
                     self.user_id,
                     usable[login_id].folder_name,
                 )
-            )
-            is not None
-        ] + [
-            upload_id
-            for folder in vas
-            for job_id, index in files
-            if (
-                upload_id := store.queue(
-                    job_id,
-                    index,
-                    None,
-                    self.user_id,
-                    folder.name,
-                    va_id=folder.user_id,
-                )
-            )
-            is not None
-        ]
+                if upload_id is not None:
+                    ids.append(upload_id)
+        ids += self._queue_for_vas(vas, files)
         if ids:
             self._enqueue(ids)
         return store.for_jobs(
-            [j for j in job_ids if get_job(j, readers) is not None],
+            _readable_jobs(job_ids, readers),
             frozenset({self.user_id}),
         )
+
+    def _queue_for_vas(
+        self,
+        vas: list[VaFolder],
+        files: list[JobFile],
+    ) -> list[int]:
+        ids: list[int] = []
+        for folder in vas:
+            for file in files:
+                upload_id = store.queue(
+                    file.job_id,
+                    file.index,
+                    login_id=None,
+                    user_id=self.user_id,
+                    folder_name=folder.name,
+                    va_id=folder.user_id,
+                )
+                if upload_id is not None:
+                    ids.append(upload_id)
+        return ids
 
     def queue(
         self,
@@ -208,7 +227,7 @@ class StorageServiceUploads:
         readers = readers if readers is not None else self.actor
         uploads = self._queued(job_ids, login_ids, readers, va_ids or [])
         return UploadsQueued(
-            queued=sum(1 for u in uploads if u.status == "queued"),
+            queued=sum(1 for u in uploads if u.status == UploadStatus.QUEUED),
             uploads=uploads,
         )
 
@@ -222,7 +241,7 @@ class StorageServiceUploads:
         ):
             msg = self.constants.no_such_upload
             raise RefusedError(msg)
-        if found.status != "done":
+        if found.status != UploadStatus.DONE:
             msg = self.constants.only_done_removable
             raise RefusedError(msg)
         file_id = store.file_id(upload_id)
@@ -248,7 +267,7 @@ class StorageServiceUploads:
             raise UnavailableError(msg) from exc
         store.remove(upload_id)
         logger.info("drive upload %s removed from %s", upload_id, found.folder_name)
-        found.status = "removed"
+        found.status = UploadStatus.REMOVED
         return found
 
     def _destination(
@@ -257,7 +276,7 @@ class StorageServiceUploads:
         folder: Folder,
         drive: StorageClient,
     ) -> ReviewPlace:
-        job = get_job(upload.job_id, None)
+        job = get_job(upload.job_id)
         if (
             job is None
             or job.task != StorageTask.SPOOFED
@@ -273,7 +292,9 @@ class StorageServiceUploads:
         return ReviewPlace(drive=place.drive, folder_id=spoofed)
 
     def upload(self, upload: DriveUpload, folder: Folder) -> None:
-        files = {f.index: f.path for f in _files(upload.job_id, None)}
+        files: dict[int, Path] = {}
+        for file in _files(upload.job_id, readers=None):
+            files[file.index] = file.path
         path = files.get(upload.file_index)
         if path is None:
             store.finish(upload.id, error=self.constants.file_missing)

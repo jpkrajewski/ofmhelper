@@ -36,17 +36,23 @@ class _Canvas(BaseModel):
             )
 
     def grid(self) -> None:
-        for x in range(0, self.w + 1, self.c.grid_spacing):
-            self.pen.line([(x, 0), (x, self.h)], fill=self.c.grid_grey)
-        for y in range(0, self.h + 1, self.c.grid_spacing):
-            self.pen.line([(0, y), (self.w, y)], fill=self.c.grid_grey)
+        for index in range(0, self.w + 1, self.c.grid_spacing):
+            self.pen.line([(index, 0), (index, self.h)], fill=self.c.grid_grey)
+        for index_item in range(0, self.h + 1, self.c.grid_spacing):
+            self.pen.line(
+                [(0, index_item), (self.w, index_item)],
+                fill=self.c.grid_grey,
+            )
 
     def check(self) -> None:
         size = self.c.check_size
-        for y in range(0, self.h, size):
-            for x in range(0, self.w, size):
-                if (x // size + y // size) % 2 == 0:
-                    self.pen.rectangle([x, y, x + size - 1, y + size - 1], fill="white")
+        for index in range(0, self.h, size):
+            for index_item in range(0, self.w, size):
+                if (index_item // size + index // size) % 2 == 0:
+                    self.pen.rectangle(
+                        [index_item, index, index_item + size - 1, index + size - 1],
+                        fill="white",
+                    )
 
     def sectors(self, fills: list[str | None]) -> None:
         w, h = self.w, self.h
@@ -60,9 +66,9 @@ class _Canvas(BaseModel):
     def particles(self, rng: random.Random) -> None:
         for _ in range(self.c.particle_count):
             x, y = rng.uniform(0, self.w), rng.uniform(0, self.h)
-            r = rng.uniform(*self.c.particle_radius)
+            uniform = rng.uniform(*self.c.particle_radius)
             self.pen.ellipse(
-                [x - r, y - r, x + r, y + r],
+                [x - uniform, y - uniform, x + uniform, y + uniform],
                 fill=rng.choice(self.c.particle_colours),
             )
 
@@ -99,5 +105,5 @@ def write(
     dest: Path,
     c: PatternConstants,
 ) -> Path:
-    draw(pattern, size, random.Random(seed), c).save(dest, "PNG")  # noqa: S311 - art, not crypto
+    draw(pattern, size, random.Random(seed), c).save(dest, "PNG")
     return dest

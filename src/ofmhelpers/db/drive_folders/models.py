@@ -7,13 +7,8 @@ from pydantic import BaseModel, Field
 from ofmhelpers.config.types import AccountFolder
 from ofmhelpers.db.devices.models import Device
 from ofmhelpers.db.devices.schema import followers_text
-from ofmhelpers.db.drive_folders.schema import (
-    AccountScan,
-    DriveFile,
-    UploadedToday,
-    VaFolder,
-    folder_url,
-)
+from ofmhelpers.db.documents.drive_folders import AccountScan, DriveFile, folder_url
+from ofmhelpers.db.drive_folders.schema import UploadedToday, VaFolder
 
 
 class DriveTarget(BaseModel):

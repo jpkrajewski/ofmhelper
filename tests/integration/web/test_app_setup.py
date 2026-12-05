@@ -12,13 +12,14 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.routing import Mount, Route, WebSocketRoute
 
 from ofmhelpers.config import settings
-from ofmhelpers.web.exceptions import MESSAGE
+from ofmhelpers.web.constants import web_constants
 from ofmhelpers.web.main import create_app
 from ofmhelpers.web.middleware import (
     AuthMiddleware,
     BridgeMiddleware,
     CanonicalHostMiddleware,
     CompressionMiddleware,
+    FarmHostMiddleware,
     FrameGuardMiddleware,
     WriteRateLimitMiddleware,
 )
@@ -115,6 +116,7 @@ def test_the_app_says_which_release_it_is(monkeypatch):
 
 def test_a_request_passes_the_middleware_in_this_order():
     assert [m.cls for m in create_app().user_middleware] == [
+        FarmHostMiddleware,
         FrameGuardMiddleware,
         BridgeMiddleware,
         CanonicalHostMiddleware,
@@ -138,7 +140,7 @@ def test_a_crash_answers_the_plain_sentence_with_debug_off():
     response = client.get("/auth/crash-for-the-test")
 
     assert response.status_code == 500
-    assert MESSAGE in response.text
+    assert web_constants().message in response.text
     assert "RuntimeError" not in response.text
 
 

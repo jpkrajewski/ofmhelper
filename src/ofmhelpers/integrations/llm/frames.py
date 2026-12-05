@@ -6,15 +6,13 @@ import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
+from ofmhelpers.integrations.llm.constants import llm_constants
 from ofmhelpers.media.ffmpeg import binary, run
 from ofmhelpers.media.hdr import sdr_filters
 
 logger: logging.Logger = logging.getLogger(__name__)
-
-_END_MARGIN_S = 0.1
-_LABEL_PAD = 4
 
 
 class _Stream(BaseModel):
@@ -35,7 +33,7 @@ class _Format(BaseModel):
 class _Probe(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    streams: list[_Stream] = []
+    streams: list[_Stream] = Field(default_factory=list)
     format: _Format = _Format()
 
     @property
@@ -88,8 +86,11 @@ def _to_sdr(stream: _Stream) -> str:
 def still_times(seconds: float, count: int) -> list[float]:
     if count <= 1:
         return [0.0]
-    last = max(seconds - _END_MARGIN_S, 0.0)
-    return [round(last * i / (count - 1), 3) for i in range(count)]
+    last = max(seconds - llm_constants().end_margin_s, 0.0)
+    rounds: list[float] = []
+    for index in range(count):
+        rounds.append(round(last * index / (count - 1), 3))
+    return rounds
 
 
 def time_label(seconds: float) -> str:
@@ -157,15 +158,24 @@ def _tiled(stills: list[tuple[float, Image.Image]]) -> Image.Image:
         x, y = (i % columns) * width, (i // columns) * height
         sheet.paste(still.resize((width, height)), (x, y))
         text = time_label(at)
-        box = draw.textbbox((x + _LABEL_PAD, y + _LABEL_PAD), text, font=font)
+        box = draw.textbbox(
+            (x + llm_constants().label_pad, y + llm_constants().label_pad),
+            text,
+            font=font,
+        )
         draw.rectangle(
             (
-                box[0] - _LABEL_PAD,
-                box[1] - _LABEL_PAD,
-                box[2] + _LABEL_PAD,
-                box[3] + _LABEL_PAD,
+                box[0] - llm_constants().label_pad,
+                box[1] - llm_constants().label_pad,
+                box[2] + llm_constants().label_pad,
+                box[3] + llm_constants().label_pad,
             ),
             fill="black",
         )
-        draw.text((x + _LABEL_PAD, y + _LABEL_PAD), text, fill="white", font=font)
+        draw.text(
+            (x + llm_constants().label_pad, y + llm_constants().label_pad),
+            text,
+            fill="white",
+            font=font,
+        )
     return sheet

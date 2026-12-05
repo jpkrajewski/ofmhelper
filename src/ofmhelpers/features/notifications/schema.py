@@ -1,15 +1,20 @@
 # Copyright (C) 2026 jpkrajewski
 
 from datetime import datetime
-from typing import Literal
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
+
+
+class NotificationKind(StrEnum):
+    INFO = "info"
+    WARN = "warn"
 
 
 class Notification(BaseModel):
     id: str
     event_ids: list[str]
-    kind: Literal["info", "warn"] = "info"
+    kind: NotificationKind = NotificationKind.INFO
     title: str
     text: str
     url: str

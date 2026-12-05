@@ -9,10 +9,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from ofmhelpers.config.types import PlaceSample
 from ofmhelpers.media.repurpose.devices import load_device
+from ofmhelpers.media.repurpose.photos.constants import photos_constants
 from ofmhelpers.media.repurpose.values import Span
 
 _HERE = Path(__file__).parent
-_MOST_CROP = 0.5
 
 
 class _Strict(BaseModel):
@@ -42,10 +42,10 @@ class Lens(_Strict):
     def _fractions(cls, found: list[str]) -> list[str]:
         for text in found:
             try:
-                ok = Fraction(text) > 0
+                positive = Fraction(text) > 0
             except ValueError, ZeroDivisionError:  # silent: refused below, named
-                ok = False
-            if not ok:
+                positive = False
+            if not positive:
                 msg = f'exposure {text!r} must be a time above 0 ("1/60")'
                 raise ValueError(msg)
         return found
@@ -87,8 +87,11 @@ class Retouch(_Strict):
     @field_validator("crops")
     @classmethod
     def _crops(cls, found: list[float]) -> list[float]:
-        if not all(0 < c < _MOST_CROP for c in found):
-            msg = f"{found}: every crop must be between 0 and {_MOST_CROP}"
+        if not all(0 < c < photos_constants().most_crop for c in found):
+            msg = (
+                f"{found}: every crop must be between 0 "
+                f"and {photos_constants().most_crop}"
+            )
             raise ValueError(msg)
         return found
 

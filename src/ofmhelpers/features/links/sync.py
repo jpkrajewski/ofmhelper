@@ -7,9 +7,10 @@ lazy from collections.abc import Callable
 from ofmhelpers.cache import enqueue
 from ofmhelpers.config import settings
 from ofmhelpers.db.short_links import store
-from ofmhelpers.db.short_links.schema import LinkSyncKey, utc_today
+from ofmhelpers.db.short_links.schema import LinkStatus, LinkSyncKey, utc_today
 from ofmhelpers.db.tracked_accounts.store import list_accounts
 from ofmhelpers.features.links import keys
+from ofmhelpers.features.links.constants import links_constants
 from ofmhelpers.integrations.short_links import (
     AuthError,
     LinkError,
@@ -25,8 +26,6 @@ lazy from ofmhelpers.db.short_links.models import ShortLink
 lazy from ofmhelpers.integrations.short_links.providers import LinkProvider
 
 logger = logging.getLogger(__name__)
-
-_SLUG_TRIES = 5
 _STOPS = (AuthError, QuotaError, RateLimitedError)
 
 
@@ -51,7 +50,7 @@ def _regate(found: LinkProvider, user_id: int, provider: str) -> None:
 def sync_links(user_id: int, provider: str) -> None:
     found = keys.client(user_id, provider)
     if found is None:
-        store.finish_sync(user_id, provider, None, "No API key")
+        store.sync_failed(user_id, provider, "No API key")
         return
     end = utc_today()
     days = min(settings.links.history_days, provider_infos()[provider].max_history_days)
@@ -65,7 +64,10 @@ def sync_links(user_id: int, provider: str) -> None:
                 provider,
                 user_id,
             )
-        daily = found.daily([r.remote_id for r in listing.links], start, end)
+        remote_ids = []
+        for link in listing.links:
+            remote_ids.append(link.remote_id)
+        daily = found.daily(remote_ids, start, end)
         accounts = store.source_accounts(list_accounts(user_id))
         store.record_sync(user_id, provider, listing, daily, accounts)
         _regate(found, user_id, provider)
@@ -77,13 +79,13 @@ def sync_links(user_id: int, provider: str) -> None:
             exc,
             exc_info=True,
         )
-        store.finish_sync(user_id, provider, None, str(exc))
+        store.sync_failed(user_id, provider, str(exc))
         return
     except Exception:
         logger.exception("%s sync of user %s failed", provider, user_id)
-        store.finish_sync(user_id, provider, None, "Sync failed: try again later")
+        store.sync_failed(user_id, provider, "Sync failed: try again later")
         return
-    store.finish_sync(user_id, provider, usage, None)
+    store.synced(user_id, provider, usage)
     logger.info(
         "%s: synced %d link(s) of user %s",
         provider,
@@ -95,7 +97,7 @@ def sync_links(user_id: int, provider: str) -> None:
 def _make(provider: LinkProvider, link: ShortLink, taken: set[str]) -> None:
     rules = provider_infos()[link.provider].slug
     base, slug, n = link.slug, link.slug, 1
-    for _ in range(_SLUG_TRIES + 1):
+    for _ in range(links_constants().slug_tries + 1):
         try:
             made = provider.create(
                 NewLink(
@@ -116,7 +118,7 @@ def _make(provider: LinkProvider, link: ShortLink, taken: set[str]) -> None:
         except UngatedError as exc:
             logger.warning("%s: live without the 18+ gate", link.address, exc_info=True)
             store.created(link.id, exc.remote)
-            store.set_status([link.id], "active", str(exc))
+            store.set_status([link.id], LinkStatus.ACTIVE, str(exc))
             return
         store.created(link.id, made)
         return
@@ -125,10 +127,16 @@ def _make(provider: LinkProvider, link: ShortLink, taken: set[str]) -> None:
 
 
 def create_links(user_id: int, provider: str, link_ids: list[int]) -> None:
-    links = [x for x in store.get_links(link_ids, user_id) if x.status == "creating"]
+    links = []
+    for each_x_3 in store.get_links(link_ids, user_id):
+        if each_x_3.status == LinkStatus.CREATING:
+            links.append(each_x_3)
     found = keys.client(user_id, provider)
     if found is None:
-        store.failed([x.id for x in links], "No API key: add one on /account")
+        items = []
+        for each_x in links:
+            items.append(each_x.id)
+        store.failed(items, "No API key: add one on /account")
         return
     try:
         for done, link in enumerate(links):
@@ -143,7 +151,10 @@ def create_links(user_id: int, provider: str, link_ids: list[int]) -> None:
                     exc,
                     exc_info=True,
                 )
-                store.failed([x.id for x in links[done:]], str(exc))
+                items_2 = []
+                for each_x_2 in links[done:]:
+                    items_2.append(each_x_2.id)
+                store.failed(items_2, str(exc))
                 break
             except LinkError as exc:
                 logger.warning(
@@ -156,7 +167,7 @@ def create_links(user_id: int, provider: str, link_ids: list[int]) -> None:
                 store.failed([link.id], str(exc))
             except Exception as exc:
                 logger.exception("%s: making %s failed", provider, link.address)
-                store.failed([link.id], f"Failed ({type(exc).__name__}): {exc}")
+                store.failed([link.id], f"Failed: {exc}")
     finally:
         sync_now(user_id, provider)
 
@@ -201,7 +212,11 @@ def delete_links(user_id: int, link_ids: list[int]) -> None:
                 store.removed([link.id])
                 continue
             if found is None:
-                store.set_status([link.id], "active", "No API key: add one on /account")
+                store.set_status(
+                    [link.id],
+                    LinkStatus.ACTIVE,
+                    "No API key: add one on /account",
+                )
                 continue
             try:
                 found.delete(link.remote_id)
@@ -212,7 +227,7 @@ def delete_links(user_id: int, link_ids: list[int]) -> None:
                     exc,
                     exc_info=True,
                 )
-                store.set_status([link.id], "active", str(exc))
+                store.set_status([link.id], LinkStatus.ACTIVE, str(exc))
                 continue
             store.removed([link.id])
     finally:
@@ -229,17 +244,20 @@ def _queue(wanted: list[LinkSyncKey]) -> list[LinkSyncKey]:
 
 
 def queue_due_syncs() -> list[LinkSyncKey]:
+    link_sync_keys = []
+    for key in keys.keyed():
+        link_sync_keys.append(LinkSyncKey(user_id=key.user_id, provider=key.provider))
     return _queue(
-        [LinkSyncKey(user_id=k.user_id, provider=k.provider) for k in keys.keyed()],
+        link_sync_keys,
     )
 
 
 def sync_now(user_id: int, provider: str | None = None) -> list[LinkSyncKey]:
     store.mark_due(user_id, provider)
+    link_sync_keys = []
+    for key in link_providers():
+        if (provider is None or key == provider) and keys.api_key(user_id, key):
+            link_sync_keys.append(LinkSyncKey(user_id=user_id, provider=key))
     return _queue(
-        [
-            LinkSyncKey(user_id=user_id, provider=key)
-            for key in link_providers()
-            if (provider is None or key == provider) and keys.api_key(user_id, key)
-        ],
+        link_sync_keys,
     )

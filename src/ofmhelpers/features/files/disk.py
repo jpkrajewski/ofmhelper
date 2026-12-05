@@ -11,6 +11,7 @@ lazy from starlette.datastructures import UploadFile
 
 from ofmhelpers.config import settings
 from ofmhelpers.features.assets.store import safe_filename
+from ofmhelpers.features.files.constants import files_constants
 from ofmhelpers.features.files.models import FileEntry
 from ofmhelpers.features.files.schema import DirEntry
 from ofmhelpers.features.kinds import FileKind
@@ -18,11 +19,6 @@ from ofmhelpers.features.refusals import ConflictError, NotFoundError, RefusedEr
 lazy from ofmhelpers.features.assets.models import MediaUpload
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_ROOT = "uploads"
-KEPT_OUT_OF_UPLOADS = ("backups",)
-
-_BYTES_PER_UNIT = 1024
 
 
 class Folder(BaseModel):
@@ -75,7 +71,8 @@ def safe_path(root_name: str, rel_path: str, *, allow_root: bool = True) -> Path
 
 def _kept_out(root: Path, candidate: Path) -> bool:
     return root == _roots()["uploads"] and any(
-        candidate.is_relative_to(root / name) for name in KEPT_OUT_OF_UPLOADS
+        candidate.is_relative_to(root / name)
+        for name in files_constants().kept_out_of_uploads
     )
 
 
@@ -96,9 +93,9 @@ def within_roots(path: str | Path) -> bool:
 def _human_size(num_bytes: int) -> str:
     size = float(num_bytes)
     for unit in ("B", "KB", "MB", "GB"):
-        if size < _BYTES_PER_UNIT:
+        if size < files_constants().bytes_per_unit:
             return f"{size:.1f} {unit}"
-        size /= _BYTES_PER_UNIT
+        size /= files_constants().bytes_per_unit
     return f"{size:.1f} TB"
 
 
@@ -126,7 +123,7 @@ def folder(root_name: str, rel_dir: str) -> Folder:
         try:
             if _kept_out(root, entry.resolve()):
                 continue
-            st = entry.stat()
+            stat = entry.stat()
         except FileNotFoundError:
             logger.debug("file manager: %s vanished", rel, exc_info=True)
             continue
@@ -134,19 +131,19 @@ def folder(root_name: str, rel_dir: str) -> Folder:
             logger.warning("file manager: %s skipped", rel, exc_info=True)
             continue
         if entry.info.is_dir():
-            dirs.append(DirEntry(name=entry.name, rel_path=rel, mtime=st.st_mtime))
+            dirs.append(DirEntry(name=entry.name, rel_path=rel, mtime=stat.st_mtime))
         else:
             files.append(
                 FileEntry(
                     name=entry.name,
                     rel_path=rel,
-                    mtime=st.st_mtime,
-                    size=_human_size(st.st_size),
+                    mtime=stat.st_mtime,
+                    size=_human_size(stat.st_size),
                     kind=FileKind.from_ext(entry.name),
                 ),
             )
-    dirs.sort(key=lambda d: d.mtime, reverse=True)
-    files.sort(key=lambda f: f.mtime, reverse=True)
+    dirs.sort(key=lambda dirs_item: dirs_item.mtime, reverse=True)
+    files.sort(key=lambda file_item: file_item.mtime, reverse=True)
     return Folder(
         roots=list(_roots()),
         current_root=root_name,

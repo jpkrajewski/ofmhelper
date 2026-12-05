@@ -18,7 +18,8 @@ from sqlalchemy import update
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.clone_ai_checks import store as clone_ai_checks
-from ofmhelpers.db.clone_ai_checks.schema import CHECK_FAILED, ReviewReason
+from ofmhelpers.db.clone_ai_checks.constants import clone_ai_checks_constants
+from ofmhelpers.db.clone_ai_checks.schema import ReviewReason
 from ofmhelpers.db.clone_from_links import store
 from ofmhelpers.db.jobs.schema import ResultFile
 from ofmhelpers.db.jobs.store import _repository as jobs_repository
@@ -68,11 +69,7 @@ def _done_run(video: Path | None, email: str = ANN, *, mirror: bool = False) -> 
         if video
         else ResultFile(name="clone.mp4", path=None, remote_url="https://kie.example/c")
     )
-    jobs_repository().update_status(
-        job_id,
-        "done",
-        result=[entry.model_dump(exclude_unset=True)],
-    )
+    jobs_repository().finish(job_id, [entry.model_dump(exclude_unset=True)])
     return job_id
 
 
@@ -176,10 +173,10 @@ def test_a_check_that_raises_still_sends_the_video_to_trial_reels(
     assert row.folder_name == TRIAL_REELS
     assert len(files_in(drive, TRIAL_REELS)) == 1
     assert row.check.verdict is None
-    assert row.check.error == CHECK_FAILED
+    assert row.check.error == clone_ai_checks_constants().check_failed
     html = _card(ann, job_id)["html"]
     assert "AI decision: not done" in html
-    assert CHECK_FAILED in html
+    assert clone_ai_checks_constants().check_failed in html
     assert "boom" not in html
     [span] = [
         s
@@ -234,7 +231,7 @@ def test_a_mirrored_run_is_checked_as_mirrored(tmp_path, monkeypatch):
 
     def check(video, *, mirrored=False):
         seen.append(mirrored)
-        return unanswered(video, CHECK_FAILED)
+        return unanswered(video, clone_ai_checks_constants().check_failed)
 
     monkeypatch.setattr(review, "check_clone", check)
     video = _video(tmp_path)

@@ -18,6 +18,7 @@ from ofmhelpers.media.recorder.models import DeviceProfile, Recording
 from ofmhelpers.media.recorder.recorder import record
 from ofmhelpers.media.repurpose import command, container
 from ofmhelpers.media.repurpose.command import EncodeDraws
+from ofmhelpers.media.repurpose.constants import repurpose_constants
 from ofmhelpers.media.repurpose.devices import (
     Device,
     Recorder,
@@ -38,11 +39,6 @@ from ofmhelpers.media.repurpose.transformations.video import (
     VideoTransformer,
 )
 
-_DEFAULT_DEVICE = "strip"
-_MASTER_DEVICE = "master"
-_DEFAULT_TIMEOUT_S = 600
-_FPS_TOLERANCE = 0.01
-
 
 class EncodeStep(BaseModel):
     command: list[str]
@@ -57,7 +53,7 @@ def master_for(
     source: Source,
     headroom: float = VideoConstants().work_headroom,
 ) -> Device:
-    master = load_device(_MASTER_DEVICE)
+    master = load_device(repurpose_constants().master_device)
     shown = source.display_size
     frame_w, frame_h = profile.video.width, profile.video.height
     if shown.width > shown.height:
@@ -67,7 +63,10 @@ def master_for(
     fps = master.video.fps
     if cover < 1:
         max_width = math.ceil(shown.width * cover / 2) * 2
-    if source.fps and source.fps > profile.video.fps + _FPS_TOLERANCE:
+    if (
+        source.fps
+        and source.fps > profile.video.fps + repurpose_constants().fps_tolerance
+    ):
         fps = profile.video.fps
     return Device(
         label=master.label,
@@ -102,7 +101,7 @@ class Repurpose:
         *,
         seed: int | None = None,
         recorded_at: dt.datetime | None = None,
-        timeout_s: int = _DEFAULT_TIMEOUT_S,
+        timeout_s: int = repurpose_constants().default_timeout_s,
     ) -> None:
         self.src = Path(src)
         self.dst = Path(dst)
@@ -111,8 +110,8 @@ class Repurpose:
         self.timeout_s = timeout_s
         self.video = VideoSettings()
         self.audio = AudioSettings()
-        self.device_name = _DEFAULT_DEVICE
-        self.device: Device = load_device(_DEFAULT_DEVICE)
+        self.device_name = repurpose_constants().default_device
+        self.device: Device = load_device(repurpose_constants().default_device)
 
     def apply_video_preset(self, name: str, *, special: bool = False) -> Self:
         preset = load_preset(name)
@@ -148,7 +147,7 @@ class Repurpose:
         return self
 
     def seeded_random(self) -> random.Random:
-        return random.Random(self.seed)  # noqa: S311 - jitter, not cryptography
+        return random.Random(self.seed)
 
     def run(self) -> RunResult:
         started = time.monotonic()
@@ -194,7 +193,7 @@ class Repurpose:
             else 0.0
         )
         with tempfile.TemporaryDirectory(prefix="repurpose_") as work:
-            argv = command.build(
+            job = command.EncodeJob(
                 src=self.src,
                 dst=dst,
                 source=source,
@@ -203,14 +202,10 @@ class Repurpose:
                 device=device,
                 encode=encode,
                 makeup_db=makeup,
-                work_dir=Path(work),
             )
+            argv = command.build(job, Path(work))
             run(argv, self.timeout_s)
-        container.patch(
-            dst,
-            device.patches.rename_keys,
-            blank_compressor=device.patches.blank_compressor_name,
-        )
+        container.patch(dst, device.patches)
         return EncodeStep(
             command=argv,
             video=video.draws,

@@ -18,14 +18,7 @@ def save(
     job_id: str | None = None,
     file_index: int | None = None,
 ) -> StoredCloneAiCheck:
-    return _repository().add(
-        {
-            **check.model_dump(mode="json"),
-            "user_id": user_id,
-            "job_id": job_id,
-            "file_index": file_index,
-        },
-    )
+    return _repository().add(check, user_id, job_id, file_index)
 
 
 def get(check_id: int) -> StoredCloneAiCheck | None:

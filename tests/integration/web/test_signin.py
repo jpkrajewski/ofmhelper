@@ -20,7 +20,8 @@ from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.devices.models import DeviceFields
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role
-from ofmhelpers.features.account.keys import SAVED_KEY, Keys
+from ofmhelpers.features.account.constants import account_constants
+from ofmhelpers.features.account.keys import Keys
 from ofmhelpers.features.storage import jobs as storage_jobs
 from ofmhelpers.features.users import credentials
 from ofmhelpers.integrations.signin import Identity
@@ -671,32 +672,38 @@ def test_google_sign_in_url_has_the_callback_and_a_nonce_but_no_drive(
 def test_a_users_saved_key_prefills_their_forms_and_nobody_elses(client, monkeypatch):
     monkeypatch.setenv("KIE_AI_API_KEY_ADMIN", "env-admin-key")
     user = sign_in(client)
-    assert SAVED_KEY not in client.get("/generate").text
+    assert account_constants().saved_key not in client.get("/generate").text
     assert "env-admin-key" not in client.get("/generate").text
 
     r = client.post("/account/keys", data={"key_kie": " user-key-1234 "})
     assert "kie.ai key saved." in r.text
     assert "…1234" in r.text
     page = client.get("/generate").text
-    assert SAVED_KEY in page
+    assert account_constants().saved_key in page
     assert "user-key-1234" not in page
-    assert Keys.of(user.id).for_run("kie", "", SAVED_KEY) == "user-key-1234"
+    assert (
+        Keys.of(user.id).for_run("kie", "", account_constants().saved_key)
+        == "user-key-1234"
+    )
 
     other = TestClient(app)
     other_user = sign_in(other, "other@example.com")
     other_page = other.get("/generate").text
-    assert SAVED_KEY not in other_page
+    assert account_constants().saved_key not in other_page
     assert "user-key-1234" not in other_page
-    assert Keys.of(other_user.id).for_run("kie", "", SAVED_KEY) != "user-key-1234"
+    assert (
+        Keys.of(other_user.id).for_run("kie", "", account_constants().saved_key)
+        != "user-key-1234"
+    )
 
     admin = TestClient(app)
     sign_in_admin(admin)
     admin_page = admin.get("/generate").text
-    assert SAVED_KEY in admin_page
+    assert account_constants().saved_key in admin_page
     assert "env-admin-key" not in admin_page
 
     client.post("/account/keys", data={"remove": "kie"})
-    assert SAVED_KEY not in client.get("/generate").text
+    assert account_constants().saved_key not in client.get("/generate").text
 
 
 def _saved_keys(user_id: int) -> dict[str, str]:

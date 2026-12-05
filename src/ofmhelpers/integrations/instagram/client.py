@@ -15,8 +15,16 @@ from urllib3.util.retry import Retry
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations import outbound
-from ofmhelpers.integrations.cookie_jar import CookieFileError, load_jar
+from ofmhelpers.integrations.cookie_jar import load_jar
+from ofmhelpers.integrations.errors import CookieFileError
 from ofmhelpers.integrations.instagram import pages
+from ofmhelpers.integrations.instagram.constants import instagram_constants
+from ofmhelpers.integrations.instagram.errors import (
+    InstagramError,
+    InstagramRateLimitedError,
+    InstagramUnavailableError,
+    ProfileNotFoundError,
+)
 from ofmhelpers.integrations.instagram.models import (
     ClipsPage,
     GraphQLErrors,
@@ -45,40 +53,14 @@ _PAGE_HEADERS = frozendict(
     },
 )
 
-_PROFILE_FLAGS = {
-    "__relay_internal__pv__PolarisCannesGuardianExperienceEnabledrelayprovider": True,
-    "__relay_internal__pv__PolarisCASB976ProfileEnabledrelayprovider": False,
-    "__relay_internal__pv__PolarisWebSchoolsEnabledrelayprovider": False,
-    "__relay_internal__pv__PolarisRepostsConsumptionEnabledrelayprovider": True,
-    "__relay_internal__pv__PolarisShortDramaEnabledrelayprovider": True,
-}
-
-
-class InstagramError(Exception): ...
-
-
-class InstagramRateLimitedError(InstagramError): ...
-
-
-class ProfilePrivateError(InstagramError): ...
-
-
-class InstagramUnavailableError(InstagramError): ...
-
-
-class ProfileNotFoundError(InstagramError): ...
-
-
-_RETRY_STATUSES = (500, 502, 503, 504)
-
 
 def _retrying(session: requests.Session) -> requests.Session:
-    s = settings.instagram
+    instagram = settings.instagram
     retry = Retry(
-        total=s.http_retries,
-        backoff_factor=s.retry_backoff_s,
-        backoff_jitter=s.retry_backoff_s,
-        status_forcelist=_RETRY_STATUSES,
+        total=instagram.http_retries,
+        backoff_factor=instagram.retry_backoff_s,
+        backoff_jitter=instagram.retry_backoff_s,
+        status_forcelist=instagram_constants().retry_statuses,
         allowed_methods=None,
         raise_on_status=False,
     )
@@ -86,11 +68,6 @@ def _retrying(session: requests.Session) -> requests.Session:
     session.mount("https://", adapter)
     session.mount("http://", adapter)
     return outbound.mount(session)
-
-
-_CRAWLER_UA = (
-    "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"
-)
 
 
 class InstagramClient:
@@ -105,13 +82,13 @@ class InstagramClient:
         self._referer = f"{ROOT}/"
 
     def open_profile(self, username: str) -> Profile:
-        r = self._session.get(
+        _session = self._session.get(
             f"{ROOT}/{username}/reels/",
             headers=_PAGE_HEADERS,
             timeout=self._settings.timeout_s,
         )
-        self._raise_for(r)
-        tokens = pages.reels_page(r.text)
+        self._raise_for(_session)
+        tokens = pages.reels_page(_session.text)
         if tokens.profile_id is None:
             raise self._missing(username)
         self._lsd = tokens.lsd
@@ -124,7 +101,7 @@ class InstagramClient:
             {
                 "enable_integrity_filters": True,
                 "id": tokens.profile_id,
-                **_PROFILE_FLAGS,
+                **instagram_constants().profile_flags,
             },
         )
         user = page.data.user
@@ -143,12 +120,12 @@ class InstagramClient:
         )
 
     def _missing(self, username: str) -> InstagramError:
-        r = self._session.get(
+        _session = self._session.get(
             f"{ROOT}/{username}/",
-            headers={"User-Agent": _CRAWLER_UA},
+            headers={"User-Agent": instagram_constants().crawler_ua},
             timeout=self._settings.timeout_s,
         )
-        if r.ok and not pages.crawler_sees_a_profile(r.text):
+        if _session.ok and not pages.crawler_sees_a_profile(_session.text):
             return ProfileNotFoundError("profile not found")
         return InstagramRateLimitedError(
             "Instagram withheld the profile page — retrying later",
@@ -199,9 +176,15 @@ class InstagramClient:
                 "include_multi_captions": True,
                 "last": None,
                 "username": username,
-                "__relay_internal__pv__PolarisMultiCaptionCarouselEnabledrelayprovider": True,  # noqa: E501
+                (
+                    "__relay_internal__pv__PolarisMultiCaption"
+                    "CarouselEnabledrelayprovider"
+                ): True,
                 "__relay_internal__pv__PolarisShortDramaEnabledrelayprovider": False,
-                "__relay_internal__pv__PolarisReelsRecoDebugOverlayEnabledrelayprovider": False,  # noqa: E501
+                (
+                    "__relay_internal__pv__PolarisReelsReco"
+                    "DebugOverlayEnabledrelayprovider"
+                ): False,
             }
             page = self._query(
                 TimelinePage,
@@ -243,7 +226,7 @@ class InstagramClient:
             )
             return None
         session = _retrying(requests.Session())
-        session.cookies = jar  # type: ignore[assignment]
+        session.cookies.update(jar)
         session.headers.update(
             {
                 "User-Agent": self._settings.user_agent,
@@ -264,7 +247,7 @@ class InstagramClient:
         if session is None:
             return None
         try:
-            r = session.get(
+            session_item = session.get(
                 f"{ROOT}/{username}/",
                 headers=_PAGE_HEADERS,
                 timeout=self._settings.timeout_s,
@@ -272,20 +255,20 @@ class InstagramClient:
         except requests.RequestException:
             logger.warning("logged-in profile %s unreachable", username, exc_info=True)
             return None
-        return pages.is_profile_page(r.text) if r.ok else None
+        return pages.is_profile_page(session_item.text) if session_item.ok else None
 
     def _login_tokens(self, username: str) -> LoginTokens | None:
         session = self._logged_in
         if session is None:
             return None
-        r = session.get(
+        session_item = session.get(
             f"{ROOT}/{username}/reels/",
             headers=_PAGE_HEADERS,
             timeout=self._settings.timeout_s,
         )
         tokens = (
-            pages.login_tokens(r.text, referer=f"{ROOT}/{username}/reels/")
-            if r.ok
+            pages.login_tokens(session_item.text, referer=f"{ROOT}/{username}/reels/")
+            if session_item.ok
             else None
         )
         if tokens is None:
@@ -336,7 +319,7 @@ class InstagramClient:
         if session is None:
             return None
         try:
-            r = session.get(
+            session_item = session.get(
                 f"{ROOT}/api/v1/media/{pk}/info/",
                 timeout=self._settings.timeout_s,
                 allow_redirects=False,
@@ -344,10 +327,10 @@ class InstagramClient:
         except requests.RequestException:
             logger.warning("logged-in media %s unreachable", pk, exc_info=True)
             return None
-        if r.status_code != HTTPStatus.OK:
-            logger.info("logged-in media %s -> %s", pk, r.status_code)
+        if session_item.status_code != HTTPStatus.OK:
+            logger.info("logged-in media %s -> %s", pk, session_item.status_code)
             return None
-        return ReelMedia.from_info(MediaInfo.model_validate(r.json()))
+        return ReelMedia.from_info(MediaInfo.model_validate(session_item.json()))
 
     def download_video(self, url: str, dest: Path) -> Path:
         with self._session.get(url, stream=True, timeout=self._settings.timeout_s) as r:
@@ -385,7 +368,7 @@ class InstagramClient:
         }
         if login:
             form["fb_dtsg"] = login.fb_dtsg
-        r = session.post(
+        post = session.post(
             f"{ROOT}/graphql/query" if login else f"{ROOT}/api/graphql",
             headers={
                 "Accept": "*/*",
@@ -403,9 +386,9 @@ class InstagramClient:
             timeout=self._settings.timeout_s,
             allow_redirects=False,
         )
-        self._raise_for(r)
+        self._raise_for(post)
         try:
-            body = r.json()
+            body = post.json()
             answer = model.model_validate(body)
             errors = GraphQLErrors.model_validate(body)
         except ValueError as exc:

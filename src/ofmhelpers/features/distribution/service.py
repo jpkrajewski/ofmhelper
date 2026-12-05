@@ -5,16 +5,17 @@ import logging
 import time
 from typing import TYPE_CHECKING, BinaryIO
 
-from pydantic import BaseModel, SkipValidation
+from pydantic import BaseModel, Field, SkipValidation
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.distribution import store
 from ofmhelpers.db.self_links import store as self_links
 from ofmhelpers.db.short_links.schema import SelfTotals
 from ofmhelpers.features.distribution import sweep
+from ofmhelpers.features.distribution.constants import distribution_constants
 from ofmhelpers.features.distribution.presets import presets_of
 from ofmhelpers.features.refusals import RefusedError
-from ofmhelpers.integrations.cookie_jar import CookieFileError
+from ofmhelpers.integrations.errors import CookieFileError
 from ofmhelpers.integrations.pinterest import (
     PinterestClient,
     PinterestError,
@@ -27,15 +28,7 @@ if TYPE_CHECKING:
     from ofmhelpers.db.distribution.schema import Channel, PostCounts
 
 logger = logging.getLogger(__name__)
-
-PLATFORM = "pinterest"
-NOT_LOGGED_IN = "Not logged in to Pinterest: log in on pinterest.com and export again"
 FAILED = "Something went wrong with this file"
-TOO_BIG = "Not a cookies.txt (over 20 MB)"
-_MAX_COOKIES = 20_000_000
-_WEEK_DAYS = 7
-_EXPIRY_WARN_S = 7 * 86400
-_FAILING_S = 86400
 
 
 class Upload(BaseModel, arbitrary_types_allowed=True):
@@ -53,7 +46,7 @@ class Added(BaseModel):
 class Health(BaseModel):
     ok: bool
     headline: str
-    problems: list[str] = []
+    problems: list[str] = Field(default_factory=list)
     last_pin_at: float | None = None
 
 
@@ -65,7 +58,7 @@ class DistributionPage(BaseModel):
     working: int
     accounts: int
     models: int
-    added: list[Added] = []
+    added: list[Added] = Field(default_factory=list)
     error: str | None = None
 
 
@@ -73,17 +66,53 @@ def _names(channels: list[Channel]) -> str:
     return ", ".join(f"@{c.account_name}" for c in channels)
 
 
-def _health(channels: list[Channel], counts: dict[int, PostCounts]) -> Health:
-    now = time.time()
-    if not channels:
-        return Health(
-            ok=False,
-            headline="No Pinterest accounts yet: upload their cookies",
-        )
-    stopped = [c for c in channels if c.error]
-    waiting = [c for c in channels if c.resume_at is not None and c.resume_at > now]
-    running = [c for c in channels if not c.error and not c.paused]
-    empty = [c for c in running if counts[c.id].queued == 0]
+def _stopped(channels: list[Channel]) -> list[Channel]:
+    found = []
+    for channel in channels:
+        if channel.error:
+            found.append(channel)
+    return found
+
+
+def _waiting(channels: list[Channel], now: float) -> list[Channel]:
+    found = []
+    for channel in channels:
+        if channel.resume_at is not None and channel.resume_at > now:
+            found.append(channel)
+    return found
+
+
+def _running(channels: list[Channel]) -> list[Channel]:
+    found = []
+    for channel in channels:
+        if not channel.error and not channel.paused:
+            found.append(channel)
+    return found
+
+
+def _empty(running: list[Channel], counts: dict[int, PostCounts]) -> list[Channel]:
+    found = []
+    for channel in running:
+        if counts[channel.id].queued == 0:
+            found.append(channel)
+    return found
+
+
+def _expiring(running: list[Channel], soon: float) -> list[Channel]:
+    found = []
+    for channel in running:
+        if channel.cookies_expire_at is not None and channel.cookies_expire_at < soon:
+            found.append(channel)
+    return found
+
+
+def _problems(
+    *,
+    stopped: list[Channel],
+    waiting: list[Channel],
+    empty: list[Channel],
+    expiring: list[Channel],
+) -> list[str]:
     problems = []
     if stopped:
         problems.append(f"Need new cookies (logged out): {_names(stopped)}")
@@ -93,25 +122,47 @@ def _health(channels: list[Channel], counts: dict[int, PostCounts]) -> Health:
         )
     if empty:
         problems.append(f"Nothing left to pin (add reels to POSTED): {_names(empty)}")
-    soon = now + _EXPIRY_WARN_S
-    expiring = [
-        c
-        for c in running
-        if c.cookies_expire_at is not None and c.cookies_expire_at < soon
-    ]
     if expiring:
         problems.append(
             f"Cookies expire within 7 days, upload new ones: {_names(expiring)}",
         )
-    by_id = {c.id: c for c in running}
+    return problems
+
+
+def _health(channels: list[Channel], counts: dict[int, PostCounts]) -> Health:
+    now = time.time()
+    if not channels:
+        return Health(
+            ok=False,
+            headline="No Pinterest accounts yet: upload their cookies",
+        )
+    stopped = _stopped(channels)
+    running = _running(channels)
+    empty = _empty(running, counts)
+    expiring = _expiring(running, now + distribution_constants().expiry_warn_s)
+    problems = _problems(
+        stopped=stopped,
+        waiting=_waiting(channels, now),
+        empty=empty,
+        expiring=expiring,
+    )
+    by_id = {}
+    for running_channel in running:
+        by_id[running_channel.id] = running_channel
     problems.extend(
         f"Every pin failed in the last 24 h: @{by_id[bad.channel_id].account_name}"
         f" ({bad.error[:120]})"
-        for bad in store.repository().failing(list(by_id), _FAILING_S)
+        for bad in store.repository().failing(
+            list(by_id),
+            distribution_constants().failing_s,
+        )
     )
-    if not settings.distribution.scheduled(settings.infra.production):
+    if not settings.distribution.scheduled(production=settings.infra.production):
         problems.append("Pins go out by themselves on the live server only, not here")
-    last = store.repository().last_published([c.id for c in channels])
+    items = []
+    for channel in channels:
+        items.append(channel.id)
+    last = store.repository().last_published(items)
     if not running:
         headline = "Not pinning: every account is stopped"
     else:
@@ -137,10 +188,14 @@ class Distribution:
     ) -> DistributionPage:
         repo = store.repository()
         channels = repo.channels_of(self.scope)
-        counts = {c.id: repo.counts(c.id) for c in channels}
-        links = [m.link_id for m in repo.model_links(self.scope)]
+        counts = {}
+        for channel in channels:
+            counts[channel.id] = repo.counts(channel.id)
+        links = []
+        for model_link in repo.model_links(self.scope):
+            links.append(model_link.link_id)
         today = dt.datetime.now(dt.UTC).date()
-        week = today - dt.timedelta(days=_WEEK_DAYS - 1)
+        week = today - dt.timedelta(days=distribution_constants().week_days - 1)
         return DistributionPage(
             health=_health(channels, counts),
             pinned_today=sum(c.today for c in counts.values()),
@@ -154,16 +209,22 @@ class Distribution:
         )
 
     def add(self, uploads: list[Upload]) -> list[Added]:
-        added = [self._add_one(u) for u in uploads]
+        added = []
+        for upload in uploads:
+            added.append(self._add_one(upload))
         repo = store.repository()
-        new = [
-            c
-            for c in repo.channels_of(self.scope)
-            if c.account_name in {a.account for a in added}
-        ]
+        new = []
+        for each_c in repo.channels_of(self.scope):
+            unique_accounts = set()
+            for added_item in added:
+                unique_accounts.add(added_item.account)
+            if each_c.account_name in unique_accounts:
+                new.append(each_c)
         if new:
             sweep.fill_many(self.storage, new)
-        queued = {c.account_name: repo.counts(c.id).queued for c in new}
+        queued = {}
+        for new_item in new:
+            queued[new_item.account_name] = repo.counts(new_item.id).queued
         for item in added:
             item.queued = queued.get(item.account, 0)
         return added
@@ -184,17 +245,17 @@ class Distribution:
             return Added(file=upload.name, error=FAILED)
 
     def _connect(self, upload: Upload) -> Added:
-        raw = upload.file.read(_MAX_COOKIES + 1)
-        if len(raw) > _MAX_COOKIES:
-            raise RefusedError(TOO_BIG)
+        raw = upload.file.read(distribution_constants().max_cookies + 1)
+        if len(raw) > distribution_constants().max_cookies:
+            raise RefusedError(distribution_constants().too_big)
         cookies = only_pinterest(raw.decode("utf-8", errors="replace"))
         client = PinterestClient(cookies)
         if not client.signed_in:
-            raise RefusedError(NOT_LOGGED_IN)
+            raise RefusedError(distribution_constants().not_logged_in)
         account = client.me()
         store.repository().connect(
             self.scope,
-            PLATFORM,
+            distribution_constants().platform,
             account.username,
             cookies,
             session_expires_at(cookies),

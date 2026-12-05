@@ -1,13 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
-from ofmhelpers.integrations.llm.base import (
-    LLMProvider,
-    default_for,
-    get_llm,
-    llm_class,
-    llm_names,
-    register_llm,
-)
+from ofmhelpers.integrations.llm.base import LLMProvider, default_for
 from ofmhelpers.integrations.llm.errors import (
     LLMAuthError,
     LLMConfigError,
@@ -42,8 +35,4 @@ __all__ = [
     "Prompt",
     "TextPart",
     "default_for",
-    "get_llm",
-    "llm_class",
-    "llm_names",
-    "register_llm",
 ]

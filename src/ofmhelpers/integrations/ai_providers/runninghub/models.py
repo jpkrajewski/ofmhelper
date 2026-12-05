@@ -14,15 +14,10 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderUnavailableError,
 )
 from ofmhelpers.integrations.ai_providers.http import Lenient
+from ofmhelpers.integrations.ai_providers.runninghub.constants import (
+    runninghub_constants,
+)
 
-PROVIDER = "RunningHub"
-_AUTH = frozenset({412, 435, 436, 801, 802, 806, 811, 1002, 1014, 1602})
-_NO_CREDITS = frozenset({416, 812})
-_RATE_LIMITED = frozenset({415, 421, 814, 1003, 1011, 1520})
-_RETRYABLE = frozenset({500, 808, 1000, 1005, 1006, 1010, 1012, 1015, 1504, 1517, 1519})
-_REFUSED = frozenset({1501, 1505})
-_HTTP_UNAUTHORIZED = 401
-_HTTP_RATE_LIMITED = 429
 _HTTP_SERVER_ERRORS = range(500, 600)
 
 PENDING = frozenset({"CREATE", "QUEUED", "RUNNING"})
@@ -31,23 +26,29 @@ FAILED = frozenset({"FAILED"})
 
 
 def raise_for(code: int, message: str) -> NoReturn:
-    text = f"{PROVIDER}: {message or 'error'} (code {code})"
-    if code in _AUTH or code == _HTTP_UNAUTHORIZED:
-        raise ProviderAuthError(PROVIDER, text)
-    if code in _NO_CREDITS:
-        raise ProviderNoCreditsError(text, provider=PROVIDER)
-    if code in _RATE_LIMITED or code == _HTTP_RATE_LIMITED:
+    text = f"{runninghub_constants().provider}: {message or 'error'} (code {code})"
+    if (
+        code in runninghub_constants().auth
+        or code == runninghub_constants().http_unauthorized
+    ):
+        raise ProviderAuthError(runninghub_constants().provider, text)
+    if code in runninghub_constants().no_credits:
+        raise ProviderNoCreditsError(text, provider=runninghub_constants().provider)
+    if (
+        code in runninghub_constants().rate_limited
+        or code == runninghub_constants().http_rate_limited
+    ):
         raise ProviderRateLimitError(text)
-    if code in _REFUSED:
+    if code in runninghub_constants().refused:
         raise ProviderGenerationError(text)
     error: type[ProviderError] = ProviderInputError
-    if code in _RETRYABLE or code in _HTTP_SERVER_ERRORS:
+    if code in runninghub_constants().retryable or code in _HTTP_SERVER_ERRORS:
         error = ProviderUnavailableError
     raise error(text)
 
 
 def is_no_credits(code: int) -> bool:
-    return code in _NO_CREDITS
+    return code in runninghub_constants().no_credits
 
 
 def as_code(value: str | int | None) -> int:
@@ -90,7 +91,11 @@ class RhTask(Lenient):
 
     @property
     def urls(self) -> list[str]:
-        return [r.url for r in self.results or [] if r.url]
+        urls_2: list[str] = []
+        for result in self.results or []:
+            if result.url:
+                urls_2.append(result.url)
+        return urls_2
 
     @property
     def failure(self) -> str:
@@ -114,5 +119,8 @@ class RhUpload(Lenient):
             return self.data.download_url
         text = self.msg or self.message or "upload refused"
         if "apikey" in text.lower().replace(" ", ""):
-            raise ProviderAuthError(PROVIDER, f"{PROVIDER}: {text}")
+            raise ProviderAuthError(
+                runninghub_constants().provider,
+                f"{runninghub_constants().provider}: {text}",
+            )
         raise_for(self.code or 1, text)

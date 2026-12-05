@@ -7,7 +7,7 @@ from pathlib import Path
 
 from rq.timeouts import JobTimeoutException
 
-from ofmhelpers.cache import QueueName, active_job_ids, enqueue_to
+from ofmhelpers.cache import JobQueue, QueueName, active_job_ids
 from ofmhelpers.config import settings
 from ofmhelpers.db.jobs.store import get_job, record_failure
 from ofmhelpers.features.account.keys import Keys
@@ -21,15 +21,15 @@ from ofmhelpers.features.clone_long.application.workflow import (
 )
 from ofmhelpers.features.clone_long.constants import clone_long_constants
 from ofmhelpers.features.clone_long.domain.enums import JobState
-from ofmhelpers.features.clone_long.domain.exceptions import (
+from ofmhelpers.features.clone_long.domain.planner import VideoPlanner
+from ofmhelpers.features.clone_long.domain.retry_policy import RetryDecider, RetryPolicy
+from ofmhelpers.features.clone_long.errors import (
     AssemblyError,
     ProviderNotOfferedError,
     RegistrationError,
     TransientGenerationError,
     TransitionError,
 )
-from ofmhelpers.features.clone_long.domain.planner import VideoPlanner
-from ofmhelpers.features.clone_long.domain.retry_policy import RetryDecider, RetryPolicy
 from ofmhelpers.features.clone_long.infrastructure.asset_registry import AssetRegistry
 from ofmhelpers.features.clone_long.infrastructure.ffmpeg import VideoTools
 from ofmhelpers.features.clone_long.infrastructure.provider_gateway import (
@@ -48,7 +48,7 @@ from ofmhelpers.features.clone_long.infrastructure.workspace import (
 from ofmhelpers.features.clone_long.pricing import rate
 from ofmhelpers.features.jobs.runner import Deferred, run_job
 from ofmhelpers.integrations.ai_providers import tasks
-from ofmhelpers.integrations.ai_providers.base import get_provider
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 lazy from ofmhelpers.db.jobs.schema import ResultFile
 lazy from ofmhelpers.features.clone_long.domain.models import JobRecord
 
@@ -126,7 +126,7 @@ class LongVideoJob:
         )
         workspace = Workspace(self.job_id, tools)
         gateway = WanGenerationGateway(
-            get_provider(request.provider, self.api_key),
+            ProviderFactory().create(request.provider, self.api_key),
             target,
             self.job_id,
         )
@@ -167,8 +167,7 @@ def run_long_clone(
 
 
 def queue_step(job_id: str, api_key: str, assets_root: str) -> None:
-    enqueue_to(
-        QueueName.DEFAULT,
+    JobQueue(name=QueueName.DEFAULT).put(
         run_job,
         (
             job_id,
@@ -220,7 +219,7 @@ def _carry_on(repository: WorkflowRepository, job_id: str, now: float) -> bool:
         return False
     if job.lease_until is not None and job.lease_until > now:
         return False
-    api_key = key_for(job, row.user_id, None)
+    api_key = key_for(job, row.user_id, typed=None)
     repository.requeued(job, now + settings.clone_long.idle_s)
     if not api_key and _upcoming(job).needs_provider_key:
         _fail_for_key(repository, job)

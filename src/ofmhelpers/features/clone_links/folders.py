@@ -6,5 +6,9 @@ lazy from ofmhelpers.features.clone_links.ai_check import CloneAiCheck
 
 
 def folder_for(check: CloneAiCheck) -> str:
-    s = settings.clone_links
-    return s.good_folder if check.verdict is Verdict.GOOD else s.trial_folder
+    clone_links = settings.clone_links
+    return (
+        clone_links.good_folder
+        if check.verdict is Verdict.GOOD
+        else clone_links.trial_folder
+    )

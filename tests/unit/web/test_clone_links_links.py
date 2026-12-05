@@ -4,6 +4,8 @@ import pytest
 
 from ofmhelpers.features.clone_links.constants import clone_links_constants
 from ofmhelpers.features.clone_links.links import (
+    AnySite,
+    OnePost,
     SourceLink,
     read_links,
     read_pasted,
@@ -46,6 +48,7 @@ def test_a_post_pasted_as_p_and_as_reel_is_one_link():
     found = read_links(
         "https://www.instagram.com/p/ABC_12-3/\n"
         "https://www.instagram.com/reel/ABC_12-3/?igsh=x",
+        AnySite(),
     )
 
     assert found.links == [REEL]
@@ -222,7 +225,7 @@ def test_read_links_takes_one_link_per_line_in_order_once_each():
     instagram.com/reels/ABC_12-3,
     https://www.tiktok.com/@a/video/1?_r=1"""
 
-    found = read_links(pasted)
+    found = read_links(pasted, AnySite())
 
     assert found.links == [REEL, "https://www.tiktok.com/@a/video/1"]
     assert found.repeated == 1
@@ -233,7 +236,7 @@ def test_a_line_that_is_not_exactly_one_link_is_named_never_split():
     glued = f"{REEL}https://www.instagram.com/reel/C9BXX__oGuy/?utm_source=x"
     pasted = f"{REEL}\n{glued}\n{REEL} {REEL}\n{REEL} thanks\nthanks!"
 
-    found = read_links(pasted)
+    found = read_links(pasted, AnySite())
 
     assert found.links == [REEL]
     assert [(b.number, b.text, b.reason) for b in found.bad_lines] == [
@@ -248,7 +251,7 @@ def test_a_link_of_no_video_site_is_a_bad_line_too():
     docs = "https://abc-8077.proxy.runpod.net/docs#/default/post"
     pasted = f"2. dsadasdasd\n{REEL}\n{docs}"
 
-    found = read_links(pasted, video_site=lambda url: "instagram.com" in url)
+    found = read_links(pasted, OnePost())
 
     assert found.links == [REEL]
     assert [(b.number, b.reason) for b in found.bad_lines] == [
@@ -260,14 +263,14 @@ def test_a_link_of_no_video_site_is_a_bad_line_too():
 def test_a_link_carried_in_a_query_stays_part_of_its_link():
     redirect = "https://l.example.com/out?u=https://www.instagram.com/reel/X1/"
 
-    found = read_links(redirect)
+    found = read_links(redirect, AnySite())
 
     assert found.links == [SourceLink(url=redirect).url]
     assert found.links[0].startswith("https://l.example.com/out?u=")
 
 
 def test_nothing_pasted_is_no_links():
-    found = read_links("  \n ")
+    found = read_links("  \n ", AnySite())
     assert found.links == []
     assert found.bad_lines == []
     assert found.repeated == 0

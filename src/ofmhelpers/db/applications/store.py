@@ -16,7 +16,7 @@ def list_applications() -> list[Application]:
 
 
 def add_application(form: ApplicationForm) -> Application:
-    return _repository().add(form.model_dump())
+    return _repository().add(form)
 
 
 def delete_application(application_id: str) -> bool:

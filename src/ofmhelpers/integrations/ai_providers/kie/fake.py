@@ -1,22 +1,22 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import json
 import threading
 from functools import lru_cache
-from typing import Any
+from typing import Any, override
 from urllib.parse import parse_qs, urlsplit
 lazy from collections.abc import Mapping
 
 lazy import requests
 
 from ofmhelpers.config import settings
+from ofmhelpers.integrations.ai_providers.kie.constants import kie_constants
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
+from ofmhelpers.utils.sequence import IdSequence
 lazy from ofmhelpers.integrations.ai_providers.catalog import catalog
 
 FAKE_KEY = "fake-kie-key"
-RESULT_HOST = "fake-results.kie.ai"
 _DENIED = {"code": 401, "msg": "You do not have access permissions"}
 
 
@@ -25,7 +25,7 @@ class FakeKie:
         self.polls_until_done = polls_until_done
         self.tasks: dict[str, dict[str, Any]] = {}
         self.created: list[str] = []
-        self._ids = itertools.count(1)
+        self._ids = IdSequence()
         self._lock = threading.Lock()
 
     @staticmethod
@@ -35,13 +35,15 @@ class FakeKie:
     def upload(self, request: requests.PreparedRequest) -> FakeReply:
         if not self._authorised(request):
             return FakeReply.json_body({"success": False, **_DENIED})
-        number = next(self._ids)
+        number = self._ids.take()
         return FakeReply.json_body(
             {
                 "success": True,
                 "code": 200,
                 "msg": "File uploaded successfully",
-                "data": {"downloadUrl": f"https://{RESULT_HOST}/uploads/{number}"},
+                "data": {
+                    "downloadUrl": f"https://{kie_constants().result_host}/uploads/{number}",
+                },
             },
         )
 
@@ -51,7 +53,7 @@ class FakeKie:
         body = request.body if isinstance(request.body, (str, bytes)) else b"{}"
         model = json.loads(body or b"{}").get("model", "")
         with self._lock:
-            task_id = f"fake-task-{next(self._ids):06d}"
+            task_id = f"fake-task-{self._ids.take():06d}"
             self.tasks[task_id] = {"model": model, "polls": 0}
             self.created.append(task_id)
         return FakeReply.json_body(
@@ -74,7 +76,11 @@ class FakeKie:
             data |= {
                 "state": "success",
                 "resultJson": json.dumps(
-                    {"resultUrls": [f"https://{RESULT_HOST}/results/{task_id}.{ext}"]},
+                    {
+                        "resultUrls": [
+                            f"https://{kie_constants().result_host}/results/{task_id}.{ext}",
+                        ],
+                    },
                 ),
                 "creditsConsumed": 12.5,
                 "costTime": 1200,
@@ -93,6 +99,7 @@ class FakeKie:
 
 
 class KieFilesHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -121,6 +128,7 @@ def fake_kie() -> FakeKie:
 
 
 class KieApiHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -130,9 +138,9 @@ class KieApiHandler(FakeHandler):
 
 
 def routes() -> list[FakeRoute]:
-    s = settings.kieai
-    hosts = {urlsplit(s.jobs_base).hostname, urlsplit(s.upload_base).hostname}
+    kieai = settings.kieai
+    hosts = {urlsplit(kieai.jobs_base).hostname, urlsplit(kieai.upload_base).hostname}
     return [
         *(FakeRoute(host=host, handler=KieApiHandler()) for host in hosts if host),
-        FakeRoute(host=RESULT_HOST, handler=KieFilesHandler()),
+        FakeRoute(host=kie_constants().result_host, handler=KieFilesHandler()),
     ]

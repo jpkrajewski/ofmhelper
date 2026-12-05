@@ -1,21 +1,15 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib.util
 import json
-from pathlib import Path
 
 import pytest
+import sync_kie_catalog
 import yaml
-
-SCRIPT = Path(__file__).resolve().parents[4] / "scripts/sync_kie_catalog.py"
 
 
 @pytest.fixture(scope="module")
 def sync():
-    spec = importlib.util.spec_from_file_location("sync_kie_catalog", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return sync_kie_catalog
 
 
 def _page_text(input_schema, model="acme/v1", path="/api/v1/jobs/createTask"):

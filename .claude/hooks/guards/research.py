@@ -1,8 +1,10 @@
 # Copyright (C) 2026 jpkrajewski
 
+import json
 import re
 import subprocess
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel
 
@@ -54,7 +56,27 @@ SKILL_GREP = re.compile(
     re.IGNORECASE,
 )
 NOTE_PATH = re.compile(r"^reports/research/[^/]+\.md$")
-URL = re.compile(r"https?://\S+")
+URL = re.compile(r"https?://[^\s\"'<>)\]\\]+")
+URL_TAIL = ".,;:"
+WEB_URLS = "web-urls"
+AI_WRITTEN_HOSTS = frozenset(
+    {
+        "chat.openai.com",
+        "chatgpt.com",
+        "claude.ai",
+        "codeant.ai",
+        "deepwiki.com",
+        "gemini.google.com",
+        "grokipedia.com",
+        "mcpmarket.com",
+        "oneuptime.com",
+        "perplexity.ai",
+        "phind.com",
+        "skills.sh",
+        "tessl.io",
+        "you.com",
+    },
+)
 NO_PATTERN = re.compile(r"^none\b", re.IGNORECASE)
 LABELS = (
     ("Pattern in repo", "pattern"),
@@ -114,7 +136,8 @@ FAILURE_MODES = (
 )
 TEMPLATE = (
     "Pattern in repo: <file and symbol the new code copies, or none>\n"
-    "Web: <URLs read; required when the pattern is none>\n"
+    "Web: <URLs this task's WebSearch or WebFetch returned, pages written by people: "
+    "official docs, books, RFCs, engineers' blogs, source repos; never AI-generated>\n"
     "Skills: <skills and .claude/rules that apply>\n"
     "Breaks when: <what the code does when> the "
     "service is down or slow | the backend answers "
@@ -125,7 +148,8 @@ TEMPLATE = (
 HOW = (
     "1. codegraph_explore for the pattern in this "
     "repo (the shell's codegraph explore counts). "
-    "2. If there is none: WebSearch how it is done at enterprise scale. "
+    "2. ALWAYS WebSearch how professionals do it at enterprise scale (official docs, "
+    "books, Java/C#/Go/Rust practice), also when the repo has a pattern. "
     '3. Search the skills: git grep -n -i "<terms>" -- .claude/skills .claude/rules '
     "'*CLAUDE.md', or load the skill. "
     "4. Write reports/research/<slug>.md with these lines:\n" + TEMPLATE
@@ -172,7 +196,26 @@ class ResearchNote(BaseModel):
                 fields[current] += " " + line.strip()
         return cls(path=path, **fields)
 
-    def problems(self, searched_web: bool) -> list[str]:  # noqa: FBT001
+    def body(self) -> str:
+        lines = self.path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return "\n".join(line.strip() for line in lines[1:]).strip()
+
+    def copies_older_note(self) -> bool:
+        mine = self.body()
+        if not mine:
+            return False
+        for other in NOTES.glob("*.md"):
+            older = modified_at(other) < modified_at(self.path)
+            if other != self.path and older and ResearchNote(path=other).body() == mine:
+                return True
+        return False
+
+    def problems(
+        self,
+        *,
+        searched_web: bool,
+        returned: frozenset[str],
+    ) -> list[str]:
         values = self.model_dump(exclude={"path"})
         found = [
             f"the line `{label}:`" for label, name in LABELS if not filled(values[name])
@@ -183,12 +226,45 @@ class ResearchNote(BaseModel):
                 for mode, words in FAILURE_MODES
                 if not words.search(self.breaks)
             ]
-        if NO_PATTERN.match(self.pattern):
-            if not searched_web:
-                found.append("a web search (the note says Pattern in repo: none)")
-            if not URL.search(self.web):
-                found.append("a URL in `Web:` (the note says Pattern in repo: none)")
+        if self.copies_older_note():
+            found.append("a note of its own: this body is copied from an older note")
+        if not searched_web:
+            found.append(
+                "a web search (WebSearch or WebFetch) since this task started: how "
+                "professionals solve it, also when the repo has a pattern",
+            )
+        urls = urls_in(self.web)
+        if not urls:
+            found.append("a URL in `Web:`")
+        for url in urls:
+            if written_by_ai(url):
+                found.append(f"`Web:` pages written by people, not AI-generated: {url}")
+            elif url not in returned:
+                found.append(
+                    "`Web:` URLs this task's web search returned, not typed from "
+                    f"memory: {url}",
+                )
         return found
+
+
+def urls_in(text: str) -> list[str]:
+    found: list[str] = []
+    for match in URL.findall(text):
+        found.append(match.rstrip(URL_TAIL).rstrip("/"))
+    return found
+
+
+def written_by_ai(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower()
+    for ai_host in AI_WRITTEN_HOSTS:
+        if host == ai_host or host.endswith("." + ai_host):
+            return True
+    return False
+
+
+def returned_urls(event: HookEvent) -> str:
+    text = json.dumps(event.tool_response) + json.dumps(event.tool_input)
+    return "\n".join(urls_in(text))
 
 
 def filled(value: str) -> bool:
@@ -317,6 +393,9 @@ def record(event: HookEvent) -> None:
         markers.set("looked-codegraph")
     if searched_web(event):
         markers.set("searched-web")
+        found = returned_urls(event)
+        for owner in (markers, Markers.main(event)):
+            owner.set(WEB_URLS, owner.value(WEB_URLS) + "\n" + found)
     if searched_skills(event):
         markers.set("searched-skills")
     if event.tool_name in EDITS and NOTE_PATH.match(event.relative):
@@ -334,11 +413,18 @@ def fresh_notes(started: float) -> list[ResearchNote]:
     ]
 
 
-def note_problems(started: float, searched: bool) -> list[str]:  # noqa: FBT001
+def note_problems(
+    started: float,
+    *,
+    searched_web: bool,
+    returned: frozenset[str],
+) -> list[str]:
     notes = fresh_notes(started)
     if not notes:
         return ["a note reports/research/<slug>.md written since this task started"]
-    found = [note.problems(searched) for note in notes]
+    found: list[list[str]] = []
+    for note in notes:
+        found.append(note.problems(searched_web=searched_web, returned=returned))
     if any(not problems for problems in found):
         return []
     return [f"in {notes[0].path.name}: " + ", ".join(found[0])]
@@ -346,18 +432,23 @@ def note_problems(started: float, searched: bool) -> list[str]:  # noqa: FBT001
 
 def missing_research(event: HookEvent) -> list[str]:
     markers = Markers.of(event)
-    main = Markers.main(event)
-    started = main.since("task-start")
+    window = markers if event.agent_id else Markers.main(event)
+    started = window.since("task-start")
 
     def done(name: str) -> bool:
-        return max(markers.since(name), main.since(name)) > started
+        return markers.since(name) > started
 
     missing = []
     if not done("looked-codegraph"):
         missing.append("codegraph_explore for the pattern")
     if not done("searched-skills"):
         missing.append("the skills search")
-    return missing + note_problems(started, done("searched-web"))
+    returned = frozenset(markers.value(WEB_URLS).split("\n"))
+    return missing + note_problems(
+        started,
+        searched_web=done("searched-web"),
+        returned=returned,
+    )
 
 
 def judge(event: HookEvent) -> Verdict | None:
@@ -387,14 +478,16 @@ def stopped_after_shell_code(event: HookEvent) -> Verdict | None:
 def started_by_owner(event: HookEvent) -> Verdict | None:
     if not event.is_owner_prompt:
         return None
-    Markers.of(event).set("task-start")
+    markers = Markers.of(event)
+    markers.clear(WEB_URLS)
+    markers.set("task-start")
     return context(NAME, STEPS)
 
 
 def started_subagent(event: HookEvent) -> Verdict | None:
-    main = Markers.main(event)
-    if not main.has("task-start"):
-        main.set("task-start")
+    own = Markers.of(event)
+    if event.agent_id or not own.has("task-start"):
+        own.set("task-start")
     return None if event.agent_type in READ_ONLY_AGENTS else context(NAME, STEPS)
 
 

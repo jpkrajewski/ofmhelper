@@ -1,7 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
 import base64
-import importlib
 import json
 import os
 import re
@@ -13,6 +12,8 @@ import time
 from pathlib import Path
 
 import pytest
+from guards import semgrep_rules
+from guards.pr_comments import COUNT
 from pydantic import BaseModel, JsonValue
 
 REPO = Path(__file__).resolve().parents[3]
@@ -78,7 +79,7 @@ class Hooks:
             stderr=done.stderr,
         )
 
-    def bash(self, command: str, background: bool = False) -> Answer:  # noqa: FBT001
+    def bash(self, command: str, *, background: bool = False) -> Answer:
         tool_input = {"command": command, "run_in_background": background}
         return self.send("PreToolUse", tool_name="Bash", tool_input=tool_input)
 
@@ -136,11 +137,29 @@ def docker_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 FAKE_SEMGREP = (
     "import pathlib, sys\n"
     "mode = pathlib.Path({mode!r}).read_text()\n"
-    "if mode == 'found':\n"
+    "new_code = '.semgrep/new-code.yml' in sys.argv\n"
+    "since_head = ' --baseline-commit HEAD ' in ' ' + ' '.join(sys.argv) + ' '\n"
+    "comprehension = (sys.argv[-1] + ':3:5:error(comprehension):x = [a for a in b]:'\n"
+    "    'List/dict/set comprehension: banned\\n'\n"
+    "    'Typed-language standard: Go has no comprehensions')\n"
+    "if '--baseline-commit' in sys.argv and not new_code:\n"
+    "    sys.exit(9)\n"
+    "if mode == 'found' and not new_code:\n"
     "    print(sys.argv[-1] + ':3:1:error(owner-rule):x::model_copy(update=) banned')\n"
+    "if mode == 'new' and new_code and since_head:\n"
+    "    print(comprehension)\n"
+    "if mode == 'old' and new_code and '--baseline-commit' not in sys.argv:\n"
+    "    print(comprehension)\n"
     "if mode == 'fail':\n"
     "    sys.stderr.write('invalid config')\n"
     "    sys.exit(7)\n"
+    "if mode == 'hang':\n"
+    "    import time\n"
+    "    time.sleep(30)\n"
+    "if mode == 'settings':\n"
+    "    import os\n"
+    "    settings = os.environ.get('SEMGREP_SETTINGS_FILE', 'shared')\n"
+    "    print(sys.argv[-1] + ':1:1:error(settings):' + settings + ':')\n"
 )
 
 
@@ -172,6 +191,11 @@ def hooks(tmp_path: Path, docker_mode: Path, semgrep_mode: Path) -> Hooks:
         )
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     return Hooks(tmp_path)
+
+
+@pytest.fixture
+def builder(hooks: Hooks) -> Hooks:
+    return Hooks(hooks.root, session=hooks.session, agent="builder-1")
 
 
 @pytest.mark.parametrize(
@@ -422,19 +446,20 @@ def test_the_owners_ship_word_opens_git_and_the_full_suite_for_that_prompt_only(
 ) -> None:
     hooks.prompt("ok ship it")
 
-    assert hooks.bash("git commit -m feat").decision == "allow"
+    assert "never commit" not in hooks.bash("git commit -m feat").reason
     assert hooks.bash("scripts/test.sh deploy").decision == "allow"
-    assert hooks.bash("git push origin dev", background=True).decision == "allow"
+    pushed = hooks.bash("git push origin dev", background=True)
+    assert "never commit" not in pushed.reason
     assert "run_in_background" in hooks.bash("git push origin dev").reason
     piped = hooks.bash("git push origin dev 2>&1 | tail -20", background=True)
     assert piped.decision == "deny"
     assert "push log to a file" in piped.reason
 
     hooks.prompt("<task-notification><status>completed</status></task-notification>")
-    assert hooks.bash("git commit -m fix").decision == "allow"
+    assert "never commit" not in hooks.bash("git commit -m fix").reason
 
     hooks.prompt("now fix the button")
-    assert hooks.bash("git commit -m fix").decision == "deny"
+    assert "never commit" in hooks.bash("git commit -m fix").reason
 
 
 def test_the_push_log_path_is_the_one_the_ship_skill_names(hooks: Hooks) -> None:
@@ -463,7 +488,8 @@ def test_the_push_log_path_is_the_one_the_ship_skill_names(hooks: Hooks) -> None
 def test_only_the_owners_bare_word_gate_opens_a_gate_rerun(
     hooks: Hooks,
     prompt: str,
-    opens: bool,  # noqa: FBT001
+    *,
+    opens: bool,
 ) -> None:
     hooks.prompt(prompt)
 
@@ -518,18 +544,15 @@ FAKE_GH = (
 
 
 def guard_count() -> str:
-    sys.path.insert(0, str(REPO / ".claude" / "hooks"))
-    try:
-        return importlib.import_module("guards.pr_comments").COUNT
-    finally:
-        sys.path.remove(str(REPO / ".claude" / "hooks"))
+    return COUNT
 
 
 def graphql_answer(
     threads: list[bool],
     reviews: list[str],
-    more_threads: bool = False,  # noqa: FBT001
-    more_reviews: bool = False,  # noqa: FBT001
+    *,
+    more_threads: bool = False,
+    more_reviews: bool = False,
 ) -> str:
     pull_request = {
         "reviewThreads": {
@@ -752,7 +775,7 @@ def test_an_open_ship_keeps_git_open_into_the_next_session(hooks: Hooks) -> None
     (hooks.root / "reports" / "hooks" / "ship.open").write_text("ed20257")
 
     assert (
-        Hooks(hooks.root, session="next")
+        Hooks(hooks.root, session="next", agent="builder-1")
         .bash("git push origin dev", background=True)
         .decision
         == "allow"
@@ -786,44 +809,44 @@ def test_a_running_test_suite_blocks_a_second_run_and_edits_under_src(
     assert hooks.bash("scripts/test.sh tests/unit/test_x.py").decision == "allow"
 
 
-def test_the_architecture_baseline_only_shrinks(hooks: Hooks) -> None:
+def test_the_architecture_baseline_only_shrinks(builder: Hooks) -> None:
     baseline = "tests/unit/architecture/baseline.json"
-    (hooks.root / "tests" / "unit" / "architecture").mkdir(parents=True)
-    (hooks.root / baseline).write_text('[\n"a",\n"b",\n"c"\n]\n')
+    (builder.root / "tests" / "unit" / "architecture").mkdir(parents=True)
+    (builder.root / baseline).write_text('[\n"a",\n"b",\n"c"\n]\n')
 
-    assert hooks.edit(baseline, old='"a",', new='"a",\n"z",').decision == "deny"
-    assert hooks.edit(baseline, old='"a",\n"b",', new='"a",').decision == "allow"
+    assert builder.edit(baseline, old='"a",', new='"a",\n"z",').decision == "deny"
+    assert builder.edit(baseline, old='"a",\n"b",', new='"a",').decision == "allow"
     assert (
-        hooks.edit(baseline, old='"a",\n"b",\n"c"', new='"a-b-c"').decision == "allow"
+        builder.edit(baseline, old='"a",\n"b",\n"c"', new='"a-b-c"').decision == "allow"
     )
 
 
 def test_a_migration_waits_for_the_code_rules_like_any_python_file(
-    hooks: Hooks,
+    builder: Hooks,
 ) -> None:
     migration = "alembic/versions/a1b2c3d4e5f6_new_column.py"
-    (hooks.root / migration).parent.mkdir(parents=True)
-    (hooks.root / migration).write_text("a = 1\n")
-    researched(hooks)
-    write_note(hooks)
+    (builder.root / migration).parent.mkdir(parents=True)
+    (builder.root / migration).write_text("a = 1\n")
+    researched(builder)
+    write_note(builder)
 
-    denied = hooks.edit(migration, new="def upgrade():\n    pass")
+    denied = builder.edit(migration, new="def upgrade():\n    pass")
     assert denied.decision == "deny"
     assert "code-rules" in denied.reason
 
-    hooks.skill("code-rules")
-    assert hooks.edit(migration, new="def upgrade():\n    pass").decision != "deny"
+    builder.skill("code-rules")
+    assert builder.edit(migration, new="def upgrade():\n    pass").decision != "deny"
 
 
-def test_an_edit_waits_for_the_skills_its_area_needs(hooks: Hooks) -> None:
+def test_an_edit_waits_for_the_skills_its_area_needs(builder: Hooks) -> None:
     router = "src/ofmhelpers/web/routers/downloads/media.py"
-    (hooks.root / router).parent.mkdir(parents=True)
-    (hooks.root / router).write_text("a = 1\n")
-    researched(hooks)
-    write_note(hooks)
+    (builder.root / router).parent.mkdir(parents=True)
+    (builder.root / router).write_text("a = 1\n")
+    researched(builder)
+    write_note(builder)
     new_route = "def download():\n    pass"
 
-    denied = hooks.edit(router, new=new_route)
+    denied = builder.edit(router, new=new_route)
     assert denied.decision == "deny"
     assert "code-rules, fastapi, rest-api, failure-modes" in denied.reason
     assert "every area this task will touch" in denied.reason
@@ -834,62 +857,62 @@ def test_an_edit_waits_for_the_skills_its_area_needs(hooks: Hooks) -> None:
         "rest-api",
         "failure-modes",
     ):
-        hooks.skill(name)
-    assert hooks.edit(router, new=new_route).decision == "allow"
+        builder.skill(name)
+    assert builder.edit(router, new=new_route).decision == "allow"
 
 
 def test_architecture_is_needed_for_a_new_feature_file_not_an_existing_one(
-    hooks: Hooks,
+    builder: Hooks,
 ) -> None:
-    hooks.skill("code-rules")
-    hooks.skill("failure-modes")
+    builder.skill("code-rules")
+    builder.skill("failure-modes")
 
-    assert "architecture" in hooks.edit("src/ofmhelpers/features/new/service.py").reason
-    assert hooks.edit("src/ofmhelpers/features/old/service.py").decision == "allow"
+    new_file = builder.edit("src/ofmhelpers/features/new/service.py")
+    assert "architecture" in new_file.reason
+    assert builder.edit("src/ofmhelpers/features/old/service.py").decision == "allow"
 
 
 def test_failure_modes_is_needed_for_new_code_in_a_route_page_job_or_integration(
-    hooks: Hooks,
+    builder: Hooks,
 ) -> None:
-    script = hooks.root / "src" / "ofmhelpers" / "web" / "static" / "js" / "spoof.js"
+    script = builder.root / "src" / "ofmhelpers" / "web" / "static" / "js" / "spoof.js"
     script.parent.mkdir(parents=True)
     script.write_text("function load() {}\n")
-    hooks.skill("code-rules")
-    researched(hooks)
-    write_note(hooks)
+    builder.skill("code-rules")
+    researched(builder)
+    write_note(builder)
     service = "src/ofmhelpers/features/old/service.py"
     spoof = "src/ofmhelpers/web/static/js/spoof.js"
     new_code = ((service, "def run():\n    pass"), (spoof, "function save() {}"))
 
-    assert hooks.edit(service, old="x = 1", new="x = 2").decision == "allow"
-    assert hooks.edit(spoof, old="load() {}", new="load() { return 1; }").decision == (
-        "allow"
-    )
+    assert builder.edit(service, old="x = 1", new="x = 2").decision == "allow"
+    changed = builder.edit(spoof, old="load() {}", new="load() { return 1; }")
+    assert changed.decision == "allow"
     for path, new in new_code:
-        denied = hooks.edit(path, new=new)
+        denied = builder.edit(path, new=new)
         assert denied.decision == "deny"
         assert "failure-modes" in denied.reason
-    assert "failure-modes" in hooks.edit("src/ofmhelpers/features/new/job.py").reason
+    assert "failure-modes" in builder.edit("src/ofmhelpers/features/new/job.py").reason
 
-    hooks.skill("failure-modes")
+    builder.skill("failure-modes")
     for path, new in new_code:
-        assert hooks.edit(path, new=new).decision == "allow"
-    assert hooks.edit("README.md").decision == "allow"
+        assert builder.edit(path, new=new).decision == "allow"
+    assert builder.edit("README.md").decision == "allow"
 
 
-def test_a_changed_signature_is_not_new_code_but_a_new_name_is(hooks: Hooks) -> None:
-    hooks.prompt("fix the bug")
-    hooks.skill("code-rules")
+def test_a_changed_signature_is_not_new_code_but_a_new_name_is(builder: Hooks) -> None:
+    builder.prompt("fix the bug")
+    builder.skill("code-rules")
     service = "src/ofmhelpers/features/old/service.py"
-    (hooks.root / service).write_text("def run(a):\n    return a\n")
+    (builder.root / service).write_text("def run(a):\n    return a\n")
 
     for new in ("async def run(a: int) -> int:", "def run(a, b=1):"):
-        assert hooks.edit(service, old="def run(a):", new=new).decision == "allow"
-    js = hooks.root / "src" / "ofmhelpers" / "web" / "static" / "js" / "load.js"
+        assert builder.edit(service, old="def run(a):", new=new).decision == "allow"
+    js = builder.root / "src" / "ofmhelpers" / "web" / "static" / "js" / "load.js"
     js.parent.mkdir(parents=True)
     js.write_text("function load() {}\n")
     assert (
-        hooks.edit(
+        builder.edit(
             "src/ofmhelpers/web/static/js/load.js",
             old="function load() {}",
             new="export async function load(page) {}",
@@ -897,7 +920,7 @@ def test_a_changed_signature_is_not_new_code_but_a_new_name_is(hooks: Hooks) -> 
         == "allow"
     )
 
-    added = hooks.edit(
+    added = builder.edit(
         service,
         old="def run(a):",
         new="def helper():\n    pass\n\n\ndef run(a):",
@@ -907,34 +930,33 @@ def test_a_changed_signature_is_not_new_code_but_a_new_name_is(hooks: Hooks) -> 
     assert "failure-modes" in added.reason
 
 
-def test_a_pydantic_class_waits_for_the_pydantic_docs(hooks: Hooks) -> None:
-    hooks.skill("code-rules")
-    researched(hooks)
-    write_note(hooks)
+def test_a_pydantic_class_waits_for_the_pydantic_docs(builder: Hooks) -> None:
+    builder.skill("code-rules")
+    researched(builder)
+    write_note(builder)
     path = "tests/unit/test_x.py"
     model = "class Spec(BaseModel):\n    name: str"
 
-    denied = hooks.edit(path, new=model)
+    denied = builder.edit(path, new=model)
     assert denied.decision == "deny"
     assert "pydantic" in denied.reason
-    assert hooks.edit(path, new="spec = Spec.model_validate_json(text)").decision == (
-        "deny"
-    )
-    assert hooks.edit(path, new="x = 2").decision == "allow"
+    validated = builder.edit(path, new="spec = Spec.model_validate_json(text)")
+    assert validated.decision == "deny"
+    assert builder.edit(path, new="x = 2").decision == "allow"
     existing = "tests/unit/test_model.py"
-    (hooks.root / existing).parent.mkdir(parents=True, exist_ok=True)
-    (hooks.root / existing).write_text(f"{model}\n")
-    field = hooks.edit(existing, old="name: str", new="name: str\n    note: str = ''")
+    (builder.root / existing).parent.mkdir(parents=True, exist_ok=True)
+    (builder.root / existing).write_text(f"{model}\n")
+    field = builder.edit(existing, old="name: str", new="name: str\n    note: str = ''")
     assert field.decision == "deny"
     assert "pydantic" in field.reason
 
-    hooks.skill("pydantic")
-    assert hooks.edit(path, new=model).decision == "allow"
-    assert hooks.edit(existing, old="name: str", new="name: int").decision == "allow"
+    builder.skill("pydantic")
+    assert builder.edit(path, new=model).decision == "allow"
+    assert builder.edit(existing, old="name: str", new="name: int").decision == "allow"
 
 
-def test_an_edit_that_adds_getattr_is_refused(hooks: Hooks) -> None:
-    hooks.skill("code-rules")
+def test_an_edit_that_adds_getattr_is_refused(builder: Hooks) -> None:
+    builder.skill("code-rules")
     path = "tests/unit/test_x.py"
 
     for new in (
@@ -942,28 +964,28 @@ def test_an_edit_that_adds_getattr_is_refused(hooks: Hooks) -> None:
         "from operator import attrgetter",
         "value = row.__getattribute__('name')",
     ):
-        denied = hooks.edit(path, old="x = 1", new=new)
+        denied = builder.edit(path, old="x = 1", new=new)
         assert denied.decision == "deny"
         assert "vars() and __dict__ are banned" in denied.reason
-    assert hooks.edit(path, old="v = getattr(row, 'a')", new="v = row.a").decision == (
-        "allow"
-    )
-    assert hooks.edit(path, old="a", new="said = 'no getattr here'").decision == "allow"
+    renamed = builder.edit(path, old="v = getattr(row, 'a')", new="v = row.a")
+    assert renamed.decision == "allow"
+    said = builder.edit(path, old="a", new="said = 'no getattr here'")
+    assert said.decision == "allow"
     unclosed = "def f(\n    said='getattr is only a word here',"
-    assert hooks.edit(path, old="a", new=unclosed).decision == "allow"
+    assert builder.edit(path, old="a", new=unclosed).decision == "allow"
     indented = "        said = 'getattr is only a word here'\n        done = True"
-    assert hooks.edit(path, old="a", new=indented).decision == "allow"
+    assert builder.edit(path, old="a", new=indented).decision == "allow"
     broken_indent = "if x:\n        a = 1\n    b = getattr(o, 'y')"
-    assert hooks.edit(path, old="a", new=broken_indent).decision == "deny"
-    assert hooks.edit("README.md", new="getattr(x)").decision == "allow"
-    hooks.skill("failure-modes")
+    assert builder.edit(path, old="a", new=broken_indent).decision == "deny"
+    assert builder.edit("README.md", new="getattr(x)").decision == "allow"
+    builder.skill("failure-modes")
     production = "src/ofmhelpers/features/old/service.py"
     for target, new in (
         (production, "x = vars(a)"),
         (path, "x = vars(a)"),
         (path, "x = a.__dict__"),
     ):
-        refused = hooks.edit(target, old="x = 1", new=new)
+        refused = builder.edit(target, old="x = 1", new=new)
         assert refused.decision == "deny"
         assert "vars() and __dict__ are banned" in refused.reason
 
@@ -1965,6 +1987,97 @@ def test_a_missing_semgrep_blocks_instead_of_passing(
     assert "semgrep could not check src/ofmhelpers/y.py" in answer.reason
 
 
+def test_a_semgrep_that_hangs_blocks_within_its_deadline_instead_of_passing(
+    hooks: Hooks,
+    semgrep_mode: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    semgrep_mode.write_text("hang")
+    monkeypatch.setenv("CLAUDE_GUARDS_SEMGREP_TIMEOUT_S", "1")
+    started = time.monotonic()
+
+    answer = python_file_edited(hooks)
+
+    assert answer.decision == "block"
+    assert "semgrep could not check src/ofmhelpers/y.py" in answer.reason
+    assert time.monotonic() - started < 10
+
+
+def test_each_parallel_semgrep_scan_writes_its_own_settings_file(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("settings")
+
+    answer = python_file_edited(hooks)
+
+    settings_files = re.findall(r"error\(settings\):([^\n]+):", answer.reason)
+    assert len(settings_files) == len(set(settings_files)) == 2
+    assert "shared" not in settings_files
+    assert all(Path(found).name == "settings.yml" for found in settings_files)
+
+
+def test_the_semgrep_deadline_fits_a_cold_start_inside_the_hook_budget() -> None:
+    budget = _guard_hook_budget_s("PostToolUse")
+
+    assert semgrep_rules.TIMEOUT_S >= 45
+    assert budget - 5 >= semgrep_rules.TIMEOUT_S
+
+
+def test_new_slop_an_edit_adds_is_sent_back_with_the_rule_and_its_fix(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("new")
+
+    answer = python_file_edited(hooks)
+
+    assert answer.decision == "block"
+    assert (
+        "New slop (.semgrep/new-code.yml, only what this change adds" in answer.reason
+    )
+    assert "src/ofmhelpers/y.py:3:5:error(comprehension)" in answer.reason
+    assert "Typed-language standard: Go has no comprehensions" in answer.reason
+
+
+def test_old_slop_elsewhere_in_an_edited_file_passes(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("old")
+
+    answer = python_file_edited(hooks)
+
+    assert answer.decision == "allow"
+    assert "semgrep" not in answer.reason
+
+
+def test_a_subagent_edit_is_checked_for_new_slop_the_same(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("new")
+    subagent = Hooks(hooks.root, agent="agent-7")
+
+    answer = python_file_edited(subagent)
+
+    assert answer.decision == "block"
+    assert "error(comprehension)" in answer.reason
+
+
+def test_the_semgrep_rule_tests_are_not_scanned_by_the_rules_they_test(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("found")
+    (hooks.root / ".semgrep").mkdir()
+    (hooks.root / ".semgrep" / "new-code.py").write_text("x = [a for a in b]\n")
+
+    answer = hooks.edit(".semgrep/new-code.py", when="PostToolUse")
+
+    assert answer.decision == "allow"
+
+
 def test_unreadable_input_is_allowed_and_logged(tmp_path: Path) -> None:
     done = subprocess.run(
         [sys.executable, str(DISPATCHER)],
@@ -2024,10 +2137,12 @@ def test_a_refusal_that_cannot_be_printed_still_refuses_by_exit_2(
     assert "never commit" in stderr
 
 
-def test_every_call_leaves_an_audit_line(hooks: Hooks) -> None:
-    hooks.bash("git commit -m x")
+def test_every_call_leaves_an_audit_line(builder: Hooks) -> None:
+    builder.bash("git commit -m x")
 
-    lines = (hooks.root / "reports" / "hooks" / "audit.jsonl").read_text().splitlines()
+    lines = (
+        (builder.root / "reports" / "hooks" / "audit.jsonl").read_text().splitlines()
+    )
     last = json.loads(lines[-1])
     assert last["verdicts"] == ["git:deny"]
     assert last["target"] == "git commit -m x"
@@ -2121,6 +2236,7 @@ def test_a_doc_edit_under_src_needs_no_review(hooks: Hooks) -> None:
 
 
 NEW_CSS = "src/ofmhelpers/web/static/css/new.css"
+RESEARCH = "Research before new code"
 NOTE = (
     "# hooks\n"
     "Pattern in repo: .claude/hooks/guards/review.py Markers\n"
@@ -2138,12 +2254,29 @@ def write_new(hooks: Hooks, relative: str = NEW_CSS) -> Answer:
     return hooks.send("PreToolUse", tool_name="Write", tool_input=write)
 
 
-def researched(hooks: Hooks) -> None:
+def looked_in_the_repo(hooks: Hooks) -> None:
     for tool, tool_input in (
         ("mcp__codegraph__codegraph_explore", {"query": "Markers review.py"}),
         ("Grep", {"pattern": "idempotency", "path": ".claude/skills"}),
     ):
         hooks.send("PostToolUse", tool_name=tool, tool_input=tool_input)
+
+
+def searched_the_web(
+    hooks: Hooks,
+    url: str = "https://code.claude.com/docs/en/hooks",
+) -> None:
+    hooks.send(
+        "PostToolUse",
+        tool_name="WebSearch",
+        tool_input={"query": "hooks"},
+        tool_response={"results": [{"title": "Hooks", "url": url}]},
+    )
+
+
+def researched(hooks: Hooks) -> None:
+    looked_in_the_repo(hooks)
+    searched_the_web(hooks)
 
 
 def write_note(hooks: Hooks, text: str = NOTE, age_s: float = -1.0) -> None:
@@ -2166,7 +2299,7 @@ def test_new_code_waits_for_codegraph_the_skills_search_and_a_note(
 
     researched(hooks)
     write_note(hooks)
-    assert write_new(hooks).decision == "allow"
+    assert RESEARCH not in write_new(hooks).reason
 
 
 def test_a_note_must_name_every_failure_mode(hooks: Hooks) -> None:
@@ -2184,22 +2317,68 @@ def test_a_note_must_name_every_failure_mode(hooks: Hooks) -> None:
     assert "naming JS crash" in denied.reason
 
 
-def test_no_pattern_in_the_repo_needs_a_web_search_and_its_url(hooks: Hooks) -> None:
+def test_new_code_needs_a_web_search_even_when_the_repo_has_a_pattern(
+    hooks: Hooks,
+) -> None:
     hooks.prompt("build the guard")
-    researched(hooks)
-    no_pattern = NOTE.replace(
-        "Pattern in repo: .claude/hooks/guards/review.py Markers",
-        "Pattern in repo: none",
-    )
-    write_note(hooks, no_pattern.replace("https://code.claude.com/docs/en/hooks", "-"))
+    looked_in_the_repo(hooks)
+    write_note(hooks)
 
     denied = write_new(hooks)
+    assert denied.decision == "deny"
     assert "a web search" in denied.reason
-    assert "a URL in `Web:`" in denied.reason
 
-    hooks.send("PostToolUse", tool_name="WebSearch", tool_input={"query": "hooks"})
-    write_note(hooks, no_pattern)
-    assert write_new(hooks).decision == "allow"
+    searched_the_web(hooks)
+    assert RESEARCH not in write_new(hooks).reason
+
+
+def test_a_note_needs_a_url_in_web(hooks: Hooks) -> None:
+    hooks.prompt("build the guard")
+    researched(hooks)
+    write_note(hooks, NOTE.replace("https://code.claude.com/docs/en/hooks", "-"))
+
+    assert "a URL in `Web:`" in write_new(hooks).reason
+
+
+def test_a_url_the_search_never_returned_is_refused(hooks: Hooks) -> None:
+    hooks.prompt("build the guard")
+    researched(hooks)
+    write_note(
+        hooks,
+        NOTE.replace("https://code.claude.com/docs/en/hooks", "https://example.com/a"),
+    )
+
+    denied = write_new(hooks)
+    assert denied.decision == "deny"
+    assert "https://example.com/a" in denied.reason
+    assert "this task's web search" in denied.reason
+
+
+def test_a_page_written_by_ai_does_not_count(hooks: Hooks) -> None:
+    ai_page = "https://deepwiki.com/owner/repo/5-repository-pattern"
+    hooks.prompt("build the guard")
+    researched(hooks)
+    searched_the_web(hooks, ai_page)
+    write_note(hooks, NOTE.replace("https://code.claude.com/docs/en/hooks", ai_page))
+
+    denied = write_new(hooks)
+    assert denied.decision == "deny"
+    assert "written by people" in denied.reason
+
+
+def test_a_fetched_page_counts_as_searched(hooks: Hooks) -> None:
+    page = "https://docs.sqlalchemy.org/en/20/dialects/postgresql.html"
+    hooks.prompt("build the guard")
+    looked_in_the_repo(hooks)
+    hooks.send(
+        "PostToolUse",
+        tool_name="WebFetch",
+        tool_input={"url": page, "prompt": "upsert"},
+        tool_response="ON CONFLICT DO UPDATE",
+    )
+    write_note(hooks, NOTE.replace("https://code.claude.com/docs/en/hooks", page))
+
+    assert RESEARCH not in write_new(hooks).reason
 
 
 def test_a_note_from_before_the_task_does_not_count(hooks: Hooks) -> None:
@@ -2217,14 +2396,14 @@ def test_a_notification_does_not_restart_the_research(hooks: Hooks) -> None:
 
     hooks.prompt("<task-notification><status>completed</status></task-notification>")
 
-    assert write_new(hooks).decision == "allow"
+    assert RESEARCH not in write_new(hooks).reason
 
 
 def missing(answer: Answer) -> str:
     return answer.reason.split("Missing since this task started: ")[1].split(".\n")[0]
 
 
-def test_a_subagent_counts_the_main_sessions_lookups_and_its_own(
+def test_a_subagent_counts_only_its_own_lookups(
     hooks: Hooks,
 ) -> None:
     hooks.prompt("build the guard")
@@ -2237,9 +2416,12 @@ def test_a_subagent_counts_the_main_sessions_lookups_and_its_own(
     )
 
     researched(hooks)
-    assert missing(write_new(subagent)).startswith("a note")
+    assert missing(write_new(subagent)).startswith(
+        "codegraph_explore for the pattern; the skills search; a note",
+    )
 
-    write_note(hooks)
+    researched(subagent)
+    write_note(subagent)
     assert write_new(subagent).decision == "allow"
 
     other = Hooks(hooks.root, session="s2")
@@ -2274,12 +2456,13 @@ def test_the_skills_search_is_a_grep_a_git_grep_or_a_skill_load(
         tool_name="mcp__codegraph__codegraph_explore",
         tool_input=codegraph,
     )
+    searched_the_web(hooks)
     write_note(hooks)
     assert "the skills search" in missing(write_new(hooks))
 
     hooks.send("PostToolUse", tool_name=tool, tool_input=tool_input)
 
-    assert write_new(hooks).decision == "allow"
+    assert RESEARCH not in write_new(hooks).reason
 
 
 def test_reads_and_globs_wake_no_post_tool_guard_but_grep_skill_and_shell_do() -> None:
@@ -2312,8 +2495,8 @@ def test_tests_docs_reports_and_edits_inside_a_function_are_never_blocked(
     hooks.skill("failure-modes")
     service = "src/ofmhelpers/features/old/service.py"
 
-    assert hooks.edit(service, old="x = 1", new="x = 2").decision == "allow"
-    assert write_new(hooks, "tests/unit/test_new.py").decision == "allow"
+    assert RESEARCH not in hooks.edit(service, old="x = 1", new="x = 2").reason
+    assert RESEARCH not in write_new(hooks, "tests/unit/test_new.py").reason
     assert write_new(hooks, "docs/new.md").decision == "allow"
     assert write_new(hooks, "reports/research/x.md").decision == "allow"
     added = hooks.edit(service, old="x = 1", new="x = 1\n\n\ndef run():\n    pass")
@@ -2613,6 +2796,7 @@ def _break_a_layer(hooks: Hooks) -> None:
 
 
 def test_a_clean_import_graph_lets_the_review_start_and_says_so(hooks: Hooks) -> None:
+    hooks.skill("manager")
     started = hooks.send("PreToolUse", tool_name="Agent", tool_input=REVIEWER)
 
     assert started.decision == "allow"
@@ -2620,6 +2804,7 @@ def test_a_clean_import_graph_lets_the_review_start_and_says_so(hooks: Hooks) ->
 
 
 def test_a_layer_break_stops_the_review_until_it_is_fixed(hooks: Hooks) -> None:
+    hooks.skill("manager")
     _break_a_layer(hooks)
 
     agent = hooks.send("PreToolUse", tool_name="Agent", tool_input=REVIEWER)
@@ -2674,6 +2859,7 @@ def test_a_graph_that_cannot_be_read_stops_the_review(hooks: Hooks) -> None:
 
 
 def test_the_reviewer_gets_the_graph_and_other_agents_do_not(hooks: Hooks) -> None:
+    hooks.skill("manager")
     _break_a_layer(hooks)
     helper = {"description": "Find code", "subagent_type": "general-purpose"}
 
@@ -2756,30 +2942,33 @@ def write_to(hooks: Hooks, relative: str, content: str) -> Answer:
     return hooks.send("PreToolUse", tool_name="Write", tool_input=write)
 
 
-def test_a_plain_text_doc_under_scripts_needs_no_research(hooks: Hooks) -> None:
-    hooks.prompt("write the guide")
+def test_a_plain_text_doc_under_scripts_needs_no_research(builder: Hooks) -> None:
+    builder.prompt("write the guide")
 
-    assert write_to(hooks, "scripts/guide.txt", "step one\n").decision == "allow"
-    assert write_to(hooks, "scripts/tool.py", "x = 1\n").decision == "deny"
+    assert write_to(builder, "scripts/guide.txt", "step one\n").decision == "allow"
+    assert write_to(builder, "scripts/tool.py", "x = 1\n").decision == "deny"
 
 
-def test_moving_a_class_to_a_new_module_needs_no_research(hooks: Hooks) -> None:
+def test_moving_a_class_to_a_new_module_needs_no_research(
+    hooks: Hooks,
+    builder: Hooks,
+) -> None:
     old = "src/ofmhelpers/features/old/service.py"
     (hooks.root / old).write_text("class Moved:\n    pass\n")
     committed(hooks, old)
-    hooks.prompt("move the class")
-    hooks.skill("code-rules")
-    hooks.skill("architecture")
-    hooks.skill("failure-modes")
+    builder.prompt("move the class")
+    builder.skill("code-rules")
+    builder.skill("architecture")
+    builder.skill("failure-modes")
     new = "src/ofmhelpers/features/old/moved.py"
 
-    copied = write_to(hooks, new, "class Moved:\n    pass\n")
+    copied = write_to(builder, new, "class Moved:\n    pass\n")
     assert copied.decision == "deny"
 
     (hooks.root / old).write_text("x = 1\n")
-    moved = write_to(hooks, new, "class Moved:\n    pass\n")
+    moved = write_to(builder, new, "class Moved:\n    pass\n")
     assert moved.decision == "allow", moved.reason
-    assert write_to(hooks, new, "class Brand:\n    pass\n").decision == "deny"
+    assert write_to(builder, new, "class Brand:\n    pass\n").decision == "deny"
 
 
 def test_a_safe_statement_does_not_exempt_a_shell_write_next_to_it(
@@ -2810,7 +2999,7 @@ def test_reading_an_existing_python_file_from_the_shell_is_allowed(
 
 
 def test_commands_that_only_name_a_python_file_are_not_shell_writes(
-    hooks: Hooks,
+    builder: Hooks,
 ) -> None:
     service = "src/ofmhelpers/features/old/service.py"
     body = f"Path('{service}').write_text is gone"
@@ -2820,7 +3009,7 @@ def test_commands_that_only_name_a_python_file_are_not_shell_writes(
         f"ls -l {service} write_text_notes.txt",
         f"tee /tmp/body.md <<'EOF'\n{body}\nEOF",
     ):
-        answer = hooks.bash(command)
+        answer = builder.bash(command)
         assert answer.decision == "allow", (command, answer.reason)
 
 
@@ -2837,18 +3026,18 @@ def test_a_research_gate_reads_code_suffixes_in_any_case(hooks: Hooks) -> None:
     assert write_to(hooks, "scripts/tool.tsx", "x = 1\n").decision == "deny"
 
 
-def test_an_import_only_router_edit_needs_no_skill(hooks: Hooks) -> None:
+def test_an_import_only_router_edit_needs_no_skill(builder: Hooks) -> None:
     router = "src/ofmhelpers/web/routers/pages.py"
-    (hooks.root / router).parent.mkdir(parents=True)
-    (hooks.root / router).write_text("from a import b\nx = 1\n")
+    (builder.root / router).parent.mkdir(parents=True)
+    (builder.root / router).write_text("from a import b\nx = 1\n")
 
-    imports = hooks.edit(
+    imports = builder.edit(
         router,
         old="from a import b",
         new="from a import b, c\nlazy from d import e",
     )
     assert imports.decision == "allow"
-    assert hooks.edit(router, old="x = 1", new="x = 2").decision == "deny"
+    assert builder.edit(router, old="x = 1", new="x = 2").decision == "deny"
 
 
 def test_a_statement_after_a_semicolon_on_an_import_line_is_not_import_only(
@@ -2864,7 +3053,7 @@ def test_a_statement_after_a_semicolon_on_an_import_line_is_not_import_only(
 
 
 def test_a_shell_write_to_an_existing_python_file_is_refused_before_it_runs(
-    hooks: Hooks,
+    builder: Hooks,
 ) -> None:
     service = "src/ofmhelpers/features/old/service.py"
     heredoc = (
@@ -2872,16 +3061,432 @@ def test_a_shell_write_to_an_existing_python_file_is_refused_before_it_runs(
         f"Path\nPath('{service}').write_text('x = 2')\nEOF"
     )
     for command in (heredoc, f"sed -i s/1/2/ {service}", f"echo x > {service}"):
-        refused = hooks.bash(command)
+        refused = builder.bash(command)
         assert refused.decision == "deny"
         assert "Edit tool" in refused.reason
 
-    assert (
-        hooks.bash(f"git add {service} && git diff --stat -- {service}").decision
-        == "allow"
-    )
-    scoped = hooks.bash(f"scripts/test.sh tests/unit/test_x.py # {service}")
+    staged = builder.bash(f"git add {service} && git diff --stat -- {service}")
+    assert staged.decision == "allow"
+    scoped = builder.bash(f"scripts/test.sh tests/unit/test_x.py # {service}")
     assert scoped.decision == "allow", scoped.reason
-    assert (
-        hooks.bash("cat > src/ofmhelpers/fresh_new.py <<'EOF'\nEOF").decision == "allow"
+    fresh = builder.bash("cat > src/ofmhelpers/fresh_new.py <<'EOF'\nEOF")
+    assert fresh.decision == "allow"
+
+
+WORKER_FILE = "src/ofmhelpers/features/repurpose/tasks.py"
+OLD_SERVICE = "src/ofmhelpers/features/old/service.py"
+
+
+def a_live_builder(hooks: Hooks, agent: str = "agent-4") -> Hooks:
+    builder = Hooks(hooks.root, session=hooks.session, agent=agent)
+    builder.send("SubagentStart", agent_type="general-purpose")
+    return builder
+
+
+def test_the_main_stop_guards_wait_while_a_writing_subagent_runs(hooks: Hooks) -> None:
+    builder = a_live_builder(hooks)
+    hooks.edit(WORKER_FILE, when="PostToolUse")
+    hooks.edit("src/ofmhelpers/web/x.py", when="PostToolUse")
+    hooks.send(
+        "PostToolUse",
+        tool_name="Bash",
+        tool_input={"command": "gh pr merge 120 --merge"},
     )
+
+    assert hooks.send("Stop").decision == "allow"
+
+    builder.send("SubagentStop")
+    assert hooks.send("Stop").decision == "block"
+
+
+def test_a_read_only_subagent_never_holds_the_main_stop_guards(hooks: Hooks) -> None:
+    reader = Hooks(hooks.root, session=hooks.session, agent="agent-5")
+    reader.send("SubagentStart", agent_type="Explore")
+    hooks.edit("src/ofmhelpers/web/x.py", when="PostToolUse")
+
+    assert hooks.send("Stop").decision == "block"
+
+
+def test_a_live_marker_older_than_three_hours_is_ignored(hooks: Hooks) -> None:
+    a_live_builder(hooks)
+    marker = (
+        hooks.root
+        / "reports"
+        / "hooks"
+        / "state"
+        / f"{hooks.session}-main"
+        / "live-agent-4"
+    )
+    old = time.time() - 4 * 3600
+    os.utime(marker, (old, old))
+    hooks.edit("src/ofmhelpers/web/x.py", when="PostToolUse")
+
+    assert hooks.send("Stop").decision == "block"
+
+
+def test_a_subagent_stop_is_not_asked_for_the_review_but_main_still_is(
+    hooks: Hooks,
+) -> None:
+    builder = a_live_builder(hooks)
+    builder.edit("src/ofmhelpers/web/x.py", when="PostToolUse")
+
+    assert builder.send("SubagentStop").decision == "allow"
+
+    assert hooks.send("Stop").decision == "block"
+
+
+def test_a_subagent_may_not_run_the_tests_while_another_builder_edits(
+    hooks: Hooks,
+) -> None:
+    first = a_live_builder(hooks, "agent-4")
+    a_live_builder(hooks, "agent-6")
+
+    denied = first.bash("scripts/test.sh affected")
+    assert denied.decision == "deny"
+    assert "1 other builders edit this checkout" in denied.reason
+    assert "the main session runs the tests once all are done" in denied.reason
+    assert first.bash("ls").decision == "allow"
+    assert hooks.bash("scripts/test.sh affected").decision == "allow"
+
+
+def test_a_lone_subagent_may_run_the_tests(hooks: Hooks) -> None:
+    builder = a_live_builder(hooks)
+
+    assert builder.bash("scripts/test.sh affected").decision == "allow"
+
+
+def test_a_heredoc_that_writes_text_and_names_an_existing_py_is_refused(
+    hooks: Hooks,
+) -> None:
+    command = (
+        "python - <<'E'\n"
+        "from pathlib import Path\n"
+        f'source = Path("{OLD_SERVICE}")\n'
+        'Path("notes.txt").write_text(source.read_text())\n'
+        "E"
+    )
+
+    denied = hooks.bash(command)
+
+    assert denied.decision == "deny"
+    assert OLD_SERVICE in denied.reason
+
+
+def test_a_heredoc_after_a_cd_resolves_the_py_against_that_directory(
+    hooks: Hooks,
+) -> None:
+    command = (
+        "cd src/ofmhelpers/features/old && python - <<'E'\n"
+        "from pathlib import Path\n"
+        'Path("service.py").write_text("y = 2")\n'
+        "E"
+    )
+
+    assert hooks.bash(command).decision == "deny"
+
+
+def test_a_heredoc_that_only_reads_an_existing_py_is_allowed(hooks: Hooks) -> None:
+    command = f"python - <<'E'\nprint(open(\"{OLD_SERVICE}\").read())\nE"
+
+    assert hooks.bash(command).decision == "allow"
+
+
+def test_a_script_outside_the_repo_that_rewrites_a_repo_py_is_refused(
+    hooks: Hooks,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    script = tmp_path_factory.mktemp("outside") / "rewrite.py"
+    script.write_text(
+        f'from pathlib import Path\nPath("{OLD_SERVICE}").write_text("y = 2")\n',
+        encoding="utf-8",
+    )
+
+    denied = hooks.bash(f"python {script.as_posix()}")
+
+    assert denied.decision == "deny"
+    assert OLD_SERVICE in denied.reason
+
+
+def test_a_script_outside_the_repo_that_only_reads_is_allowed(
+    hooks: Hooks,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    script = tmp_path_factory.mktemp("outside") / "show.py"
+    script.write_text(f'print(open("{OLD_SERVICE}").read())\n', encoding="utf-8")
+
+    assert hooks.bash(f"python {script.as_posix()}").decision == "allow"
+
+
+def test_the_container_ruff_advice_names_the_windows_mount_flag(hooks: Hooks) -> None:
+    denied = hooks.bash("ruff check src")
+
+    assert denied.decision == "deny"
+    assert "--ignore EXE002" in denied.reason
+
+
+def test_a_semgrep_finding_names_the_whole_repo_scan(
+    hooks: Hooks,
+    semgrep_mode: Path,
+) -> None:
+    semgrep_mode.write_text("found")
+
+    found = hooks.edit("src/ofmhelpers/x.py", when="PostToolUse")
+
+    assert "bash scripts/semgrep.sh -> reports/semgrep/latest.txt" in found.reason
+
+
+def test_a_subagent_may_not_write_claude_md_or_rules_or_skills(hooks: Hooks) -> None:
+    builder = Hooks(hooks.root, session=hooks.session, agent="agent-4")
+
+    for path in (
+        "CLAUDE.md",
+        "src/ofmhelpers/features/x/CLAUDE.md",
+        ".claude/rules/code.md",
+        ".claude/skills/ship/SKILL.md",
+    ):
+        denied = builder.edit(path)
+        assert denied.decision == "deny"
+        assert "the main session writes docs after review" in denied.reason
+    code = builder.edit("src/ofmhelpers/x.py")
+    assert "the main session writes docs after review" not in code.reason
+    assert hooks.edit("CLAUDE.md").decision == "allow"
+
+
+def test_reading_the_test_script_is_not_a_test_run(hooks: Hooks) -> None:
+    first = a_live_builder(hooks, "agent-4")
+    a_live_builder(hooks, "agent-6")
+
+    assert first.bash("cat scripts/test.sh").decision == "allow"
+    assert first.bash("bash scripts/test.sh affected").decision == "deny"
+
+
+def test_the_subagent_brief_asks_for_the_skills_before_the_first_edit(
+    hooks: Hooks,
+) -> None:
+    builder = Hooks(hooks.root, session=hooks.session, agent="agent-4")
+
+    brief = builder.send("SubagentStart", agent_type="general-purpose").context
+
+    assert "load the skills of every path you will touch" in brief
+
+
+def test_a_research_note_copied_from_an_older_note_is_refused(hooks: Hooks) -> None:
+    hooks.prompt("build the guard")
+    researched(hooks)
+    older = hooks.root / "reports" / "research" / "older.md"
+    older.parent.mkdir(parents=True, exist_ok=True)
+    older.write_text(NOTE.replace("# hooks", "# older"))
+    at = time.time() - 3600
+    os.utime(older, (at, at))
+    write_note(hooks)
+
+    denied = write_new(hooks)
+
+    assert denied.decision == "deny"
+    assert "copied from an older note" in denied.reason
+
+
+MANAGER = "The main session is the manager (CLAUDE.md ROLES, manager skill)"
+
+
+def test_a_subagents_research_survives_notifications_and_owner_prompts(
+    hooks: Hooks,
+) -> None:
+    hooks.prompt("build the guard")
+    builder = Hooks(hooks.root, session=hooks.session, agent="agent-3")
+    builder.send("SubagentStart", agent_type="general-purpose")
+    researched(builder)
+    write_note(builder)
+
+    hooks.prompt("<task-notification><status>completed</status></task-notification>")
+    hooks.prompt("one more thing for the manager")
+
+    assert write_new(builder).decision == "allow"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/ofmhelpers/x.py",
+        "tests/unit/test_x.py",
+        "scripts/x.sh",
+        "alembic/versions/x.py",
+        ".claude/hooks/guards/x.py",
+        ".semgrep.yml",
+        "pyproject.toml",
+        "uv.lock",
+        "Dockerfile",
+        "docker-compose.dev.yml",
+        ".github/workflows/ci.yml",
+        "src/ofmhelpers/web/static/js/x.js",
+        "src/ofmhelpers/web/templates/x.html",
+        "anywhere/x.sql",
+    ],
+)
+def test_the_main_session_may_not_edit_code_but_an_agent_may(
+    hooks: Hooks,
+    path: str,
+) -> None:
+    builder = Hooks(hooks.root, session=hooks.session, agent="agent-4")
+
+    denied = hooks.edit(path)
+
+    assert denied.decision == "deny"
+    assert MANAGER in denied.reason
+    assert MANAGER not in builder.edit(path).reason
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "reports/research/x.md",
+        "backlog/IMPROVEMENTS.md",
+        "BRAIN.md",
+        "CLAUDE.md",
+        "src/ofmhelpers/features/x/CLAUDE.md",
+        ".claude/rules/code.md",
+        ".claude/skills/manager/SKILL.md",
+    ],
+)
+def test_the_main_session_writes_docs_reports_and_briefs(
+    hooks: Hooks,
+    path: str,
+) -> None:
+    assert MANAGER not in hooks.edit(path).reason
+
+
+def test_the_main_session_may_edit_files_outside_the_repo(
+    hooks: Hooks,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    scratch = tmp_path_factory.mktemp("scratchpad") / "brief.md"
+    tool_input = {"file_path": str(scratch), "old_string": "a", "new_string": "b"}
+
+    answer = hooks.send("PreToolUse", tool_name="Edit", tool_input=tool_input)
+
+    assert answer.decision == "allow"
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["git add src/ofmhelpers/x.py", "git commit -m x", "git push origin dev"],
+)
+def test_the_main_session_never_stages_commits_or_pushes(
+    hooks: Hooks,
+    command: str,
+) -> None:
+    builder = Hooks(hooks.root, session=hooks.session, agent="agent-4")
+    hooks.prompt("ship")
+
+    denied = hooks.bash(command, background=True)
+
+    assert denied.decision == "deny"
+    assert MANAGER in denied.reason
+    assert MANAGER not in builder.bash(command, background=True).reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo x > src/ofmhelpers/x.py",
+        "echo x >> tests/unit/test_x.py",
+        "sed -i 's/a/b/' src/ofmhelpers/x.py",
+        "cat notes.txt | tee scripts/x.sh",
+        "cp /tmp/x.py src/ofmhelpers/x.py",
+        "Set-Content -Path src\\ofmhelpers\\x.py -Value 1",
+        "python -c \"open('scripts/x.py', 'w').write('x')\"",
+        "uv run python -c \"import pathlib; pathlib.Path('src/x.py').write_text('')\"",
+        "ruff format src",
+        "git apply fix.patch",
+    ],
+)
+def test_the_main_session_may_not_write_code_from_the_shell(
+    hooks: Hooks,
+    command: str,
+) -> None:
+    builder = Hooks(hooks.root, session=hooks.session, agent="agent-4")
+
+    denied = hooks.bash(command)
+
+    assert denied.decision == "deny"
+    assert MANAGER in denied.reason
+    assert MANAGER not in builder.bash(command).reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git log --oneline -5",
+        "git status --short",
+        "git diff src/ofmhelpers/x.py",
+        "git diff src/ofmhelpers/x.py > reports/x.diff 2>&1",
+        "docker ps",
+        "docker logs ofmhelpers-worker --tail 50",
+        "curl -s http://localhost:8000/health",
+        "python scripts/logfire_query.py errors",
+        "echo brief > reports/research/x.md",
+    ],
+)
+def test_the_main_session_reads_freely(hooks: Hooks, command: str) -> None:
+    assert MANAGER not in hooks.bash(command).reason
+
+
+def test_a_main_session_script_is_judged_by_the_paths_it_writes(
+    hooks: Hooks,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    brief = tmp_path_factory.mktemp("scratchpad") / "briefs" / "next.md"
+    edits_brief = (
+        "python - <<'EOF'\nfrom pathlib import Path\n"
+        f"brief = Path(r'{brief}')\n"
+        "text = brief.read_text()\n"
+        "brief.write_text(text.replace('src/x.py', 'echo > src/ofmhelpers/y.py'))\n"
+        "EOF"
+    )
+    edits_code = (
+        "python - <<'EOF'\nfrom pathlib import Path\n"
+        "Path('src/ofmhelpers/x.py').write_text('x = 1')\nEOF"
+    )
+    quotes_code = "tee /tmp/body.md <<'EOF'\nPath('src/x.py').write_text(x)\nEOF"
+
+    assert MANAGER not in hooks.bash(edits_brief).reason
+    assert MANAGER not in hooks.bash(quotes_code).reason
+    assert MANAGER in hooks.bash(edits_code).reason
+
+
+def test_the_owners_override_lets_one_edit_through_once(hooks: Hooks) -> None:
+    hooks.prompt("manager may edit the one typo in x.py")
+
+    assert MANAGER not in hooks.edit("src/ofmhelpers/x.py").reason
+    assert MANAGER in hooks.edit("src/ofmhelpers/x.py").reason
+
+    hooks.prompt("Manager may edit it again")
+    hooks.prompt("<task-notification><status>completed</status></task-notification>")
+    assert MANAGER not in hooks.bash("git commit -m x").reason
+
+    hooks.prompt("manager may edit")
+    hooks.prompt("never mind")
+    assert MANAGER in hooks.edit("src/ofmhelpers/x.py").reason
+
+
+def test_the_main_session_loads_the_manager_skill_before_spawning_an_agent(
+    hooks: Hooks,
+) -> None:
+    builder = Hooks(hooks.root, session=hooks.session, agent="agent-4")
+
+    denied = hooks.send("PreToolUse", tool_name="Agent", tool_input=REVIEWER)
+    assert denied.decision == "deny"
+    assert "load the manager skill first" in denied.reason
+    spawned = builder.send("PreToolUse", tool_name="Agent", tool_input=REVIEWER)
+    assert "load the manager skill first" not in spawned.reason
+
+    hooks.skill("manager")
+    spawned = hooks.send("PreToolUse", tool_name="Agent", tool_input=REVIEWER)
+    assert "load the manager skill first" not in spawned.reason
+
+
+def test_every_owner_prompt_carries_the_manager_role(hooks: Hooks) -> None:
+    reminder = hooks.prompt("fix the button").context
+
+    assert "Main session = manager / code owner / distinguished engineer" in reminder
+    assert "The main session never edits code, never commits" in reminder

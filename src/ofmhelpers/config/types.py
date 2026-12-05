@@ -6,6 +6,8 @@ lazy import random
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ofmhelpers.config.constants import config_constants
+
 
 class ImageLimits(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -23,9 +25,6 @@ class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
-_M_PER_DEGREE = 111_320.0
-
-
 class GeoPoint(_Frozen):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
@@ -36,8 +35,8 @@ class GeoPoint(_Frozen):
         return f"{self.latitude:+08.4f}{self.longitude:+09.4f}{self.altitude_m:+08.3f}/"
 
     def moved(self, north_m: float, east_m: float) -> GeoPoint:
-        lon_m = _M_PER_DEGREE * math.cos(math.radians(self.latitude))
-        shifted_latitude = self.latitude + north_m / _M_PER_DEGREE
+        lon_m = config_constants().m_per_degree * math.cos(math.radians(self.latitude))
+        shifted_latitude = self.latitude + north_m / config_constants().m_per_degree
         shifted_longitude = self.longitude + east_m / lon_m
         return GeoPoint(
             latitude=max(-90.0, min(90.0, shifted_latitude)),

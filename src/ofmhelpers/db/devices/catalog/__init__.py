@@ -1,7 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 from functools import lru_cache
-from importlib import resources
+from pathlib import Path
 from types import MappingProxyType
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -48,19 +48,26 @@ class ListedModel(BaseModel):
 
 
 def _read(name: str) -> str:
-    return resources.files(__package__).joinpath(name).read_text(encoding="utf-8")
+    return Path(__file__).with_name(name).read_text(encoding="utf-8")
 
 
 @lru_cache(maxsize=1)
 def services() -> MappingProxyType[str, LoginService]:
     listed = TypeAdapter(list[LoginService]).validate_json(_read("services.json"))
-    return MappingProxyType({s.key: s for s in listed})
+    mapping = {}
+    for listed_item in listed:
+        mapping[listed_item.key] = listed_item
+    return MappingProxyType(mapping)
 
 
 @lru_cache(maxsize=1)
 def tracked_services() -> MappingProxyType[str, LoginService]:
+    mapping = {}
+    for service in services().values():
+        if service.tracked_platform:
+            mapping[service.tracked_platform] = service
     return MappingProxyType(
-        {s.tracked_platform: s for s in services().values() if s.tracked_platform},
+        mapping,
     )
 
 
@@ -110,12 +117,12 @@ def catalog() -> Catalog:
 
 @lru_cache(maxsize=1)
 def _models() -> MappingProxyType[str, ListedModel]:
+    mapping = {}
+    for family in catalog().families:
+        for model in family.models:
+            mapping[model.id] = ListedModel(family=family, model=model)
     return MappingProxyType(
-        {
-            m.id: ListedModel(family=f, model=m)
-            for f in catalog().families
-            for m in f.models
-        },
+        mapping,
     )
 
 

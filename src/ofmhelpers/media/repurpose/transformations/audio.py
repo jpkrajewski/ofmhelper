@@ -109,17 +109,20 @@ def _draw(s: AudioSettings, rng: random.Random) -> AudioDraws:
     echo = pick(s.echo, rng) or (
         "reverb" if s.reverb_ms else "room" if s.room_ms else None
     )
-    c = s.constants
+    constants = s.constants
     loud = pick(s.loud, rng)
-    span = c.loud_range.get(loud) if loud else None
+    span = constants.loud_range.get(loud) if loud else None
     phaser = draw(s.phaser_shift, rng)
     return AudioDraws(
         volume=draw(s.volume, rng),
         pitch=draw(s.pitch, rng),
         phaser_ms=(
             min(
-                c.phaser_delay_ms[1],
-                max(c.phaser_delay_ms[0], phaser * c.phaser_delay_per_unit),
+                constants.phaser_delay_ms[1],
+                max(
+                    constants.phaser_delay_ms[0],
+                    phaser * constants.phaser_delay_per_unit,
+                ),
             )
             if phaser
             else None
@@ -153,28 +156,31 @@ class AudioTransformer:
         self.draws = _draw(settings, rng)
 
     def filters(self, makeup_db: float = 0.0) -> str:
-        d = self.draws
+        draws_item = self.draws
         chain = ["asetpts=PTS-STARTPTS", *self._pitch_and_tempo()]
-        if d.volume is not None and d.volume != 1:
-            chain.append(f"volume={d.volume:.4f}")
-        if d.phaser_ms:
-            chain.append(f"aphaser=delay={d.phaser_ms:.3f}:decay=0.15:speed=0.3")
+        if draws_item.volume is not None and draws_item.volume != 1:
+            chain.append(f"volume={draws_item.volume:.4f}")
+        if draws_item.phaser_ms:
+            chain.append(
+                f"aphaser=delay={draws_item.phaser_ms:.3f}:decay=0.15:speed=0.3",
+            )
         chain += self._tone()
         chain += self._echo()
-        if d.mid_db:
-            chain.append(f"equalizer=f=1000:t=q:w=1:g={d.mid_db:.2f}")
+        if draws_item.mid_db:
+            chain.append(f"equalizer=f=1000:t=q:w=1:g={draws_item.mid_db:.2f}")
         chain += self._loud()
-        if d.compress_db is not None:
+        if draws_item.compress_db is not None:
             chain.append(
-                f"acompressor=threshold={d.compress_db:.1f}dB:ratio=4:attack=5:release=50",
+                f"acompressor=threshold={draws_item.compress_db:.1f}dB:ratio=4:attack=5:release"
+                "=50",
             )
-        if d.deess_db:
-            chain.append(f"equalizer=f=7000:t=h:w=3000:g={-d.deess_db:.2f}")
+        if draws_item.deess_db:
+            chain.append(f"equalizer=f=7000:t=h:w=3000:g={-draws_item.deess_db:.2f}")
         if makeup_db > 0:
             chain.append(f"volume={makeup_db:.2f}dB")
-        if d.limit is not None:
+        if draws_item.limit is not None:
             chain.append(
-                f"alimiter=limit={d.limit:.3f}:attack=5:release=50:level=false",
+                f"alimiter=limit={draws_item.limit:.3f}:attack=5:release=50:level=false",
             )
         return ",".join(chain)
 
@@ -204,27 +210,42 @@ class AudioTransformer:
         return [*chain, f"atempo={tempo:.6g}"]
 
     def _echo(self) -> list[str]:
-        d = self.draws
-        if not d.echo_ms:
+        draws_item = self.draws
+        if not draws_item.echo_ms:
             return []
-        if d.echo == "reverb":
-            return [f"aecho=0.8:0.88:{d.echo_ms:.0f}:{d.echo_decay or 0.4:.2f}"]
-        tap = d.echo_ms * self.settings.constants.room_echo_second_tap
-        return [f"aecho=0.8:0.9:{d.echo_ms:.0f}|{tap:.0f}:0.3|0.2"]
+        if draws_item.echo == "reverb":
+            return [
+                (
+                    f"aecho=0.8:0.88:{draws_item.echo_ms:.0f}:"
+                    f"{draws_item.echo_decay or 0.4:.2f}"
+                ),
+            ]
+        tap = draws_item.echo_ms * self.settings.constants.room_echo_second_tap
+        return [f"aecho=0.8:0.9:{draws_item.echo_ms:.0f}|{tap:.0f}:0.3|0.2"]
 
     def _loud(self) -> list[str]:
-        d = self.draws
-        if d.loud is None or d.loud_value is None:
+        draws_item = self.draws
+        if draws_item.loud is None or draws_item.loud_value is None:
             return []
-        v, k = d.loud_value, self.settings.loudness
+        loud_value, loudness = draws_item.loud_value, self.settings.loudness
         effect = {
-            "chorus": f"chorus=0.5:0.85:{v:.0f}|{v + 5:.0f}:{0.2 * k:.3f}|{0.15 * k:.3f}:0.25|0.3:1|0.75",  # noqa: E501
-            "flanger": f"flanger=delay={v:.1f}:depth={min(min(v, 10) * k, 10):.2f}:width=25:speed=0.5",  # noqa: E501
-            "phaser": f"aphaser=in_gain=0.4:out_gain=0.74:delay={v:.1f}:decay={0.2 * k:.3f}:speed=0.5",  # noqa: E501
-            "tremolo": f"tremolo=f={v:.1f}:d={0.15 * k:.3f}",
-            "vibrato": f"vibrato=f={v:.1f}:d={0.12 * k:.3f}",
+            "chorus": (
+                f"chorus=0.5:0.85:{loud_value:.0f}|{loud_value + 5:.0f}"
+                f":{0.2 * loudness:.3f}|{0.15 * loudness:.3f}:0.25|0.3:1|0.75"
+            ),
+            "flanger": (
+                f"flanger=delay={loud_value:.1f}"
+                f":depth={min(min(loud_value, 10) * loudness, 10):.2f}"
+                ":width=25:speed=0.5"
+            ),
+            "phaser": (
+                f"aphaser=in_gain=0.4:out_gain=0.74:delay={loud_value:.1f}"
+                f":decay={0.2 * loudness:.3f}:speed=0.5"
+            ),
+            "tremolo": f"tremolo=f={loud_value:.1f}:d={0.15 * loudness:.3f}",
+            "vibrato": f"vibrato=f={loud_value:.1f}:d={0.12 * loudness:.3f}",
         }
-        return [effect[d.loud]]
+        return [effect[draws_item.loud]]
 
 
 def room_tone_input(seconds: float, sample_rate: int) -> list[str]:

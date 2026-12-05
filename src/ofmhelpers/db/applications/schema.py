@@ -1,9 +1,10 @@
 # Copyright (C) 2026 jpkrajewski
 
-import re
 from datetime import UTC, datetime
 
 from pydantic import BaseModel, computed_field, field_validator, model_validator
+
+from ofmhelpers.db.applications.constants import applications_constants
 
 
 class ApplicationFields(BaseModel):
@@ -16,15 +17,6 @@ class ApplicationFields(BaseModel):
     monthly_revenue: str = ""
     experience_level: str = ""
     goals: str = ""
-
-
-_LINK = re.compile(r"https?://|www\.|\[/?url|<a\s|\[/?link", re.IGNORECASE)
-_TELEGRAM = re.compile(r"@?[A-Za-z][A-Za-z0-9_]{4,31}")
-_INSTAGRAM = re.compile(r"@?[A-Za-z0-9._]{1,30}")
-_PHONE = re.compile(r"\+?[\d\s().-]{7,25}")
-_MAX_GOALS = 2000
-_MAX_NAME = 60
-_MAX_PHONE_DIGITS = 20
 
 
 class ApplicationForm(ApplicationFields):
@@ -59,22 +51,29 @@ class ApplicationForm(ApplicationFields):
 
     def spam_reason(self) -> str | None:
         values = self.model_dump()
-        if any(_LINK.search(v) for v in values.values()):
+        if any(applications_constants().link.search(v) for v in values.values()):
             return "a link in a field"
         checks = (
-            ("telegram_handle", _TELEGRAM),
-            ("instagram_handle", _INSTAGRAM),
-            ("phone", _PHONE),
+            ("telegram_handle", applications_constants().telegram),
+            ("instagram_handle", applications_constants().instagram),
+            ("phone", applications_constants().phone),
         )
         for field, pattern in checks:
             value = values[field]
             if value and not pattern.fullmatch(value):
                 return f"{field} is not one"
-        if self.phone and sum(c.isdigit() for c in self.phone) > _MAX_PHONE_DIGITS:
+        if (
+            self.phone
+            and sum(c.isdigit() for c in self.phone)
+            > applications_constants().max_phone_digits
+        ):
             return "phone is not one"
-        if max(len(self.first_name), len(self.last_name)) > _MAX_NAME:
+        if (
+            max(len(self.first_name), len(self.last_name))
+            > applications_constants().max_name
+        ):
             return "name too long"
-        if len(self.goals) > _MAX_GOALS:
+        if len(self.goals) > applications_constants().max_goals:
             return "goals too long"
         return None
 
@@ -83,7 +82,7 @@ class Application(ApplicationFields):
     id: str
     created_at: float
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def created_at_display(self) -> str:
         return datetime.fromtimestamp(self.created_at, UTC).strftime(

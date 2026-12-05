@@ -9,6 +9,7 @@ from PIL import Image
 
 from ofmhelpers.features.reels import thumbs as reel_thumbs
 from ofmhelpers.integrations import egress
+from ofmhelpers.integrations.errors import NotPublicError
 
 PUBLIC = "157.240.1.1"
 COVER = "https://cdn.example.com/cover.jpg"
@@ -97,7 +98,7 @@ def test_a_host_with_only_global_addresses_passes_the_resolver(monkeypatch):
 )
 def test_any_non_global_address_from_the_resolver_is_refused(monkeypatch, resolved):
     _resolver(monkeypatch, *resolved)
-    with pytest.raises(egress.NotPublicError):
+    with pytest.raises(NotPublicError):
         egress.check_public(COVER)
 
 

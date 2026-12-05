@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-from pydantic import TypeAdapter
 from sqlalchemy import TextClause, bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 lazy from sqlalchemy.sql.selectable import TextualSelect
@@ -13,9 +12,12 @@ from ofmhelpers.db.devices.models import (
     attach_logins,
     unlinked,
 )
+from ofmhelpers.db.documents.phone_revisions import PhoneSnapshot
 from ofmhelpers.db.encrypted import EncryptedText
+from ofmhelpers.db.json_column import PydanticJSONB
 from ofmhelpers.db.phone_revisions.models import RevisionPhones
 from ofmhelpers.db.phone_revisions.schema import PhoneRevision, PhoneState
+from ofmhelpers.db.record_mapping import records_from_rows
 from ofmhelpers.db.session import session_scope
 
 _LIST = text(
@@ -125,16 +127,18 @@ _LOAD = text(
         WHERE user_id = :owner AND created_at = :taken_at AND change = :change)
     RETURNING id
     """,
-).bindparams(bindparam("snapshot", type_=JSONB))
+).bindparams(bindparam("snapshot", type_=PydanticJSONB(PhoneSnapshot)))
 
 
 class PhoneRevisionRepository(CachedRepository):
     cache_namespace = "device"
 
     def page(self, owner: int, limit: int) -> list[PhoneRevision]:
-        with session_scope() as s:
-            rows = s.execute(_LIST, {"owner": owner, "limit": limit}).mappings()
-            return [PhoneRevision.model_validate(dict(r)) for r in rows]
+        with session_scope() as session:
+            return records_from_rows(
+                PhoneRevision,
+                session.execute(_LIST, {"owner": owner, "limit": limit}).all(),
+            )
 
     def phones(self, revision_id: int, owner: int) -> RevisionPhones | None:
         return self._phones(revision_id, owner, _SNAPSHOT_LOGINS)
@@ -181,9 +185,9 @@ class PhoneRevisionRepository(CachedRepository):
             if own is None:
                 return None
             snapshot = {"snapshot": own.snapshot}
-            devices = TypeAdapter(list[Device]).validate_python(
+            devices = records_from_rows(
+                Device,
                 s.execute(_SNAPSHOT_DEVICES, snapshot).all(),
-                from_attributes=True,
             )
             logins: dict[int, DeviceLogin] = {}
             for row in s.execute(logins_query, snapshot):
@@ -199,9 +203,8 @@ class PhoneRevisionRepository(CachedRepository):
             )
 
     def history(self) -> list[PhoneState]:
-        with session_scope() as s:
-            rows = s.execute(_HISTORY).mappings()
-            return [PhoneState.model_validate(dict(r)) for r in rows]
+        with session_scope() as session:
+            return records_from_rows(PhoneState, session.execute(_HISTORY).all())
 
     def newest_id(self) -> int:
         with session_scope() as s:

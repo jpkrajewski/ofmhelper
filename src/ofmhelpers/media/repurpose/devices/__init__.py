@@ -1,13 +1,14 @@
 # Copyright (C) 2026 jpkrajewski
 
+from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
 lazy import random
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.config.types import Place
+from ofmhelpers.media.repurpose.devices.constants import devices_constants
 from ofmhelpers.media.repurpose.values import Value, even
 from ofmhelpers.media.size import Size
 lazy from ofmhelpers.media.repurpose.probe import Source
@@ -24,11 +25,7 @@ _STANDARD_RATES = (
     ("60000/1001", 60000 / 1001),
     ("60", 60.0),
 )
-_MAX_DROP = 0.1
-_SAME_RATE = 0.01
 _NTSC_FAMILIES = ((30, ("30000/1001", "30")), (60, ("60000/1001", "60")))
-_NTSC_TOLERANCE = 0.5
-_FALLBACK_FPS = "30"
 
 
 class VideoEncode(BaseModel):
@@ -108,18 +105,23 @@ class Container(BaseModel):
     bitexact: bool = False
 
 
+class CreationTime(StrEnum):
+    NOW = "now"
+    RECENT = "recent"
+
+
 class Tags(BaseModel):
     model_config = ConfigDict(frozen=True)
-    format: dict[str, str] = {}
-    video: dict[str, str] = {}
-    audio: dict[str, str] = {}
-    creation_time: Literal["now", "recent"] = "now"
+    format: dict[str, str] = Field(default_factory=dict)
+    video: dict[str, str] = Field(default_factory=dict)
+    audio: dict[str, str] = Field(default_factory=dict)
+    creation_time: CreationTime = CreationTime.NOW
     recent_days: float = 7.0
 
 
 class Patches(BaseModel):
     model_config = ConfigDict(frozen=True)
-    rename_keys: dict[str, str] = {}
+    rename_keys: dict[str, str] = Field(default_factory=dict)
     blank_compressor_name: bool = False
 
 
@@ -142,31 +144,43 @@ class Device(BaseModel):
 
     def output_size(self, src: Source) -> Size:
         w, h = src.display_size.width, src.display_size.height
-        v = self.video
-        if v.short_side:
+        video_item = self.video
+        if video_item.short_side:
             if w < h:
-                return Size(width=even(v.short_side), height=even(v.short_side * h / w))
-            return Size(width=even(v.short_side * w / h), height=even(v.short_side))
-        if v.max_width:
-            out_w = min(v.max_width, w) // 2 * 2
+                return Size(
+                    width=even(video_item.short_side),
+                    height=even(video_item.short_side * h / w),
+                )
+            return Size(
+                width=even(video_item.short_side * w / h),
+                height=even(video_item.short_side),
+            )
+        if video_item.max_width:
+            out_w = min(video_item.max_width, w) // 2 * 2
             return Size(width=out_w, height=even(h * out_w / w))
         return Size(width=even(w), height=even(h))
 
 
 def _near_source(source_fps: float | None, rng: random.Random) -> str:
     if not source_fps:
-        return _FALLBACK_FPS
-    nearby = [
-        (arg, fps)
-        for arg, fps in _STANDARD_RATES
-        if source_fps * (1 - _MAX_DROP) <= fps <= source_fps + _SAME_RATE
-    ]
+        return devices_constants().fallback_fps
+    nearby = []
+    for each_arg, each_fps in _STANDARD_RATES:
+        if (
+            source_fps * (1 - devices_constants().max_drop)
+            <= each_fps
+            <= source_fps + devices_constants().same_rate
+        ):
+            nearby.append((each_arg, each_fps))
     if not nearby:
-        return _FALLBACK_FPS
+        return devices_constants().fallback_fps
     for nominal, args in _NTSC_FAMILIES:
-        if abs(source_fps - nominal) <= _NTSC_TOLERANCE:
+        if abs(source_fps - nominal) <= devices_constants().ntsc_tolerance:
             return rng.choice(args)
-    changed = [arg for arg, fps in nearby if abs(fps - source_fps) > _SAME_RATE]
+    changed = []
+    for each_arg_2, each_fps_2 in nearby:
+        if abs(each_fps_2 - source_fps) > devices_constants().same_rate:
+            changed.append(each_arg_2)
     return rng.choice(changed or [arg for arg, _ in nearby])
 
 

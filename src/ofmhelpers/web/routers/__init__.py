@@ -13,6 +13,7 @@ from ofmhelpers.web.routers import (
     chatting,
     cookies,
     distribution,
+    farm_internal,
     home,
     jobs,
     legal,
@@ -23,6 +24,7 @@ from ofmhelpers.web.routers import (
 )
 from ofmhelpers.web.routers.admin import action_log, file_manager
 from ofmhelpers.web.routers.admin import applications as admin_applications
+from ofmhelpers.web.routers.admin import farm as admin_farm
 from ofmhelpers.web.routers.admin import styleguide as admin_styleguide
 from ofmhelpers.web.routers.admin import users as admin_users
 from ofmhelpers.web.routers.downloads import clean_image, reels, viral
@@ -41,7 +43,11 @@ from ofmhelpers.web.routers.video_tools import edit, repurpose, trials, uniqify
 
 def _live(modules: list[ModuleType]) -> list[APIRouter]:
     gone = retired().routers
-    return [m.router for m in modules if m.__name__.rsplit(".", 1)[-1] not in gone]
+    routers: list[APIRouter] = []
+    for module in modules:
+        if module.__name__.rsplit(".", 1)[-1] not in gone:
+            routers.append(module.router)
+    return routers
 
 
 ROUTERS = [
@@ -91,4 +97,6 @@ ROUTERS = [
     admin_styleguide.router,
     file_manager.router,
     action_log.router,
+    admin_farm.router,
+    farm_internal.router,
 ]

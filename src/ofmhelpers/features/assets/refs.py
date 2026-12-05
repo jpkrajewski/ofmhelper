@@ -3,7 +3,6 @@
 import heapq
 import logging
 import os
-import re
 import threading
 from functools import lru_cache
 from pathlib import Path
@@ -13,6 +12,7 @@ from pydantic import BaseModel
 from ofmhelpers.config import settings
 from ofmhelpers.db.downloads import store as downloads
 from ofmhelpers.features.assets import ref_usage, store
+from ofmhelpers.features.assets.constants import assets_constants
 from ofmhelpers.features.assets.ref_schema import (
     MissingRefs,
     RefEntry,
@@ -20,16 +20,12 @@ from ofmhelpers.features.assets.ref_schema import (
     StoredRef,
     StoredRefs,
 )
-from ofmhelpers.features.assets.store import (
-    EDIT_STAGING,
-    in_asset_root,
-    strip_asset_hash_prefix,
-)
+from ofmhelpers.features.assets.store import in_asset_root, strip_asset_hash_prefix
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.previews.render import (
     PREVIEW_ERRORS,
+    ImageThumbWriter,
     write_atomic,
-    write_image_thumb,
     write_video_thumb,
 )
 from ofmhelpers.features.refusals import ForbiddenError, NotFoundError
@@ -44,11 +40,6 @@ class StoredFile(BaseModel):
 
 def thumbs_dir() -> Path:
     return store.assets_root() / ".thumbs"
-
-
-@lru_cache(maxsize=1024)
-def _making(thumb: Path) -> threading.Lock:  # noqa: ARG001
-    return threading.Lock()
 
 
 def _entry(file: StoredFile, used_at: float | None = None) -> RefEntry:
@@ -66,13 +57,15 @@ def stored_files(root: Path, kind: FileKind | None) -> list[StoredFile]:
     found: list[StoredFile] = []
     thumbs = thumbs_dir()
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [
-            d
-            for d in dirnames
-            if Path(dirpath, d) != thumbs
-            and d != EDIT_STAGING
-            and in_asset_root(root, Path(dirpath, d, "_"))
-        ]
+        items = []
+        for dirname in dirnames:
+            if (
+                Path(dirpath, dirname) != thumbs
+                and dirname != assets_constants().edit_staging
+                and in_asset_root(root, Path(dirpath, dirname, "_"))
+            ):
+                items.append(dirname)
+        dirnames[:] = items
         for name in filenames:
             if kind and FileKind.from_ext(name) != kind:
                 continue
@@ -85,7 +78,14 @@ def stored_files(root: Path, kind: FileKind | None) -> list[StoredFile]:
 
 
 def _newest(files: list[StoredFile], limit: int) -> list[RefEntry]:
-    return [_entry(f) for f in heapq.nlargest(limit, files, key=lambda f: f.mtime)]
+    _entrys: list[RefEntry] = []
+    for newest_file in heapq.nlargest(
+        limit,
+        files,
+        key=lambda limit_item: limit_item.mtime,
+    ):
+        _entrys.append(_entry(newest_file))
+    return _entrys
 
 
 def listing(
@@ -97,7 +97,9 @@ def listing(
     files = stored_files(assets_root, kind)
     if limit is not None:
         return _newest(files, limit)
-    stored = {f.path: f for f in files}
+    stored = {}
+    for file_item in files:
+        stored[file_item.path] = file_item
     used: list[RefEntry] = []
     web = settings.web
     for ref in ref_usage.recent(owner_id, web.max_ref_limit):
@@ -109,12 +111,13 @@ def listing(
     return used + _newest(list(stored.values()), web.recent_upload_limit)
 
 
-_DIGEST = re.compile(r"[0-9a-f]{64}")
-
-
 def _restorable(path: str, actor: str | None) -> RestorableRef | None:
     digest = Path(path).name.split("__", 1)[0]
-    if actor is None or not actor.isdecimal() or not _DIGEST.fullmatch(digest):
+    if (
+        actor is None
+        or not actor.isdecimal()
+        or not assets_constants().digest.fullmatch(digest)
+    ):
         return None
     found = downloads.by_asset(int(actor), digest)
     if not found:
@@ -127,15 +130,20 @@ def missing(
     paths: list[str],
     actor: str | None = None,
 ) -> MissingRefs:
-    gone = [
-        p
-        for p in paths
-        if not (in_asset_root(assets_root, Path(p)) and Path(p).is_file())
-    ]
+    gone = []
+    for path_item in paths:
+        if not (
+            in_asset_root(assets_root, Path(path_item)) and Path(path_item).is_file()
+        ):
+            gone.append(path_item)
     found = (_restorable(path, actor) for path in gone)
+    restorable = []
+    for ref in found:
+        if ref is not None:
+            restorable.append(ref)
     return MissingRefs(
         missing=gone,
-        restorable=[ref for ref in found if ref is not None],
+        restorable=restorable,
     )
 
 
@@ -148,7 +156,11 @@ def _stored(assets_root: Path, digest: str) -> StoredRef | None:
 
 def stored(assets_root: Path, digests: list[str]) -> StoredRefs:
     found = (_stored(assets_root, digest) for digest in digests)
-    return StoredRefs(stored=[ref for ref in found if ref is not None])
+    stored_2 = []
+    for ref in found:
+        if ref is not None:
+            stored_2.append(ref)
+    return StoredRefs(stored=stored_2)
 
 
 def visible(assets_root: Path, path: str) -> Path:
@@ -168,7 +180,7 @@ def _make_thumb(source: Path, thumb: Path, kind: FileKind, size: int) -> None:
     thumb.parent.mkdir(parents=True, exist_ok=True)
     try:
         if kind == FileKind.IMAGE:
-            write_atomic(thumb, lambda tmp: write_image_thumb(source, tmp, size))
+            write_atomic(thumb, ImageThumbWriter(source, size))
         else:
             write_video_thumb(source, thumb, size)
     except PREVIEW_ERRORS:
@@ -189,3 +201,9 @@ def thumb(assets_root: Path, path: str, size: int) -> Path:
         with _making(thumb_path):
             _make_thumb(file_path, thumb_path, kind, size)
     return thumb_path
+
+
+@lru_cache(maxsize=1024)
+def _making(thumb: Path) -> threading.Lock:
+    logger.debug("first request for %s makes it, the rest wait", thumb.name)
+    return threading.Lock()

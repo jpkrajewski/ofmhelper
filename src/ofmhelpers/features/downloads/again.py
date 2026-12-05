@@ -6,8 +6,10 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from ofmhelpers.db.documents.jobs import JobStatus
 from ofmhelpers.db.downloads import store
 from ofmhelpers.db.jobs.store import get_job, hide_job, running_with_links
+from ofmhelpers.features.downloads.constants import downloads_constants
 from ofmhelpers.features.jobs.schema import JobQueued, error_reason
 from ofmhelpers.features.refusals import NotFoundError
 lazy from ofmhelpers.db.downloads.schema import Download
@@ -15,10 +17,6 @@ lazy from ofmhelpers.db.jobs.schema import Job
 lazy from ofmhelpers.features.downloads.restarts import RESTARTS
 
 logger = logging.getLogger(__name__)
-
-TASKS = frozenset({"download_media", "download_videos", "download_images"})
-NO_DOWNLOAD = "No such download"
-NOT_HERE = "Not on this server"
 
 
 class Seen(BaseModel):
@@ -44,9 +42,7 @@ class Again(BaseModel):
     def _user_id(self) -> int | None:
         return int(self.actor) if self.actor.isdecimal() else None
 
-    def sort_out(self, links: list[str]) -> Seen:
-        user_id = self._user_id
-        found = store.newest_of(user_id, links) if user_id is not None else []
+    def _touched_jobs(self, links: list[str], found: list[Download]) -> list[str]:
         by_link: dict[str, list[Download]] = {}
         for file in found:
             by_link.setdefault(file.url, []).append(file)
@@ -64,17 +60,40 @@ class Again(BaseModel):
             hide_job(job_id, self.actor, hidden=False)
             if not _here(files):
                 self._fetch_again(job_id)
-        waiting = [link for link in links if link not in by_link]
-        running = running_with_links(TASKS, self.actor, waiting)
-        jobs += [job.id for job in running if job.id not in jobs]
-        busy = {url for job in running for url in job.params.get("urls", [])}
-        return Seen(new=[link for link in waiting if link not in busy], jobs=jobs)
+        return jobs
+
+    def sort_out(self, links: list[str]) -> Seen:
+        user_id = self._user_id
+        found = store.newest_of(user_id, links) if user_id is not None else []
+        jobs = self._touched_jobs(links, found)
+        have = set()
+        for file in found:
+            have.add(file.url)
+        waiting = []
+        for each_link in links:
+            if each_link not in have:
+                waiting.append(each_link)
+        running = running_with_links(downloads_constants().tasks, self.actor, waiting)
+        items = []
+        for running_item in running:
+            if running_item.id not in jobs:
+                items.append(running_item.id)
+        jobs += items
+        busy = set()
+        for each_job in running:
+            for url in each_job.params.get("urls", []):
+                busy.add(url)
+        new_2 = []
+        for waiting_item in waiting:
+            if waiting_item not in busy:
+                new_2.append(waiting_item)
+        return Seen(new=new_2, jobs=jobs)
 
     def _fetch_again(self, job_id: str) -> Job:
         job = get_job(job_id, self.actor)
-        if job is None or job.task not in TASKS:
-            raise NotFoundError(NO_DOWNLOAD)
-        if job.status == "running" or _here(store.of_job(job.id)):
+        if job is None or job.task not in downloads_constants().tasks:
+            raise NotFoundError(downloads_constants().no_download)
+        if job.status is JobStatus.RUNNING or _here(store.of_job(job.id)):
             return job
         if RESTARTS[job.task].replay(job):
             logger.info("download job %s is fetched again", job.id)
@@ -87,7 +106,7 @@ class Again(BaseModel):
         job = get_job(job_id, self.actor)
         file = store.get(job_id, position) if job is not None else None
         if job is None or file is None:
-            raise NotFoundError(NO_DOWNLOAD)
+            raise NotFoundError(downloads_constants().no_download)
         stored = file.asset_path
         if not file.stored or not stored or not Path(stored).is_file():
             raise NotFoundError(_why_not(job, file.url))
@@ -104,4 +123,4 @@ def _why_not(job: Job, link: str) -> str:
         (r.again_error for r in job.download_results() if r.url == link),
         None,
     )
-    return error_reason(failed) if failed else NOT_HERE
+    return error_reason(failed) if failed else downloads_constants().not_here

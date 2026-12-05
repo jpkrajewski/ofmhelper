@@ -12,6 +12,7 @@ from ofmhelpers.features.assets.store import (
     save_upload,
     uploads_root,
 )
+from ofmhelpers.features.handmade.constants import handmade_constants
 from ofmhelpers.features.jobs.models import CloneCard
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.jobs.schema import JobsQueued
@@ -23,7 +24,6 @@ TASK = "handmade_upload"
 LABEL = "Handmade"
 PREFIX = "/handmade"
 FILES_PREFIX = f"{PREFIX}/files"
-_MB = 1024 * 1024
 
 
 def upload_root() -> Path:
@@ -40,9 +40,9 @@ def _checked(files: Sequence[VideoUpload]) -> Sequence[VideoUpload]:
         msg = f"At most {most} videos at once"
         raise RefusedError(msg)
     biggest = settings.web.handmade_max_upload_mb
-    for f in picked:
-        name = f.filename
-        if (f.size or 0) > biggest * _MB:
+    for picked_item in picked:
+        name = picked_item.filename
+        if (picked_item.size or 0) > biggest * handmade_constants().megabyte:
             msg = f"{name} is over {biggest} MB"
             raise RefusedError(msg)
     return picked
@@ -91,6 +91,12 @@ def _card(job: Job, uploads: list[DriveUpload]) -> CloneCard:
 
 def cards(jobs: list[Job]) -> list[CloneCard]:
     uploads: dict[str, list[DriveUpload]] = {}
-    for upload in upload_store.for_jobs([j.id for j in jobs]):
+    items = []
+    for job_item in jobs:
+        items.append(job_item.id)
+    for upload in upload_store.for_jobs(items):
         uploads.setdefault(upload.job_id, []).append(upload)
-    return [_card(job, uploads.get(job.id, [])) for job in jobs]
+    _cards: list[CloneCard] = []
+    for job in jobs:
+        _cards.append(_card(job, uploads.get(job.id, [])))
+    return _cards

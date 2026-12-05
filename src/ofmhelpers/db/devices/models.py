@@ -137,7 +137,11 @@ class DeviceLogin(BaseModel):
         return self.info.link(self.username) if self.info else None
 
     def elsewhere(self, label: str) -> list[str]:
-        return [p for p in self.on if p != label]
+        items: list[str] = []
+        for place in self.on:
+            if place != label:
+                items.append(place)
+        return items
 
 
 class Device(BaseModel):
@@ -160,15 +164,20 @@ class Device(BaseModel):
         return self.retired_at is not None
 
     def accounts_of(self, service: str) -> MappingProxyType[str, DeviceLogin]:
+        mapping = {}
+        for login_item in self.logins:
+            if login_item.service == service:
+                mapping[login_item.username] = login_item
         return MappingProxyType(
-            {x.username: x for x in self.logins if x.service == service},
+            mapping,
         )
 
     @property
     def followers(self) -> int | None:
-        counts = [
-            x.tracked_followers for x in self.logins if x.tracked_followers is not None
-        ]
+        counts = []
+        for login_item in self.logins:
+            if login_item.tracked_followers is not None:
+                counts.append(login_item.tracked_followers)
         return max(counts) if counts else None
 
     @property
@@ -329,23 +338,26 @@ class PhoneQuery(BaseModel):
         if self.sort is PhoneSort.MODEL:
             return sorted(
                 devices,
-                key=lambda d: (
-                    -(d.model.year if d.model else 0),
-                    d.model_label,
-                    d.label,
+                key=lambda device: (
+                    -(device.model.year if device.model else 0),
+                    device.model_label,
+                    device.label,
                 ),
             )
         if self.sort is PhoneSort.UPDATED:
-            return sorted(devices, key=lambda d: -d.updated_at)
+            return sorted(devices, key=lambda device: -device.updated_at)
         if self.sort is PhoneSort.LOGINS:
-            return sorted(devices, key=lambda d: (-len(d.logins), d.label.lower()))
+            return sorted(
+                devices,
+                key=lambda device: (-len(device.logins), device.label.lower()),
+            )
         if self.sort is PhoneSort.FOLLOWERS:
             return sorted(
                 devices,
-                key=lambda d: (
-                    d.followers is None,
-                    -(d.followers or 0),
-                    d.label.lower(),
+                key=lambda device: (
+                    device.followers is None,
+                    -(device.followers or 0),
+                    device.label.lower(),
                 ),
             )
-        return sorted(devices, key=lambda d: d.label.lower())
+        return sorted(devices, key=lambda device: device.label.lower())

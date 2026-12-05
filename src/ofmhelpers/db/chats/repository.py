@@ -40,7 +40,10 @@ class ChatRepository:
                     ChatThreadRow.platform == platform,
                 ),
             )
-            return [ChatPosition.model_validate(dict(row)) for row in rows.mappings()]
+            model_validate_results: list[ChatPosition] = []
+            for row in rows.mappings():
+                model_validate_results.append(ChatPosition.model_validate(dict(row)))
+            return model_validate_results
 
     def record_events(self, platform: str, read: ChatRead) -> bool:
         with session_scope() as s:
@@ -211,7 +214,10 @@ class ChatRepository:
                 )
                 .order_by(ChatFanMessageRow.sent_at.desc()),
             )
-            return [FanMessage.model_validate(dict(row)) for row in rows.mappings()]
+            model_validate_results: list[FanMessage] = []
+            for row in rows.mappings():
+                model_validate_results.append(FanMessage.model_validate(dict(row)))
+            return model_validate_results
 
     def open_waits(self, before: float) -> list[OpenWait]:
         started_at = func.min(ChatFanMessageRow.sent_at).label("started_at")
@@ -232,7 +238,10 @@ class ChatRepository:
                 )
                 .having(started_at < before),
             )
-            return [OpenWait.model_validate(dict(row)) for row in rows.mappings()]
+            model_validate_results: list[OpenWait] = []
+            for row in rows.mappings():
+                model_validate_results.append(OpenWait.model_validate(dict(row)))
+            return model_validate_results
 
     def save_notification(  # noqa: PLR0913, PLR0917
         self,
@@ -298,7 +307,10 @@ class ChatRepository:
                 .where(ChatSaleRow.at >= since, ChatSaleRow.at < until)
                 .group_by(ChatSaleRow.platform, ChatSaleRow.model_username),
             )
-            return [ModelTotal.model_validate(dict(row)) for row in rows.mappings()]
+            model_validate_results: list[ModelTotal] = []
+            for row in rows.mappings():
+                model_validate_results.append(ModelTotal.model_validate(dict(row)))
+            return model_validate_results
 
     def counts_between(self, kind: str, since: float, until: float) -> list[ModelTotal]:
         with session_scope() as s:
@@ -318,7 +330,10 @@ class ChatRepository:
                     ChatNotificationRow.model_username,
                 ),
             )
-            return [ModelTotal.model_validate(dict(row)) for row in rows.mappings()]
+            model_validate_results: list[ModelTotal] = []
+            for row in rows.mappings():
+                model_validate_results.append(ModelTotal.model_validate(dict(row)))
+            return model_validate_results
 
     def models_reaching_chats(
         self,
@@ -347,7 +362,10 @@ class ChatRepository:
                 .group_by(ChatThreadRow.model_username)
                 .having(reached >= min_chats),
             )
-            return [ModelReach.model_validate(dict(row)) for row in rows.mappings()]
+            model_validate_results: list[ModelReach] = []
+            for row in rows.mappings():
+                model_validate_results.append(ModelReach.model_validate(dict(row)))
+            return model_validate_results
 
     def recent_events(
         self,
@@ -384,9 +402,12 @@ class ChatRepository:
                 .where(ChatNotificationRow.at >= since)
                 .order_by(ChatNotificationRow.at.desc()),
             )
-            return [
-                StoredNotification.model_validate(dict(row)) for row in rows.mappings()
-            ]
+            model_validate_results: list[StoredNotification] = []
+            for row in rows.mappings():
+                model_validate_results.append(
+                    StoredNotification.model_validate(dict(row)),
+                )
+            return model_validate_results
 
     def open_channels(self, platform: str) -> set[str]:
         with session_scope() as s:
@@ -416,7 +437,10 @@ class ChatRepository:
                 )
                 .order_by(ChatAccountRow.username),
             )
-            return [ChatAccount.model_validate(dict(row)) for row in rows.mappings()]
+            model_validate_results: list[ChatAccount] = []
+            for row in rows.mappings():
+                model_validate_results.append(ChatAccount.model_validate(dict(row)))
+            return model_validate_results
 
     def save_account(
         self,
@@ -489,7 +513,10 @@ class ChatRepository:
                     ChatWebhookRow.secret,
                 ).where(ChatWebhookRow.platform == platform),
             )
-            return [ChatWebhook.model_validate(dict(row)) for row in rows.mappings()]
+            model_validate_results: list[ChatWebhook] = []
+            for row in rows.mappings():
+                model_validate_results.append(ChatWebhook.model_validate(dict(row)))
+            return model_validate_results
 
     def webhook_targets(self, platform: str) -> list[WebhookTarget]:
         with session_scope() as s:
@@ -498,7 +525,10 @@ class ChatRepository:
                     ChatWebhookRow.platform == platform,
                 ),
             )
-            return [WebhookTarget.model_validate(dict(row)) for row in rows.mappings()]
+            model_validate_results: list[WebhookTarget] = []
+            for row in rows.mappings():
+                model_validate_results.append(WebhookTarget.model_validate(dict(row)))
+            return model_validate_results
 
     def drop_webhooks_except(
         self,
@@ -522,7 +552,10 @@ class ChatRepository:
                     ChatWebhookRow.secret,
                 ),
             )
-            return [ChatWebhook.model_validate(dict(row)) for row in dropped.mappings()]
+            model_validate_results: list[ChatWebhook] = []
+            for row in dropped.mappings():
+                model_validate_results.append(ChatWebhook.model_validate(dict(row)))
+            return model_validate_results
 
     def save_webhook(self, platform: str, webhook: ChatWebhook) -> None:
         values = {

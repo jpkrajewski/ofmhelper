@@ -10,7 +10,7 @@ Before the code: name, for each mode below, what your change does. After the cod
 Bugs reviewers found in one session (2026-11-20, idempotency, 8 review rounds): crash after paying, the key lost on an error, unbounded 409 retries, a non-JSON 2xx, one card stopping every poll, `a=b` hashing, a missing JSONB index. Each is a mode below.
 
 ## 1. Service or DB down or slow
-- Rule: a timeout inside the caller's budget, a typed refusal (`features/refusals.py`), the job row says why. No bare except, no default in place of an error.
+- Rule: a timeout inside the caller's budget, a typed refusal (`features/refusals.py`), the job row says why. No default in place of an error.
 - Copy: `features/jobs/runner.py` `run_job` (`refused`, `resumable`, `store.record_failure`, span exception).
 - Test: integration test with the dependency raising; assert the job row text and the logged trace.
 

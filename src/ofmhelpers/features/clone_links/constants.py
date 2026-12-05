@@ -13,6 +13,11 @@ class CloneLinksTask(StrEnum):
     REVIEW = "clone_links_review"
 
 
+class HaltKind(StrEnum):
+    AUTH = "auth"
+    NO_CREDITS = "no_credits"
+
+
 class CloneLinksConstants(BaseModel):
     model_config = ConfigDict(frozen=True)
 

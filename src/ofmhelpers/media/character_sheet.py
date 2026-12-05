@@ -12,15 +12,17 @@ def combine_side_by_side(sources: list[Path], dest: Path) -> Path:
             panels.append(ImageOps.exif_transpose(img).convert("RGB"))
 
     height = max(p.height for p in panels)
-    panels = [
-        p
-        if p.height == height
-        else p.resize(
-            (round(p.width * height / p.height), height),
-            Image.Resampling.LANCZOS,
+    items = []
+    for each_p in panels:
+        items.append(
+            each_p
+            if each_p.height == height
+            else each_p.resize(
+                (round(each_p.width * height / each_p.height), height),
+                Image.Resampling.LANCZOS,
+            ),
         )
-        for p in panels
-    ]
+    panels = items
 
     sheet = Image.new("RGB", (sum(p.width for p in panels), height))
     x = 0

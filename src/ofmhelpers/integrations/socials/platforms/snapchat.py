@@ -1,6 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import time
+from typing import override
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.tracked_accounts.models import SnapchatNames
@@ -28,6 +29,9 @@ _ERRORS = ClientErrors(
 
 
 def _stats(found: SnapchatProfile) -> AccountStats:
+    posts = []
+    for post in found.posts:
+        posts.append(PostStat.model_validate(post, from_attributes=True))
     return AccountStats(
         profile=AccountProfile(
             handle=found.username,
@@ -37,7 +41,7 @@ def _stats(found: SnapchatProfile) -> AccountStats:
             followers_hidden=found.subscribers is None,
             avatar_url=found.avatar_url,
         ),
-        posts=[PostStat.model_validate(p, from_attributes=True) for p in found.posts],
+        posts=posts,
         hidden_posts=found.hidden_posts,
         complete=found.complete,
         scanned_at=time.time(),
@@ -47,14 +51,16 @@ def _stats(found: SnapchatProfile) -> AccountStats:
 class SnapchatPlatform(SnapchatNames, Platform):
     reads_logged_in = False
 
+    @override
     def proxies(self) -> list[str]:
         return settings.snapchat.proxy_urls
 
+    @override
     def fetch(
         self,
         handle: str,
         proxy: str | None,
-        cookies: str | None = None,  # noqa: ARG002
+        cookies: str | None = None,
     ) -> AccountStats:
         with _ERRORS.mapped():
             return _stats(SnapchatClient(proxy).profile(handle))

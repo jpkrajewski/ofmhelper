@@ -1,7 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-from functools import lru_cache
-
 from ofmhelpers.features.account.stacked_keys import StackedKeys
 from ofmhelpers.features.chatting.fanvue_tokens import FanvueTokens
 from ofmhelpers.integrations.fanvue import FanvueSource
@@ -10,7 +8,6 @@ lazy from ofmhelpers.db.chats.schema import ChatPlatform
 lazy from ofmhelpers.integrations.chat_source import ChatSource
 
 
-@lru_cache(maxsize=1)
 def _all() -> list[ChatSource]:
     return [
         StackedSource(StackedKeys()),
@@ -19,7 +16,10 @@ def _all() -> list[ChatSource]:
 
 
 def platforms() -> list[ChatPlatform]:
-    return [source.platform for source in _all()]
+    platforms_2: list[ChatPlatform] = []
+    for source in _all():
+        platforms_2.append(source.platform)
+    return platforms_2
 
 
 def source_for(platform: ChatPlatform) -> ChatSource | None:
@@ -27,4 +27,8 @@ def source_for(platform: ChatPlatform) -> ChatSource | None:
 
 
 def configured_sources() -> list[ChatSource]:
-    return [source for source in _all() if source.configured()]
+    sources: list[ChatSource] = []
+    for source in _all():
+        if source.configured():
+            sources.append(source)
+    return sources

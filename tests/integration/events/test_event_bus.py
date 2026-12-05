@@ -15,8 +15,8 @@ from ofmhelpers.cache import QueueName, get_queue, get_redis
 from ofmhelpers.config import settings
 from ofmhelpers.features.events import Event, emit, listening
 from ofmhelpers.integrations.senders.telegram import TelegramClient
+from ofmhelpers.integrations.senders.telegram.constants import telegram_constants
 from ofmhelpers.integrations.senders.telegram.fake import (
-    TOKEN,
     SentMessage,
     error,
     fake_telegram,
@@ -33,7 +33,10 @@ _CLICKS_TEXT = "3,000 clicks\n\nBio link of @model\n\nhttps://ascend.test/links"
 
 @pytest.fixture(autouse=True)
 def _telegram(fake_externals, monkeypatch):
-    monkeypatch.setenv("OFM_TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv(
+        "OFM_TELEGRAM_BOT_TOKEN",
+        telegram_constants().fake_bot_credential,
+    )
     monkeypatch.setenv("OFM_TELEGRAM_CHAT_IDS", ",".join(_CHATS))
     monkeypatch.setenv("APP_BASE_URL", _BASE)
 
@@ -174,7 +177,8 @@ def test_a_chat_that_is_gone_is_given_up_at_once(capfire, caplog):
 
     assert fake_telegram().sent == _sent_to(_GROUP)
     assert _outcomes(capfire) == ["gave_up", "sent"]
-    assert "telegram gave up: Telegram sendMessage refused (403)" in caplog.text
+    assert "event links.clicks: telegram gave up" in caplog.text
+    assert "Telegram sendMessage refused (403)" in caplog.text
 
 
 def test_a_group_that_became_a_supergroup_still_gets_it(caplog):
@@ -200,7 +204,7 @@ def test_the_chats_that_pressed_start_or_added_the_bot_are_listed_once():
     fake_telegram().wrote(555, text="hi")
     fake_telegram().wrote(777)
 
-    chats = TelegramClient(TOKEN).chats()
+    chats = TelegramClient(telegram_constants().fake_bot_credential).chats()
 
     assert [(c.id, c.label) for c in chats] == [(555, "Owner"), (777, "Owner")]
 

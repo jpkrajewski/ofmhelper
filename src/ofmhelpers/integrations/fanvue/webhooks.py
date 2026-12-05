@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.chats.schema import ChatDelivery, ChatEvent, ChatRead, DeliveryKind
+from ofmhelpers.integrations.fanvue.constants import fanvue_constants
 from ofmhelpers.integrations.fanvue.models import (
     MassMessageEvent,
     MessageEvent,
@@ -21,27 +22,15 @@ from ofmhelpers.integrations.fanvue.models import (
 )
 
 logger = logging.getLogger(__name__)
-
-_PROBE = "fanvue.webhook.verification"
-_SIGNATURE = "x-fanvue-signature"
-MESSAGE_RECEIVED = "creator.message.received"
-MESSAGE_SENT = "creator.message.sent"
-MESSAGE_DELETED = "creator.message.deleted"
-MASS_SENT = "creator.message.mass_sent"
-REACTION = "creator.message.reaction"
-SUBSCRIBED = "creator.subscription.activated"
-PAYMENT = "creator.payment.succeeded"
 EVENTS = [
-    MESSAGE_RECEIVED,
-    MESSAGE_SENT,
-    MESSAGE_DELETED,
-    MASS_SENT,
-    REACTION,
-    SUBSCRIBED,
-    PAYMENT,
+    fanvue_constants().message_received,
+    fanvue_constants().message_sent,
+    fanvue_constants().message_deleted,
+    fanvue_constants().mass_sent,
+    fanvue_constants().reaction,
+    fanvue_constants().subscribed,
+    fanvue_constants().payment,
 ]
-_RENEWAL = "subscription_renewal"
-_FROM_CREATOR = "creator"
 
 
 def channel_of(creator_uuid: str, fan_uuid: str) -> str:
@@ -49,13 +38,13 @@ def channel_of(creator_uuid: str, fan_uuid: str) -> str:
 
 
 def is_probe(raw: bytes, headers: Mapping[str, str]) -> bool:
-    if _SIGNATURE in headers:
+    if fanvue_constants().signature in headers:
         return False
     try:
         body = json.loads(raw)
     except ValueError:  # silent: not JSON: not a probe
         return False
-    return isinstance(body, Mapping) and body.get("type") == _PROBE
+    return isinstance(body, Mapping) and body.get("type") == fanvue_constants().probe
 
 
 class _Signature(BaseModel):
@@ -91,7 +80,7 @@ def _fresh(timestamp: str) -> bool:
 
 
 def verified(secret: str, raw: bytes, headers: Mapping[str, str]) -> bool:
-    signature = _signature_parts(headers.get(_SIGNATURE, ""))
+    signature = _signature_parts(headers.get(fanvue_constants().signature, ""))
     if not signature.macs or not _fresh(signature.timestamp):
         return False
     signed = f"{signature.timestamp}.".encode() + raw
@@ -112,7 +101,7 @@ def _message_read(event: MessageEvent, *, from_fan: bool) -> ChatRead:
 
 
 def _reaction_replies(event: ReactionEvent) -> list[ChatDelivery]:
-    if event.sender != _FROM_CREATOR:
+    if event.sender != fanvue_constants().from_creator:
         return []
     at = event.created_at.timestamp() if event.created_at else time.time()
     reply_id = f"{event.message_uuid}:reaction"
@@ -130,11 +119,17 @@ def _reaction_replies(event: ReactionEvent) -> list[ChatDelivery]:
 
 def deliveries(raw: bytes) -> list[ChatDelivery]:  # noqa: PLR0911
     envelope = WebhookEnvelope.model_validate_json(raw)
-    if envelope.type == REACTION:
+    if envelope.type == fanvue_constants().reaction:
         return _reaction_replies(ReactionEvent.model_validate(envelope.data))
-    if envelope.type in (MESSAGE_RECEIVED, MESSAGE_SENT):
+    if envelope.type in (
+        fanvue_constants().message_received,
+        fanvue_constants().message_sent,
+    ):
         event = MessageEvent.model_validate(envelope.data)
-        read = _message_read(event, from_fan=envelope.type == MESSAGE_RECEIVED)
+        read = _message_read(
+            event,
+            from_fan=envelope.type == fanvue_constants().message_received,
+        )
         return [
             ChatDelivery(
                 kind=DeliveryKind.MESSAGE,
@@ -142,7 +137,7 @@ def deliveries(raw: bytes) -> list[ChatDelivery]:  # noqa: PLR0911
                 read=read,
             ),
         ]
-    if envelope.type == MESSAGE_DELETED:
+    if envelope.type == fanvue_constants().message_deleted:
         event = MessageEvent.model_validate(envelope.data)
         return [
             ChatDelivery(
@@ -151,7 +146,7 @@ def deliveries(raw: bytes) -> list[ChatDelivery]:  # noqa: PLR0911
                 message_id=event.uuid,
             ),
         ]
-    if envelope.type == MASS_SENT:
+    if envelope.type == fanvue_constants().mass_sent:
         mass = MassMessageEvent.model_validate(envelope.data)
         return [
             ChatDelivery(
@@ -160,7 +155,7 @@ def deliveries(raw: bytes) -> list[ChatDelivery]:  # noqa: PLR0911
                 event_id=mass.uuid,
             ),
         ]
-    if envelope.type == SUBSCRIBED:
+    if envelope.type == fanvue_constants().subscribed:
         subscription = SubscriptionEvent.model_validate(envelope.data)
         return [
             ChatDelivery(
@@ -169,9 +164,9 @@ def deliveries(raw: bytes) -> list[ChatDelivery]:  # noqa: PLR0911
                 event_id=envelope.id,
             ),
         ]
-    if envelope.type == PAYMENT:
+    if envelope.type == fanvue_constants().payment:
         payment = PaymentEvent.model_validate(envelope.data)
-        renewal = payment.billing_reason == _RENEWAL
+        renewal = payment.billing_reason == fanvue_constants().renewal
         return [
             ChatDelivery(
                 kind=DeliveryKind.SALE,

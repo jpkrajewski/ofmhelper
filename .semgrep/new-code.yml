@@ -1,0 +1,526 @@
+rules:
+  - id: status-compared-to-string
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A status/state is compared to a bare string: a typo ("faild") compiles, runs and is always False.
+      Why: stringly-typed values hide closed sets from the type checker; Effective Java Item 34 "Use enums instead of int constants" (same for strings); clippy and TypeScript's switch-exhaustiveness-check exist so a new member breaks every place that forgot it.
+      Typed-language standard: Rust/Kotlin/Java enum + exhaustive match/when/switch.
+      Do instead: compare to the StrEnum member (JobStatus.DONE, TaskStatus.FAILED); branch over all members with match + typing.assert_never so mypy (exhaustive-match) fails when a member is added.
+      Bad:  if job.status == "done":
+      Good: if job.status is JobStatus.DONE:   or   match job.status: case JobStatus.DONE: ... case _: assert_never(job.status)
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: MEDIUM
+      typed_equivalent: enum + exhaustive match (Rust, Kotlin when, Java 21 switch, TS switch-exhaustiveness-check)
+      references:
+        - https://typescript-eslint.io/rules/switch-exhaustiveness-check
+        - https://docs.python.org/3/library/typing.html#typing.assert_never
+    pattern-either:
+      - pattern: $X.status == "$S"
+      - pattern: $X.status != "$S"
+      - pattern: $X.state == "$S"
+      - pattern: $X.state != "$S"
+      - pattern: $X.status in ("$A", ...)
+      - pattern: $X.state in ("$A", ...)
+
+  - id: dict-bag-parameter
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A function takes a dict of named values: the keys are an undocumented schema that mypy cannot check, and every caller builds it by hand.
+      Why: "primitive obsession" / "data clump" (Fowler, Refactoring); the reader cannot see which keys exist, a misspelt key is a runtime KeyError; this is how repositories ended up with update(fields: dict) and _UNSET sentinels.
+      Typed-language standard: a record/struct parameter (Java record, C# record, Rust struct, TS interface) = Fowler "Introduce Parameter Object".
+      Do instead: a frozen Pydantic model in the module's schema.py, passed whole; a repository exposes one intention method per change (mark_done(job_id, result)) instead of update(dict).
+      A list of such dicts (posts: list[dict[str, Any]], a function returning list[dict[...]]) is the same bag, once per row.
+      Bad:  def update(self, job_id: str, fields: dict[str, Any]) -> None:   /   def _upsert_posts(s, posts: list[dict[str, Any]]) -> None:
+      Good: class JobFinished(BaseModel): model_config = ConfigDict(frozen=True); result: JobResult; finished_at: datetime  /  def finish(self, job_id: str, finished: JobFinished) -> None:   /   def _upsert_posts(s, writes: list[TrackedPostWrite]) -> None:
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: record / struct parameter object
+      references:
+        - https://refactoring.guru/introduce-parameter-object
+        - https://refactoring.guru/smells/primitive-obsession
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: "def $F(..., $P: dict[str, $T], ...): ..."
+              - pattern: "def $F(..., $P: dict[str, $T] | None, ...): ..."
+              - pattern: "def $F(..., $P: Mapping[str, $T], ...): ..."
+              - pattern: "def $F(..., $P: Mapping[str, $T] | None, ...): ..."
+              - pattern: "def $F(..., $P: list[dict[str, $T]], ...): ..."
+              - pattern: "def $F(..., $P: Sequence[dict[str, $T]], ...): ..."
+              - pattern: "def $F(..., $P: Iterable[dict[str, $T]], ...): ..."
+          - pattern-not: |
+              @override
+              def $F(...): ...
+          - metavariable-regex:
+              metavariable: $P
+              regex: ^(?!(headers|params|query|proxies|cookies)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: "def $F(..., $P: dict[str, $T], ...): ..."
+              - pattern: "def $F(..., $P: dict[str, $T] | None, ...): ..."
+              - pattern: "def $F(..., $P: Mapping[str, $T], ...): ..."
+              - pattern: "def $F(..., $P: Mapping[str, $T] | None, ...): ..."
+              - pattern: "def $F(..., $P: list[dict[str, $T]], ...): ..."
+              - pattern: "def $F(..., $P: Sequence[dict[str, $T]], ...): ..."
+              - pattern: "def $F(..., $P: Iterable[dict[str, $T]], ...): ..."
+          - pattern-not: |
+              @override
+              def $F(...): ...
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!str$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: "def $F(...) -> list[dict[str, $T]]: ..."
+          - pattern-not: |
+              @override
+              def $F(...): ...
+
+  - id: none-passed-positionally
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      None is passed as a positional argument: the reader of the call cannot tell what None means here (no usage? no error? not known yet?).
+      Why: the same class as the boolean trap (ruff FBT003, clippy fn_params_excessive_bools): a bare literal at the call carries no name; repo.finish(job_id, None) and store.finish_sync(user_id, provider, None, "No API key") hid two different methods behind one.
+      Typed-language standard: Kotlin/C# named arguments; Rust makes Option<T> explicit at the call, and None goes only where the parameter name says what absent means.
+      Do instead: a separate intention method (mark_done(job_id), sync_failed(user_id, provider, error)), or a keyword argument whose name says what None means (deadline=None).
+      Bad:  repo.finish(job_id, None)   /   store.finish_sync(user_id, provider, None, "No API key")
+      Good: repo.mark_done(job_id)   /   store.sync_failed(user_id, provider, "No API key")   /   wait(job_id, deadline=None)
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: MEDIUM
+      typed_equivalent: named arguments (Kotlin, C#); explicit Option<T> (Rust)
+      references:
+        - https://docs.astral.sh/ruff/rules/boolean-positional-value-in-call/
+        - https://rust-lang.github.io/rust-clippy/master/index.html#fn_params_excessive_bools
+    patterns:
+      - pattern-either:
+          - pattern: $X.$M(..., None, ...)
+          - pattern: $F(..., None, ...)
+      - pattern-not: $X.get(...)
+      - pattern-not: $X.is_(None)
+      - pattern-not: $X.is_not(None)
+      - pattern-not: $X.pop(...)
+      - pattern-not: $X.setdefault(...)
+      - pattern-not: getattr(...)
+      - pattern-not: Field(None, ...)
+      - pattern-not: filter(None, ...)
+      - pattern-not: next(...)
+      - pattern-not: isinstance(...)
+      - pattern-not: type(...)
+
+  - id: comprehension
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      List/dict/set comprehension: banned in this repo (owner: "unreadable"). Agents nest filters, calls and conditions into one expression that cannot be logged, stepped through or typed.
+      Why: code-rules; an explicit loop names the accumulator with its element type and gives each step its own line.
+      Typed-language standard: Go has no comprehensions: an explicit for loop over a typed slice.
+      Do instead: a typed accumulator and a for loop. A generator straight inside any()/all()/sum()/min()/max()/str.join() stays: it folds to one value and has no accumulator to name.
+      Bad:  names = [account.name for account in accounts if account.active]
+      Good: names: list[str] = []  /  for account in accounts:  /      if account.active:  /          names.append(account.name)
+    metadata:
+      category: readability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: explicit loop with a typed accumulator (Go)
+      references:
+        - https://go.dev/doc/effective_go#for
+    patterns:
+      - pattern-either:
+          - pattern: "[$X for $Y in $Z]"
+          - pattern: "[$X for $Y in $Z if $C]"
+          - pattern: "{$K: $V for $Y in $Z}"
+          - pattern: "{$K: $V for $Y in $Z if $C}"
+          - pattern: "{$X for $Y in $Z}"
+      - pattern-not-inside: any(...)
+      - pattern-not-inside: all(...)
+      - pattern-not-inside: sum(...)
+      - pattern-not-inside: min(...)
+      - pattern-not-inside: max(...)
+      - pattern-not-inside: $S.join(...)
+
+  - id: short-name
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A one- or two-letter name: the reader has to scroll to learn what it holds (code-rules: "c is an anti-pattern").
+      Why: names are the only documentation this repo allows (no comments); clippy many_single_char_names, Google style guides require descriptive names.
+      Typed-language standard: descriptive identifiers; Go allows short names only for a receiver or a 3-line loop index.
+      Do instead: name it for what it holds (settings, account, index). "_" stays for a value you ignore; "id" is a full word (an entity's identifier) and stays.
+      Bad:  s = settings.links   /   for e in tries:
+      Good: links = settings.links   /   for attempt in tries:
+    metadata:
+      category: readability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: descriptive identifiers (clippy many_single_char_names)
+      references:
+        - https://rust-lang.github.io/rust-clippy/master/index.html#many_single_char_names
+        - https://google.github.io/styleguide/pyguide.html#316-naming
+    patterns:
+      - pattern-either:
+          - pattern: $N = $V
+          - pattern: "for $N in $I: ..."
+          - pattern: "lambda $N: $B"
+          - patterns:
+              - pattern-either:
+                  - pattern: "def $F(..., $N, ...): ..."
+                  - pattern: "def $F(..., $N: $T, ...): ..."
+              - pattern-not: |
+                  @override
+                  def $F(...): ...
+      - metavariable-regex:
+          metavariable: $N
+          regex: ^(?!_$)(?!id$)[a-z][a-z0-9]?$
+      - focus-metavariable: $N
+
+  - id: callback-parameter
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A function takes another function (Callable) to vary its behaviour: the dependency has no name, no interface and no fake, and lambdas built at the call site hide what really runs.
+      Why: owner (BRAIN 2026-11-27): "no functools.partial or Callable callback where an injected class behind an ABC fits"; code-rules: DI through __init__.
+      Typed-language standard: Strategy pattern: an interface (Java interface, C# interface, Rust trait) implemented by named classes, injected through the constructor.
+      Do instead: an ABC with one abstract method, concrete classes per behaviour, the instance passed in __init__.
+      Bad:  def write_atomic(dest: Path, write: Callable[[Path], None]) -> Path:
+      Good: class FileWriter(ABC): @abstractmethod def write(self, dest: Path) -> None: ...  /  def write_atomic(dest: Path, writer: FileWriter) -> Path:
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: MEDIUM
+      typed_equivalent: Strategy interface injected through the constructor
+      references:
+        - https://refactoring.guru/design-patterns/strategy
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: "def $F(..., $P: Callable[$A, $R], ...): ..."
+              - pattern: "def $F(..., $P: Callable[$A, $R] | None, ...): ..."
+          - pattern-not: |
+              @override
+              def $F(...): ...
+          - pattern-not: |
+              def $F(...):
+                  ...
+                  def $W(...): ...
+                  ...
+                  return $W
+          - metavariable-regex:
+              metavariable: $P
+              regex: ^(?!key$)
+          - focus-metavariable: $P
+      - pattern: functools.partial(...)
+      - pattern: partial(...)
+
+  - id: cached-singleton-accessor
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+      exclude: ["**/constants.py", "**/loaders.py"]
+    severity: ERROR
+    message: |
+      A zero-argument @lru_cache/@cache function hands out one shared object: a service locator. Code reaches for it from anywhere, the dependency is invisible in signatures and tests must clear the cache to swap it (2026-12-01: emptying a shared cache leaked real Drive and Postgres clients).
+      Why: Mark Seemann "Service Locator is an Anti-Pattern"; Effective Java Item 5; code-rules DI through __init__ only.
+      Typed-language standard: constructor injection from one composition root (ASP.NET Core / Spring container builds the graph once).
+      Do instead: build it once in the composition root (web/dependencies.py for routes, the job entry for jobs) and pass it through __init__. Static data loaders stay in constants.py, or in loaders.py when they need a model of their own package.
+      Bad:  @lru_cache(maxsize=1)  def drive_client() -> DriveClient: ...   then  drive_client().upload(...)
+      Good: class Uploader: def __init__(self, drive: DriveClient) -> None: self._drive = drive
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: MEDIUM
+      typed_equivalent: constructor injection from a composition root
+      references:
+        - https://blog.ploeh.dk/2010/02/03/ServiceLocatorisanAnti-Pattern
+        - https://blog.ploeh.dk/2011/07/28/CompositionRoot/
+    patterns:
+      - pattern-either:
+          - pattern: |
+              @lru_cache
+              def $F(): ...
+          - pattern: |
+              @lru_cache(...)
+              def $F(): ...
+          - pattern: |
+              @functools.lru_cache(...)
+              def $F(): ...
+          - pattern: |
+              @cache
+              def $F(): ...
+          - pattern: |
+              @functools.cache
+              def $F(): ...
+      - focus-metavariable: $F
+
+  - id: any-or-cast
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      Any or cast() switches the type checker off for this value: every later access is unchecked, so mypy --strict passes on code that is wrong.
+      Why: typescript-eslint no-explicit-any / no-unsafe-member-access: a value typed any is a type-safety hole that spreads.
+      Typed-language standard: TS unknown + narrowing; Rust has no unchecked casts between types.
+      Do instead: the real type; data from outside is parsed into a model (model_validate); a value of several types is a union narrowed by isinstance or match.
+      Bad:  def handle(payload: Any) -> Any:   /   rows = cast(list[JobRow], result)
+      Good: def handle(payload: WebhookEvent) -> Handled:   /   rows: list[JobRow] = list(session.scalars(query))
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: unknown + narrowing (TS), no unchecked casts (Rust)
+      references:
+        - https://typescript-eslint.io/rules/no-explicit-any/
+        - https://typescript-eslint.io/rules/no-unsafe-member-access
+    pattern-either:
+      - patterns:
+          - pattern: "def $F(..., $P: Any, ...): ..."
+          - pattern-not: |
+              @override
+              def $F(...): ...
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: "def $F(...) -> $RETURNED: ..."
+          - pattern-not: |
+              @override
+              def $F(...): ...
+          - metavariable-regex:
+              metavariable: $RETURNED
+              regex: ^(typing\.)?Any$
+          - focus-metavariable: $RETURNED
+      - pattern: cast($T, $X)
+      - pattern: typing.cast($T, $X)
+
+  - id: lint-suppression
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: |
+      A new # noqa or # type: ignore: the check found a design problem and the comment hides it (code-rules: "adding noqa is banned ... a sign of bad design").
+      Why: 216 noqa in src already hide 129 long parameter lists and 61 unused parameters; each one was the moment to fix the design.
+      Typed-language standard: Rust #[expect(lint, reason = "...")] reviewed like code; TS ban-ts-comment requires a description; Error Prone requires @SuppressWarnings justification.
+      Do instead: fix what the rule says: too many arguments = a parameter object (Fowler) or a class holding the shared ones; unused argument = remove it or the ABC is wrong; complexity = split the function. If a check is truly wrong for the whole repo, change the config in pyproject.toml with its reason, in its own commit.
+      Bad:  def start_job(user_id, task, params, queue, timeout, retry):  # noqa: PLR0913
+      Good: def start_job(request: JobRequest) -> JobQueued:
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: Rust #[expect] with reason; TS ban-ts-comment
+      references:
+        - https://docs.astral.sh/ruff/rules/unused-noqa/
+        - https://typescript-eslint.io/rules/ban-ts-comment/
+        - https://doc.rust-lang.org/reference/attributes/diagnostics.html#the-expect-attribute
+    pattern-regex: '#\s*(?:noqa\b|type:\s*ignore\b)'
+
+  - id: runtime-type-name
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A name is worked out at run time from the object's class (type(x).__name__, x.__class__.__name__): renaming a class changes log lines, stored values and branches without any type error.
+      Why: BRAIN 2026-11-27 (owner: "we should just include relevant info"); logic or messages keyed on class names are reflection.
+      Typed-language standard: no reflection for behaviour; each implementation declares its name as a typed member (Rust trait const NAME, Java abstract method name()).
+      Do instead: log what the caller passes (the reason, the id), or give the ABC an abstract name property / StrEnum member each implementation sets.
+      Bad:  logger.warning("%s failed", type(provider).__name__)
+      Good: logger.warning("%s failed", provider.kind)   with   kind: ProviderType on the ABC
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: declared name member on the interface
+      references:
+        - https://docs.python.org/3/library/abc.html
+    pattern-either:
+      - pattern: type($X).__name__
+      - pattern: $X.__class__.__name__
+
+  - id: module-mutable-state
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A module-level list or dict is filled at run time: hidden global state, shared by every request and job in the process, order-dependent, impossible to reset in tests.
+      Why: code-rules "runtime registration, global mutable state ... are forbidden"; Effective Java Item 5 "Prefer dependency injection to hardwiring resources".
+      Typed-language standard: Rust forbids mutable statics without unsafe/Mutex; DI containers build registries once in the composition root.
+      Do instead: an explicit registry class built in one place (registry.py with a factory and explicitly mapped entries), read-only (MappingProxyType), injected through __init__.
+      Bad:  _PROVIDERS: dict[str, type[Provider]] = {}
+      Good: class ProviderFactory: def __init__(self) -> None: self._classes = MappingProxyType({ProviderType.KIE: KieProvider})
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: immutable registry built in the composition root
+      references:
+        - https://blog.ploeh.dk/2010/02/03/ServiceLocatorisanAnti-Pattern
+    patterns:
+      - pattern-either:
+          - pattern: "$X: dict[$K, $V] = {}"
+          - pattern: "$X: list[$T] = []"
+          - pattern: "$X = {}"
+          - pattern: "$X = []"
+      - pattern-not-inside: |
+          def $F(...):
+              ...
+      - pattern-not-inside: |
+          class $C(...):
+              ...
+
+  - id: model-unpacked-to-dict
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A model is turned back into a dict to pass or read its fields (**x.model_dump(), x.model_dump()["k"], vars(x), x.__dict__): this throws away the types the model exists for.
+      Why: code-rules "dynamic unpacking is banned"; the reader cannot see which fields flow where, a renamed field silently stops flowing; mypy checks none of it.
+      Typed-language standard: no reflection; fields are named at the call (Rust struct literal, Java builder, C# object initializer).
+      Do instead: read the field (x.name) and pass each one by name, or pass the model itself; model_dump() only at the boundary that serialises (JSON column, HTTP body).
+      Bad:  Row(**job.model_dump())   /   job.model_dump()["status"]
+      Good: Row(job_id=job.job_id, status=job.status)   /   job.status
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: named struct fields; no reflection
+      references:
+        - https://docs.pydantic.dev/latest/concepts/serialization/
+    pattern-either:
+      - pattern: "$F(..., **$X.model_dump(...), ...)"
+      - pattern: "{..., **$X.model_dump(...), ...}"
+      - pattern: $X.model_dump(...)[$K]
+      - pattern: dict($X.model_dump(...))
+      - pattern: "$F(..., **$X.__dict__, ...)"
+      - pattern: vars($X)
+
+  - id: hand-parsed-json
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      Outside data is dug out by hand (x.get("a", {}).get("b"), x["a"]["b"]["c"], response.json()["k"]): each access guesses the shape and silently defaults when the provider changes it.
+      Why: "Parse, don't validate" (Alexis King): turn raw input into a precise type once at the boundary; after that the code cannot see an invalid shape. Shotgun parsing spreads the guesses everywhere.
+      Typed-language standard: serde (Rust) / Jackson records (Java) / zod (TS): deserialize into a type at the edge.
+      Do instead: a wire model in integrations/<name>/schema.py with Field(alias=...) and Model.model_validate(response.json()); a missing field is a ValidationError with the path, logged.
+      Bad:  url = response.json()["data"]["output"][0]["url"]
+      Good: url = TaskAnswer.model_validate(response.json()).data.output[0].url
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: deserialize into a type at the boundary (serde, Jackson, zod)
+      references:
+        - https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/
+        - https://docs.pydantic.dev/latest/concepts/models/#validating-data
+    pattern-either:
+      - pattern: $X.get($K, ...).get(...)
+      - pattern: $X["$A"]["$B"]["$C"]
+      - pattern: $X.json()[$K]
+      - pattern: $X.json().get(...)
+
+  - id: uppercase-module-constant
+    languages: [generic]
+    paths:
+      include: ["src/**/*.py"]
+      exclude: ["**/constants.py"]
+    severity: ERROR
+    message: |
+      A new UPPERCASE module constant outside constants.py: values of one kind end up spread over every module as loose names, each retyped and imported one by one (code-rules: "Uppercase constants are banned").
+      Why: a loose module constant has no type that groups it with its siblings and no single place to find it; PEP 8 only names the convention, Google Java style (5.2.4) and Error Prone ConstantField add that a constant is a static final member of a type, not a free-floating name.
+      Typed-language standard: Java/C# constants are static final members of a class or an enum; Rust consts live in the module or impl that owns the type.
+      Do instead: the module's constants.py: a frozen Pydantic model (one field per value, built by a cached accessor) or a StrEnum/IntEnum when the values are one closed set; status codes are http.HTTPStatus.
+      Bad:  THUMB_SIZE = 270   /   _READ_TIMEOUT_S = 30
+      Good: constants.py: class ReelsConstants(BaseModel): model_config = ConfigDict(frozen=True); thumb_size: int = 270   and   reels_constants().thumb_size at the use
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: constants as members of a type (Java static final in a class/enum, Rust impl const)
+      references:
+        - https://peps.python.org/pep-0008/#constants
+        - https://google.github.io/styleguide/javaguide.html#s5.2.4-constant-names
+        - https://errorprone.info/bugpattern/ConstantField
+    pattern-regex: '(?m)^_?[A-Z][A-Z0-9_]*[ \t]*(?::[^=\n]+)?=(?!=)(?![ \t]*(?:TypeVar|ParamSpec|TypeVarTuple)\()'
+
+  - id: exception-outside-errors
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+      exclude: ["**/errors.py", "src/ofmhelpers/features/refusals.py"]
+    severity: ERROR
+    message: |
+      An exception class is defined outside the module's errors.py (code-rules: "Exceptions belong in errors.py within the same module"): a caller that wants to catch it has to know which service file or client happens to declare it, and the module's failure modes are spread over its files.
+      Why: the Python tutorial's own advice is one base exception per module that raises several, with the specific errors derived from it; Effective Java Item 73 "Throw exceptions appropriate to the abstraction": the module's errors are part of its public contract, declared together.
+      Typed-language standard: Rust declares a module's error enum in error.rs (thiserror); Java/C# keep a package's exception types together as its documented contract.
+      Do instead: move the class to errors.py next to the module's __init__.py (one base class for the module, the specific ones derived from it) and import it from there; a refusal shared by pages stays in features/refusals.py (mapped in web/exceptions.py REFUSALS).
+      Bad:  integrations/x/client.py: class XRateLimitedError(XError): ...
+      Good: integrations/x/errors.py: class XError(Exception): ...  class XRateLimitedError(XError): ...   and   from ofmhelpers.integrations.x.errors import XRateLimitedError
+    metadata:
+      category: maintainability
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: the module's error type declared in one file (Rust error.rs)
+      references:
+        - https://docs.python.org/3/tutorial/errors.html#user-defined-exceptions
+        - https://docs.rs/thiserror/latest/thiserror/
+    patterns:
+      - pattern: |
+          class $C(..., $B, ...):
+              ...
+      - metavariable-regex:
+          metavariable: $B
+          regex: ^(\w+\.)*(\w*Error|\w*Exception|BaseException|\w*Exit|\w*Warning|\w*Interrupt)$
+      - focus-metavariable: $C
+
+  - id: varchar-length
+    languages: [python]
+    paths:
+      include: ["src/ofmhelpers/db/**/*.py", "alembic/**/*.py"]
+    severity: ERROR
+    message: |
+      A text column with a length (String(32) = varchar(32)): the number is a guess that becomes a production error the day a longer handle, URL or token arrives, and changing it is a migration (database.md "Types": text, never varchar(n)).
+      Why: PostgreSQL wiki "Don't Do This": "Don't use varchar(n) by default": text and varchar have the same storage and speed in PostgreSQL; the length only adds a failure mode. A real limit is a rule of the data, checked where the input comes in.
+      Typed-language standard: the type says "string"; a limit is a validated constraint at the edge (Pydantic max_length, Bean Validation @Size), or a named CHECK constraint when the database must hold it.
+      Do instead: mapped_column(Text) (or String without a length) and Mapped[str]; a real limit as Field(max_length=...) on the model that receives the input, or CheckConstraint("char_length(x) <= n", name=...).
+      Bad:  platform: Mapped[str] = mapped_column(String(32), primary_key=True)
+      Good: platform: Mapped[str] = mapped_column(Text, primary_key=True)
+    metadata:
+      category: correctness
+      gate: new-code
+      confidence: HIGH
+      typed_equivalent: unbounded string type + validation at the edge
+      references:
+        - https://wiki.postgresql.org/wiki/Don%27t_Do_This#Don.27t_use_varchar.28n.29_by_default
+        - https://www.postgresql.org/docs/current/datatype-character.html
+    pattern-either:
+      - pattern: String($N, ...)
+      - pattern: String(..., length=$N, ...)
+      - pattern: $M.String($N, ...)
+      - pattern: $M.String(..., length=$N, ...)
+      - pattern: VARCHAR($N, ...)
+      - pattern: $M.VARCHAR($N, ...)

@@ -2,9 +2,7 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ofmhelpers.db.drive_folders.schema import DriveFile
-
-SHEET_MIME = "application/vnd.google-apps.spreadsheet"
+from ofmhelpers.db.documents.drive_folders import DriveFile
 
 
 class DriveRow(BaseModel):

@@ -11,22 +11,29 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.jobs.schema import GenerationRecord, Job, JobMeta, RecordedJob
+from ofmhelpers.db.documents.jobs import (
+    GenerationRecord,
+    JobMeta,
+    JobStatus,
+    TaskStatus,
+)
+from ofmhelpers.db.jobs.schema import Job, PageFilter, RecordedJob
 from ofmhelpers.db.jobs.store import add_recorded, delete_recorded, list_jobs_page
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, User
 from ofmhelpers.features.clone_pricing.cost import cost_of
-from ofmhelpers.features.clone_pricing.pricing import UnpricedError, clone_pricing
-from ofmhelpers.features.clone_pricing.targets import clone_targets
+from ofmhelpers.features.clone_pricing.errors import UnpricedError
+from ofmhelpers.features.clone_pricing.loaders import clone_targets
+from ofmhelpers.features.clone_pricing.pricing import clone_pricing
 from ofmhelpers.features.previews.render import previews_dir
 from ofmhelpers.features.refusals import NotFoundError, RefusedError
+from ofmhelpers.features.vas.constants import vas_constants
 from ofmhelpers.log import configure_logging
 
 logger = logging.getLogger(__name__)
 
 PREFIX = "seed-"
 DAYS_BACK = (0, 1, 2, 3, 5, 6, 9, 12, 16, 20)
-RESOLUTION = "720P"
 FLAGGED = "Flagged content: the provider refused this video"
 
 
@@ -47,8 +54,6 @@ GENERATED = (
         model="higgsfield:alibaba/wan-3.0/reference-to-video",
     ),
 )
-_SOURCES = 200
-_HOUR = 3600.0
 
 
 class Seeded(BaseModel):
@@ -89,13 +94,20 @@ def _va(name: str) -> User:
 
 def _team(va: User) -> frozenset[str]:
     owner = va.owner_id or va.id
-    vas = [str(v.id) for v in users.vas_of(owner)]
+    vas = []
+    for assistant in users.vas_of(owner):
+        vas.append(str(assistant.id))
     return frozenset([str(owner), *vas])
 
 
 def _real(task: str, team: frozenset[str]) -> list[Job]:
-    found = list_jobs_page({task}, 0, _SOURCES, team, status="done").jobs
-    return [job for job in found if not job.id.startswith(PREFIX) and job.result]
+    done = PageFilter(status="done")
+    found = list_jobs_page({task}, 0, vas_constants().sources, team, done).jobs
+    jobs_2: list[Job] = []
+    for job in found:
+        if not job.id.startswith(PREFIX) and job.result:
+            jobs_2.append(job)
+    return jobs_2
 
 
 def _new_id() -> str:
@@ -107,7 +119,7 @@ def _generation(provider: str, model: str, usd: float | None) -> GenerationRecor
         provider=provider,
         model=model,
         task_id=f"seed-{uuid.uuid4()}",
-        state="done",
+        state=TaskStatus.DONE,
         cost_usd=usd,
         seconds=180.0,
         key_tail="SEED",
@@ -148,10 +160,10 @@ class _Work(BaseModel):
             **source.params,
             "provider": provider,
             "model": target.model,
-            "resolution": RESOLUTION,
+            "resolution": vas_constants().resolution,
             "duration": seconds,
         }
-        per_second = price.per_second(RESOLUTION) * price.usd_per_credit
+        per_second = price.per_second(vas_constants().resolution) * price.usd_per_credit
         reported = per_second * seconds if provider == "kie" else None
         meta = JobMeta(generations=[_generation(provider, target.model, reported)])
         return self._row(
@@ -183,7 +195,7 @@ class _Work(BaseModel):
     ) -> RecordedJob:
         params = {**source.params, "provider": model.provider, "model": model.model}
         if model.usd is None:
-            params |= {"resolution": RESOLUTION, "duration": seconds}
+            params |= {"resolution": vas_constants().resolution, "duration": seconds}
         made = _generation(model.provider, model.model, model.usd)
         return self._row(
             source.task,
@@ -222,27 +234,27 @@ class _Work(BaseModel):
         rng: random.Random,
         back: int,
     ) -> list[RecordedJob]:
-        at = start + 9 * _HOUR + rng.randint(0, 40) * 60
-        rows = [self.event("login", at)]
+        moment = start + 9 * vas_constants().hour + rng.randint(0, 40) * 60
+        rows = [self.event("login", moment)]
         providers = _priced_providers()
         for number in range(rng.randint(4, 8) if sources.clones else 0):
-            at += rng.randint(12, 45) * 60
+            moment += rng.randint(12, 45) * 60
             source = rng.choice(sources.clones)
             provider = providers[(back + number) % len(providers)]
-            rows.append(self.clone(at, source, provider, rng.randint(5, 14)))
+            rows.append(self.clone(moment, source, provider, rng.randint(5, 14)))
         if sources.clones and back % 2 == 0:
-            at += 10 * 60
-            rows.append(self.failed(at, rng.choice(sources.clones)))
+            moment += 10 * 60
+            rows.append(self.failed(moment, rng.choice(sources.clones)))
         for number in range(2 if sources.generations else 0):
-            at += rng.randint(5, 20) * 60
+            moment += rng.randint(5, 20) * 60
             source = rng.choice(sources.generations)
             model = GENERATED[(back + number) % len(GENERATED)]
-            rows.append(self.generated(at, source, model, rng.randint(5, 10)))
+            rows.append(self.generated(moment, source, model, rng.randint(5, 10)))
         for source in rng.sample(sources.downloads, min(2, len(sources.downloads))):
-            at += rng.randint(2, 10) * 60
-            rows.append(self.download(at, source))
+            moment += rng.randint(2, 10) * 60
+            rows.append(self.download(moment, source))
         left = "idle_logout" if back % 2 else "logout"
-        rows.append(self.event(left, at + rng.randint(5, 30) * 60))
+        rows.append(self.event(left, moment + rng.randint(5, 30) * 60))
         return rows
 
 
@@ -252,7 +264,7 @@ def _priced_providers() -> list[str]:
         if not price.billable:
             continue
         try:
-            price.per_second(RESOLUTION)
+            price.per_second(vas_constants().resolution)
         except UnpricedError:  # silent: an unpriced provider is skipped
             continue
         found.append(name)
@@ -270,18 +282,34 @@ def _rows(va: User, sources: _Sources, now: datetime) -> list[RecordedJob]:
         rng = random.Random(f"{va.id}:{back}")  # noqa: S311
         start = (midnight - timedelta(days=back)).timestamp()
         rows += _Work(va=va).day(start, sources, rng, back)
-    return [row for row in rows if row.created_at <= now.timestamp()]
+    rows_2: list[RecordedJob] = []
+    for row in rows:
+        if row.created_at <= now.timestamp():
+            rows_2.append(row)
+    return rows_2
 
 
 def _count(rows: list[RecordedJob], va: User) -> Seeded:
-    clones = [r for r in rows if r.task == "clone"]
-    events = [r for r in rows if r.task in ("login", "logout", "idle_logout")]
-    downloads = [r for r in rows if r.task.startswith("download")]
+    clones = []
+    for row in rows:
+        if row.task == "clone":
+            clones.append(row)
+    events = []
+    for each_r in rows:
+        if each_r.task in ("login", "logout", "idle_logout"):
+            events.append(each_r)
+    downloads = []
+    for each_r_2 in rows:
+        if each_r_2.task.startswith("download"):
+            downloads.append(each_r_2)
+    unique_items = set()
+    for event in events:
+        unique_items.add(event.created_at // 86400)
     return Seeded(
         va=va.label,
-        days=len({r.created_at // 86400 for r in events}),
-        clones=sum(1 for r in clones if r.status == "done"),
-        failed_clones=sum(1 for r in clones if r.status == "failed"),
+        days=len(unique_items),
+        clones=sum(1 for clone in clones if clone.status == JobStatus.DONE),
+        failed_clones=sum(1 for clone in clones if clone.status == JobStatus.FAILED),
         generations=len(rows) - len(clones) - len(events) - len(downloads),
         downloads=len(downloads),
         events=len(events),
@@ -308,7 +336,10 @@ def seed(name: str, now: datetime | None = None) -> Seeded:
 def clear() -> Cleared:
     _development_only()
     gone = delete_recorded(PREFIX)
-    previews = [p for p in previews_dir().glob(f"{PREFIX}*") if p.is_file()]
+    previews = []
+    for preview in previews_dir().glob(f"{PREFIX}*"):
+        if preview.is_file():
+            previews.append(preview)
     for path in previews:
         path.unlink(missing_ok=True)
     return Cleared(jobs=gone, previews=len(previews))

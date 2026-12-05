@@ -75,11 +75,15 @@ def _card(job_id: str) -> str:
 @pytest.fixture
 def queued(monkeypatch) -> list[tuple]:
     calls: list[tuple] = []
-    monkeypatch.setattr(
-        clone_links_service,
-        "enqueue_to",
-        lambda queue, fn, args, **_kw: calls.append((queue, fn, args)),
-    )
+
+    class Line:
+        def __init__(self, name: QueueName) -> None:
+            self.name = name
+
+        def put(self, fn, args, **_kw) -> None:
+            calls.append((self.name, fn, args))
+
+    monkeypatch.setattr(clone_links_service, "JobQueue", Line)
     return calls
 
 
@@ -287,11 +291,15 @@ def test_a_batch_id_that_is_not_8_to_32_hex_is_refused(queued, batch):
 
 def test_a_run_the_queue_refuses_is_failed_at_once(monkeypatch):
 
-    def refuse(*_args, **_kwargs):
-        msg = "Connection refused"
-        raise RedisError(msg)
+    class Refusing:
+        def __init__(self, name: QueueName) -> None:
+            self.name = name
 
-    monkeypatch.setattr(clone_links_service, "enqueue_to", refuse)
+        def put(self, *_args, **_kwargs) -> None:
+            msg = "Connection refused"
+            raise RedisError(msg)
+
+    monkeypatch.setattr(clone_links_service, "JobQueue", Refusing)
 
     with pytest.raises(RedisError):
         post_run(client(), [REEL, OTHER])

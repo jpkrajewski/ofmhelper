@@ -4,6 +4,7 @@ __pycache__
 *.pyc
 .env
 .env.bak*
+.env.farm
 .pytest_cache
 .ruff_cache
 *.egg-info

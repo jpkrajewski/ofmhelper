@@ -23,7 +23,9 @@ lazy from sqlalchemy.orm import Session
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
 from ofmhelpers.db.devices.models import (
     Device,
+    DeviceFields,
     DeviceLogin,
+    LoginFields,
     LoginSecrets,
     attach_logins,
     phoneless_rows,
@@ -34,22 +36,23 @@ from ofmhelpers.db.encrypted import VaultError
 from ofmhelpers.db.models import DeviceLoginRow, DeviceRow, LoginRow
 from ofmhelpers.db.owner_scope import mine
 from ofmhelpers.db.session import session_scope
+from ofmhelpers.utils.secrets.schemas import Revealed
 
 
 class DuplicateError(ValueError): ...
 
 
 @contextmanager
-def _writing(fields: dict[str, Any]) -> Iterator[None]:
+def _writing(name: str) -> Iterator[None]:
     try:
         yield
     except IntegrityError as exc:
         text = str(exc.orig)
         if "uq_logins_identity" in text:
-            msg = f"{fields['username']} is already saved: add it from its phone"
+            msg = f"{name} is already saved: add it from its phone"
             raise DuplicateError(msg) from exc
         if "uq_devices_owner_label" in text:
-            msg = f"A phone called {fields['label']} already exists"
+            msg = f"A phone called {name} already exists"
             raise DuplicateError(msg) from exc
         raise
     except StatementError as exc:
@@ -133,7 +136,10 @@ def _devices(
             .order_by(DeviceLoginRow.created_at, DeviceLoginRow.login_id),
         ).tuples(),
     )
-    return attach_logins([_device(row, []) for row in rows], logins, links)
+    _devices_2 = []
+    for row in rows:
+        _devices_2.append(_device(row, []))
+    return attach_logins(_devices_2, logins, links)
 
 
 def _touch(s: Session, device_ids: list[int]) -> None:
@@ -171,7 +177,10 @@ class DeviceRepository(CachedRepository):
                     LoginRow.archived_at.is_(None),
                 ),
             ).mappings()
-            return _devices(s, {r["id"]: DeviceLogin(**r) for r in rows}, owner)
+            mapping = {}
+            for row_item in rows:
+                mapping[row_item["id"]] = DeviceLogin(**row_item)
+            return _devices(s, mapping, owner)
 
     def get(self, device_id: int, owner: int | None = None) -> Device | None:
         with session_scope() as s:
@@ -187,7 +196,10 @@ class DeviceRepository(CachedRepository):
                 )
                 .order_by(DeviceLoginRow.created_at, DeviceLoginRow.login_id),
             ).mappings()
-            return _device(row, [DeviceLogin(**r) for r in logins])
+            device_logins = []
+            for login_item in logins:
+                device_logins.append(DeviceLogin(**login_item))
+            return _device(row, device_logins)
 
     def export(self, owner: int | None = None) -> list[Device]:
         with session_scope() as s:
@@ -233,25 +245,27 @@ class DeviceRepository(CachedRepository):
             return row.user_id if row else None
 
     @invalidates_cache
-    def add_device(self, fields: dict[str, Any], user_id: int) -> int:
-        with _writing(fields), session_scope() as s:
-            row = DeviceRow(**fields, user_id=user_id)
-            s.add(row)
-            s.flush()
-            return row.id
+    def add_device(self, fields: DeviceFields, user_id: int) -> int:
+        with _writing(fields.label), session_scope() as s:
+            return s.execute(
+                insert(DeviceRow)
+                .values(fields.model_dump())
+                .values(user_id=user_id)
+                .returning(DeviceRow.id),
+            ).scalar_one()
 
     @invalidates_cache
     def update_device(
         self,
         device_id: int,
-        fields: dict[str, Any],
+        fields: DeviceFields,
         owner: int | None = None,
     ) -> bool:
-        with _writing(fields), session_scope() as s:
+        with _writing(fields.label), session_scope() as s:
             updated = s.execute(
                 update(DeviceRow)
                 .where(DeviceRow.id == device_id, *mine(DeviceRow.user_id, owner))
-                .values(**fields)
+                .values(fields.model_dump())
                 .returning(DeviceRow.id),
             )
             return updated.scalar_one_or_none() is not None
@@ -288,19 +302,21 @@ class DeviceRepository(CachedRepository):
     def add_login(
         self,
         device_id: int,
-        fields: dict[str, Any],
+        fields: LoginFields,
         owner: int | None = None,
     ) -> AddedLogin | None:
-        with _writing(fields), session_scope() as s:
+        password = fields.password.get_secret_value()
+        codes = fields.backup_codes.get_secret_value()
+        with _writing(fields.username), session_scope() as s:
             device = s.get(DeviceRow, device_id)
             if device is None or (owner is not None and device.user_id != owner):
                 return None
             row = s.execute(
                 select(LoginRow)
                 .where(
-                    LoginRow.service == fields["service"],
-                    LoginRow.provider == fields["provider"],
-                    LoginRow.username == fields["username"],
+                    LoginRow.service == fields.service,
+                    LoginRow.provider == fields.provider,
+                    LoginRow.username == fields.username,
                     LoginRow.user_id == device.user_id,
                 )
                 .with_for_update(),
@@ -310,11 +326,13 @@ class DeviceRepository(CachedRepository):
             if row is not None:
                 row.archived_at = None
             if row is None:
-                row = LoginRow(**fields, user_id=device.user_id)
-                s.add(row)
-                s.flush()
+                row = s.execute(
+                    insert(LoginRow)
+                    .values(fields.model_dump(context=Revealed(reason="login added")))
+                    .values(user_id=device.user_id)
+                    .returning(LoginRow),
+                ).scalar_one()
             else:
-                password, codes = fields["password"], fields["backup_codes"]
                 for what, typed, saved in (
                     ("password", password, row.password),
                     ("backup codes", codes, row.backup_codes),
@@ -423,15 +441,19 @@ class DeviceRepository(CachedRepository):
     def update_login(
         self,
         login_id: int,
-        fields: dict[str, Any],
+        fields: LoginFields,
         owner: int | None = None,
     ) -> bool:
-        with _writing(fields), session_scope() as s:
+        with _writing(fields.username), session_scope() as s:
             row = s.get(LoginRow, login_id)
             if row is None or (owner is not None and row.user_id != owner):
                 return False
-            for name, value in fields.items():
-                setattr(row, name, value)
+            row.service = fields.service
+            row.provider = fields.provider
+            row.username = fields.username
+            row.password = fields.password.get_secret_value()
+            row.backup_codes = fields.backup_codes.get_secret_value()
+            row.notes = fields.notes
             s.flush()
             _touch(s, _phones_of(s, [login_id]))
             return True

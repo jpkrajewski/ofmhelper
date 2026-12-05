@@ -58,11 +58,7 @@ def _clone(tmp_path: Path, clip: Path, owner: int, status: str = "done") -> str:
     if status == "done":
         out = tmp_path / f"{job_id}.mp4"
         out.write_bytes(clip.read_bytes())
-        JobRepository().update_status(
-            job_id,
-            "done",
-            result=[{"name": out.name, "path": str(out)}],
-        )
+        JobRepository().finish(job_id, [{"name": out.name, "path": str(out)}])
     return job_id
 
 

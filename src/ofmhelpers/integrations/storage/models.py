@@ -4,7 +4,7 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ofmhelpers.db.drive_folders.schema import DriveFile, folder_url
+from ofmhelpers.db.documents.drive_folders import DriveFile, folder_url
 
 
 class DriveFolder(BaseModel):

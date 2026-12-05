@@ -6,6 +6,7 @@ from signin import sign_in, sign_in_agency
 
 from ofmhelpers.db.applications import store as applications_store
 from ofmhelpers.db.applications.repository import ApplicationRepository
+from ofmhelpers.db.applications.schema import ApplicationFields
 from ofmhelpers.web.main import app
 from ofmhelpers.web.routers.apply import form_token
 
@@ -147,7 +148,7 @@ def test_crm_page_is_admin_only(va_client):
 
 def test_crm_page_lists_a_lead_stored_before_the_contact_rule(client):
     ApplicationRepository().add(
-        {"first_name": "Old", "last_name": "Lead", "email": "old@example.com"},
+        ApplicationFields(first_name="Old", last_name="Lead", email="old@example.com"),
     )
 
     r = client.get("/applications")

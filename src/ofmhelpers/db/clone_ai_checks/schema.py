@@ -1,11 +1,17 @@
 # Copyright (C) 2026 jpkrajewski
 
 from enum import StrEnum
-from typing import Literal
 
 from pydantic import BaseModel, Field
 
-ErrorKind = Literal["quota", "setup", "failed"]
+from ofmhelpers.db.clone_ai_checks.constants import clone_ai_checks_constants
+from ofmhelpers.db.documents.clone_ai_checks import Glitch
+
+
+class ErrorKind(StrEnum):
+    QUOTA = "quota"
+    SETUP = "setup"
+    FAILED = "failed"
 
 
 class Verdict(StrEnum):
@@ -13,25 +19,14 @@ class Verdict(StrEnum):
     GLITCHY = "GLITCHY"
 
 
-class Glitch(BaseModel):
-    at_s: float = Field(
-        description="When it shows: the time label of the still, in seconds.",
-    )
-    what: str = Field(description="What is wrong, a few words, e.g. 'no belly button'.")
-    severity: Literal["minor", "blocking"] = Field(
-        description="blocking: stops the reel from being posted; minor: noticeable"
-        " but postable.",
-    )
-
-
 class CloneAiCheck(BaseModel):
     video: str
     video_seconds: float | None = None
-    stills_at: list[float] = []
+    stills_at: list[float] = Field(default_factory=list)
     frame_px: int
     verdict: Verdict | None = None
     glitch_percent: int | None = None
-    glitches: list[Glitch] = []
+    glitches: list[Glitch] = Field(default_factory=list)
     reasoning: str = ""
     provider: str = ""
     model: str = ""
@@ -70,9 +65,6 @@ class ReviewReason(StrEnum):
         )
 
 
-CHECK_FAILED = "AI check failed"
-
-
 class StoredCloneAiCheck(CloneAiCheck):
     id: int
     user_id: int | None = None
@@ -83,7 +75,7 @@ class StoredCloneAiCheck(CloneAiCheck):
     @property
     def decision(self) -> str:
         if self.verdict is None:
-            if self.error_kind == "quota":
+            if self.error_kind == ErrorKind.QUOTA:
                 return "not done (AI busy or daily limit reached)"
             return "not done"
         return "good" if self.verdict is Verdict.GOOD else "glitch"
@@ -92,7 +84,9 @@ class StoredCloneAiCheck(CloneAiCheck):
     def shown_error(self) -> str | None:
         if not self.error:
             return None
-        return self.error if self.error_kind else CHECK_FAILED
+        return (
+            self.error if self.error_kind else clone_ai_checks_constants().check_failed
+        )
 
 
 class ReviewStatus(StrEnum):

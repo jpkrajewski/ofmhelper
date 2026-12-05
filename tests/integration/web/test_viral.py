@@ -14,13 +14,8 @@ from ofmhelpers.features.viral import service as viral_service
 from ofmhelpers.features.viral.media import add_audio, has_audio
 from ofmhelpers.features.viral.models import ApifyReel
 from ofmhelpers.features.viral.service import most_played
-from ofmhelpers.integrations.apify.fake import (
-    BROKE_KEY,
-    START_USD,
-    USD_PER_REEL,
-    WRONG_KEY,
-    fake_apify,
-)
+from ofmhelpers.integrations.apify.constants import apify_constants
+from ofmhelpers.integrations.apify.fake import fake_apify
 from ofmhelpers.integrations.apify.models import DatasetItem
 from ofmhelpers.media.ffmpeg import binary, run
 from ofmhelpers.web.main import app
@@ -69,7 +64,9 @@ def test_a_search_keeps_the_most_played_reels_downloaded(client):
     assert sent["resultsLimit"] == 200
     assert not any(sent[k] for k in sent if k.startswith("include"))
     assert job.params["scanned"] == 8
-    assert job.params["cost_usd"] == pytest.approx(8 * USD_PER_REEL + START_USD)
+    assert job.params["cost_usd"] == pytest.approx(
+        8 * apify_constants().usd_per_reel + apify_constants().start_usd,
+    )
 
 
 def test_a_search_reads_only_the_newest_reels_it_is_set_to(client, monkeypatch):
@@ -133,7 +130,7 @@ def test_a_profile_without_reels_fails_with_a_short_reason(client, profile, reas
 
 
 def test_no_credit_left_fails_as_no_apify_credit(client, monkeypatch):
-    monkeypatch.setenv("APIFY_API_KEYS", BROKE_KEY)
+    monkeypatch.setenv("APIFY_API_KEYS", apify_constants().broke_key)
     job = _search(client)
 
     assert job.status == "failed"
@@ -141,12 +138,15 @@ def test_no_credit_left_fails_as_no_apify_credit(client, monkeypatch):
 
 
 def test_the_account_with_credit_left_runs_the_search(client, monkeypatch):
-    monkeypatch.setenv("APIFY_API_KEYS", f"{BROKE_KEY},{WRONG_KEY},fake-apify-key")
+    monkeypatch.setenv(
+        "APIFY_API_KEYS",
+        f"{apify_constants().broke_key},{apify_constants().wrong_key},fake-apify-key",
+    )
     assert _search(client).status == "done"
 
 
 def test_no_usable_key_fails_as_wrong_api_key(client, monkeypatch):
-    monkeypatch.setenv("APIFY_API_KEYS", WRONG_KEY)
+    monkeypatch.setenv("APIFY_API_KEYS", apify_constants().wrong_key)
     job = _search(client)
 
     assert job.status == "failed"
@@ -164,7 +164,7 @@ def test_another_users_search_is_neither_shown_nor_zipped(client):
 
 
 def test_the_most_played_ignores_reels_without_video_and_repeats():
-    def reel(code: str, plays: int, video: bool = True) -> ApifyReel:  # noqa: FBT001
+    def reel(code: str, plays: int, *, video: bool = True) -> ApifyReel:
         return ApifyReel(
             shortCode=code,
             url=f"https://www.instagram.com/p/{code}/",

@@ -6,25 +6,14 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from ofmhelpers.db.cached_repository import CachedRepository
-from ofmhelpers.db.drive_folders.schema import DriveUpload
+from ofmhelpers.db.drive_folders.schema import DriveUpload, UploadStatus
+from ofmhelpers.db.drive_uploads.constants import drive_uploads_constants
 from ofmhelpers.db.models import DriveUploadRow
 from ofmhelpers.db.session import session_scope
 
-GONE_IN_DRIVE = "Removed in Drive"
-
 
 def _upload(row: DriveUploadRow) -> DriveUpload:
-    return DriveUpload(
-        id=row.id,
-        job_id=row.job_id,
-        file_index=row.file_index,
-        login_id=row.login_id,
-        va_id=row.va_id,
-        folder_name=row.folder_name,
-        status=row.status,
-        drive_url=row.drive_url,
-        error=row.error,
-    )
+    return DriveUpload.model_validate(row, from_attributes=True)
 
 
 class DriveUploadRepository(CachedRepository):
@@ -69,7 +58,10 @@ class DriveUploadRepository(CachedRepository):
                     },
                     where=or_(
                         row.status.in_(("failed", "removed")),
-                        and_(row.status == "queued", row.created_at < stale_before),
+                        and_(
+                            row.status == UploadStatus.QUEUED,
+                            row.created_at < stale_before,
+                        ),
                     ),
                 )
                 .returning(row.id),
@@ -103,7 +95,10 @@ class DriveUploadRepository(CachedRepository):
             query = query.where(DriveUploadRow.user_id.in_(uploaders))
         with session_scope() as s:
             rows = s.execute(query.order_by(DriveUploadRow.id)).scalars()
-            return [_upload(r) for r in rows]
+            _uploads: list[DriveUpload] = []
+            for row_item in rows:
+                _uploads.append(_upload(row_item))
+            return _uploads
 
     def made_here(self, file_ids: list[str]) -> list[str]:
         if not file_ids:
@@ -114,7 +109,11 @@ class DriveUploadRepository(CachedRepository):
                     DriveUploadRow.drive_file_id.in_(file_ids),
                 ),
             ).scalars()
-            return [file_id for file_id in found if file_id]
+            file_ids_2: list[str] = []
+            for file_id in found:
+                if file_id:
+                    file_ids_2.append(file_id)
+            return file_ids_2
 
     def remove(self, upload_id: int, reason: str) -> None:
         with session_scope() as s:
@@ -131,21 +130,24 @@ class DriveUploadRepository(CachedRepository):
                     DriveUploadRow.login_id == login_id,
                     DriveUploadRow.finished_at < before,
                     or_(
-                        DriveUploadRow.status == "done",
+                        DriveUploadRow.status == UploadStatus.DONE,
                         and_(
-                            DriveUploadRow.status == "removed",
-                            DriveUploadRow.error == GONE_IN_DRIVE,
+                            DriveUploadRow.status == UploadStatus.REMOVED,
+                            DriveUploadRow.error
+                            == drive_uploads_constants().gone_in_drive,
                         ),
                     ),
                 ),
             ).scalars()
-            changed = [
-                r for r in rows if (r.drive_file_id in present) != (r.status == "done")
-            ]
+            changed = []
+            for row_item in rows:
+                uploaded = row_item.status == UploadStatus.DONE
+                if (row_item.drive_file_id in present) != uploaded:
+                    changed.append(row_item)
             for row in changed:
                 there = row.drive_file_id in present
                 row.status = "done" if there else "removed"
-                row.error = None if there else GONE_IN_DRIVE
+                row.error = None if there else drive_uploads_constants().gone_in_drive
             return len(changed)
 
     def finish(

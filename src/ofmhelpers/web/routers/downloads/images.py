@@ -8,7 +8,7 @@ from ofmhelpers.db.downloads.schema import DownloadsQueued
 from ofmhelpers.features.downloads.images import run_downloads as _run_downloads
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, Downloads
-from ofmhelpers.web.routers.task_helpers import add_job_routes
+from ofmhelpers.web.routers.task_helpers import JobPage, ParamCount, add_job_routes
 
 __all__ = ["_run_downloads", "router"]
 
@@ -26,8 +26,10 @@ def run(urls: Annotated[str, Form()], downloads: Downloads) -> DownloadsQueued:
 
 add_job_routes(
     router,
-    "Download images",
-    lambda job: f"Downloading {len(job.params['urls'])} url(s)…",
-    back_url="/download-assets",
-    back_label="download more",
+    JobPage(
+        title="Download images",
+        back_url="/download-assets",
+        back_label="download more",
+    ),
+    ParamCount("Downloading {} url(s)…", "urls"),
 )

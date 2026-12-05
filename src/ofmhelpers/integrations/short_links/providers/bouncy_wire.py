@@ -2,10 +2,12 @@
 
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
+from typing import override
 
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue, field_validator
 
-from ofmhelpers.db.short_links.catalog.schema import RemoteLink, Usage
+from ofmhelpers.db.documents.short_links import Usage
+from ofmhelpers.db.short_links.catalog.schema import RemoteLink
 from ofmhelpers.integrations.short_links.providers.base import (
     RequestHeaders,
     WireModel,
@@ -76,6 +78,7 @@ class BouncyLink(BouncyLinkFields):
     created_at: BouncyTimestamp = Field(alias="createdAt")
     updated_at: BouncyTimestamp = Field(alias="updatedAt")
 
+    @override
     def made_at(self) -> float:
         return float(self.created_at.seconds)
 
@@ -87,6 +90,7 @@ class BouncyLink(BouncyLinkFields):
 class BouncyMadeLink(BouncyLinkFields):
     created_at: AwareDatetime = Field(alias="createdAt")
 
+    @override
     def made_at(self) -> float:
         return self.created_at.timestamp()
 

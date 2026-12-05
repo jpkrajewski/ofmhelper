@@ -1,10 +1,11 @@
 # Copyright (C) 2026 jpkrajewski
 
-import importlib
 import os
+import sys
 from pathlib import Path
 
 os.environ["LOGFIRE_TOKEN"] = ""
+os.environ["LOGFIRE_IGNORE_NO_CONFIG"] = "1"
 os.environ["SENTRY_DSN"] = ""
 os.environ["OFM_DEBUG"] = "0"
 os.environ["OFM_ENV"] = "development"
@@ -23,6 +24,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 lazy from alembic.config import Config
 
+from ofmhelpers.config.retired import retired
 lazy from alembic import command
 lazy from ofmhelpers.cache import get_redis
 lazy from ofmhelpers.db.models import Base
@@ -48,7 +50,7 @@ lazy from ofmhelpers.integrations.stacked.fake import fake_stacked
 lazy from ofmhelpers.integrations.storage.gdrive.fake import _fake_drive
 lazy from ofmhelpers.media import fake_media
 
-settings_module = importlib.import_module("ofmhelpers.config.settings")
+settings_module = sys.modules["ofmhelpers.config.settings"]
 
 _TESTS_ROOT = Path(__file__).parent
 
@@ -193,9 +195,7 @@ def _kind(item: pytest.Item) -> str:
     return kind
 
 
-collect_ignore_glob = (
-    importlib.import_module("ofmhelpers.config.retired").retired().tests
-)
+collect_ignore_glob = retired().tests
 
 
 @pytest.hookimpl(tryfirst=True)

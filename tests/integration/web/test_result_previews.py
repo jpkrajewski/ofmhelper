@@ -11,6 +11,7 @@ from signin import sign_in_agency
 
 from ofmhelpers.cache import QueueName
 from ofmhelpers.db.jobs.store import create_job, get_job
+from ofmhelpers.features.assets.cards import AssetFile
 from ofmhelpers.features.jobs import runner as jobs_store
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.previews import backfill as preview_backfill
@@ -105,7 +106,14 @@ def test_a_local_video_offers_a_preview_and_a_poster():
     previews.previews_dir().mkdir(parents=True, exist_ok=True)
     previews.preview_path("j1", 0, "video").write_bytes(b"small copy")
 
-    card = asset_card("out.mp4", 0, f"{PREFIX}/files/j1", job_id="j1")
+    card = asset_card(
+        AssetFile(
+            name="out.mp4",
+            index=0,
+            files_prefix=f"{PREFIX}/files/j1",
+            job_id="j1",
+        ),
+    )
 
     assert card.preview_url == f"{PREFIX}/files/j1/0/preview"
     assert card.poster_url == f"{PREFIX}/files/j1/0/poster"
@@ -113,10 +121,16 @@ def test_a_local_video_offers_a_preview_and_a_poster():
 
 
 def test_a_video_shows_its_original_until_its_preview_is_made():
-    before = asset_card("out.mp4", 0, f"{PREFIX}/files/j1", job_id="j1")
+    video = AssetFile(
+        name="out.mp4",
+        index=0,
+        files_prefix=f"{PREFIX}/files/j1",
+        job_id="j1",
+    )
+    before = asset_card(video)
     previews.previews_dir().mkdir(parents=True, exist_ok=True)
     previews.preview_path("j1", 0, "video").write_bytes(b"small copy")
-    after = asset_card("out.mp4", 0, f"{PREFIX}/files/j1", job_id="j1")
+    after = asset_card(video)
 
     assert before.preview_url == f"{PREFIX}/files/j1/0"
     assert before.poster_url == f"{PREFIX}/files/j1/0/poster"
@@ -124,18 +138,22 @@ def test_a_video_shows_its_original_until_its_preview_is_made():
 
 
 def test_a_local_image_offers_a_preview_and_no_poster():
-    card = asset_card("out.png", 0, f"{PREFIX}/files/j1")
+    card = asset_card(
+        AssetFile(name="out.png", index=0, files_prefix=f"{PREFIX}/files/j1"),
+    )
     assert card.preview_url == f"{PREFIX}/files/j1/0/preview"
     assert card.poster_url is None
 
 
 def test_a_remote_only_result_offers_neither():
     card = asset_card(
-        "out.mp4",
-        0,
-        f"{PREFIX}/files/j1",
-        remote_url="https://x/o.mp4",
-        local=False,
+        AssetFile(
+            name="out.mp4",
+            index=0,
+            files_prefix=f"{PREFIX}/files/j1",
+            remote_url="https://x/o.mp4",
+            local=False,
+        ),
     )
     assert card.preview_url is None
     assert card.poster_url is None
@@ -245,11 +263,15 @@ def test_a_finished_job_queues_its_previews_on_the_previews_queue(
     monkeypatch,
 ):
     queued = []
-    monkeypatch.setattr(
-        jobs_store,
-        "enqueue_to",
-        lambda queue, fn, args: queued.append((queue, fn, args)),
-    )
+
+    class Line:
+        def __init__(self, name):
+            self.name = name
+
+        def put(self, fn, args):
+            queued.append((self.name, fn, args))
+
+    monkeypatch.setattr(jobs_store, "JobQueue", Line)
     pic = _picture(tmp_path / "r.png", 8, 8)
 
     job_id = _done_job(pic)
@@ -261,7 +283,15 @@ def test_a_finished_job_queues_its_previews_on_the_previews_queue(
 
 def test_a_failed_job_queues_nothing(monkeypatch):
     queued = []
-    monkeypatch.setattr(jobs_store, "enqueue_to", lambda *a: queued.append(a))
+
+    class Line:
+        def __init__(self, name):
+            self.name = name
+
+        def put(self, *a):
+            queued.append(a)
+
+    monkeypatch.setattr(jobs_store, "JobQueue", Line)
     job_id = create_job("fake_ai", {"prompt": "p"})
 
     def boom():
@@ -334,7 +364,7 @@ def test_a_poster_that_cannot_be_made_stops_the_backfill_too(
     monkeypatch.setattr(
         previews,
         "write_video_preview",
-        lambda _s, dest: previews.write_atomic(dest, lambda t: t.write_bytes(b"mp4")),
+        lambda _s, dest: previews.write_atomic(dest, previews.BytesWriter(b"mp4")),
     )
     tries: list[Path] = []
 
@@ -389,11 +419,15 @@ def test_backfill_queues_only_jobs_missing_previews(tmp_path, monkeypatch, no_wa
     create_job("fake_ai", {"prompt": "still running"})
 
     queued = []
-    monkeypatch.setattr(
-        preview_backfill,
-        "enqueue_to",
-        lambda queue, fn, args: queued.append(args[0]),
-    )
+
+    class Line:
+        def __init__(self, name):
+            self.name = name
+
+        def put(self, _fn, args):
+            queued.append(args[0])
+
+    monkeypatch.setattr(preview_backfill, "JobQueue", Line)
 
     assert preview_backfill.backfill() == 1
     assert queued == [old]

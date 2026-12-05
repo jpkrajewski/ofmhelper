@@ -51,17 +51,20 @@ def _nearest(still: Still, taken: list[Still]) -> int:
 
 
 def pick(stills: list[Still], count: int) -> list[Still]:
-    left = sorted(stills, key=lambda s: s.pdq.quality, reverse=True)
+    left = sorted(stills, key=lambda still: still.pdq.quality, reverse=True)
     if not left:
         return []
     taken = [left.pop(0)]
     while left and len(taken) < count:
-        far = max(left, key=lambda s: (_nearest(s, taken), s.pdq.quality))
+        far = max(
+            left,
+            key=lambda left_item: (_nearest(left_item, taken), left_item.pdq.quality),
+        )
         if _nearest(far, taken) <= same_picture_bits():
             break
         taken.append(far)
         left.remove(far)
-    return sorted(taken, key=lambda s: s.at)
+    return sorted(taken, key=lambda taken_item: taken_item.at)
 
 
 def _retouched(

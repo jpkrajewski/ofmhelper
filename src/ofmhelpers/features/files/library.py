@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 lazy from collections.abc import Sequence
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ofmhelpers.db.jobs.store import get_job, job_counts, list_jobs_page
 from ofmhelpers.db.users.store import list_users
@@ -16,18 +16,18 @@ from ofmhelpers.features.assets.store import (
     save_asset,
     strip_asset_hash_prefix,
 )
+from ofmhelpers.features.files.constants import files_constants
 from ofmhelpers.features.files.disk import within_roots
 from ofmhelpers.features.files.schema import FileTile, UserFiles
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.previews.render import PREVIEW_ERRORS, file_thumb
 from ofmhelpers.features.refusals import NotFoundError, RefusedError
-lazy from ofmhelpers.db.jobs.schema import Job
+lazy from ofmhelpers.db.jobs.schema import Job, PageFilter
 lazy from ofmhelpers.features.assets.models import MediaUpload
 
 logger = logging.getLogger(__name__)
 
 UPLOADS = "uploads"
-TILES_PER_PAGE = 60
 
 
 class Section(BaseModel):
@@ -38,7 +38,7 @@ class Section(BaseModel):
 
 
 class Tiles(BaseModel):
-    tiles: list[FileTile] = []
+    tiles: list[FileTile] = Field(default_factory=list)
     more: bool = False
 
 
@@ -72,22 +72,26 @@ def _tile(name: str, label: str, mtime: float, url: str, query: str = "") -> Fil
 
 def _uploads(user_id: int) -> list[StoredFile]:
     root = assets_root_for_user(user_id)
-    return stored_files(root, None) if root.is_dir() else []
+    return stored_files(root, kind=None) if root.is_dir() else []
 
 
 def _upload_tiles(user_id: int, start: int) -> Tiles:
     stored = sorted(_uploads(user_id), key=lambda f: f.mtime, reverse=True)
-    tiles = [
-        _tile(
-            strip_asset_hash_prefix(Path(f.path).name),
-            "Upload",
-            f.mtime,
-            f"/file-manager/assets/{user_id}",
-            "?" + urlencode({"path": f.path}),
+    tiles = []
+    for stored_item in stored[start : start + files_constants().tiles_per_page]:
+        tiles.append(
+            _tile(
+                strip_asset_hash_prefix(Path(stored_item.path).name),
+                "Upload",
+                stored_item.mtime,
+                f"/file-manager/assets/{user_id}",
+                "?" + urlencode({"path": stored_item.path}),
+            ),
         )
-        for f in stored[start : start + TILES_PER_PAGE]
-    ]
-    return Tiles(tiles=tiles, more=start + TILES_PER_PAGE < len(stored))
+    return Tiles(
+        tiles=tiles,
+        more=start + files_constants().tiles_per_page < len(stored),
+    )
 
 
 class Library(BaseModel):
@@ -119,31 +123,36 @@ class Library(BaseModel):
 
     def _run_tiles(self, job: Job) -> list[FileTile]:
         label = job.params.get("model") or self.labels[job.task]
-        return [
-            _tile(
-                Path(path).name,
-                label,
-                job.finished_at or job.created_at,
-                f"/file-manager/runs/{job.id}/{i}",
-            )
-            for i, path in enumerate(job.local_paths())
-            if path and within_roots(path) and Path(path).is_file()
-        ]
+        _tiles: list[FileTile] = []
+        for i, path in enumerate(job.local_paths()):
+            if path and within_roots(path) and Path(path).is_file():
+                _tiles.append(
+                    _tile(
+                        Path(path).name,
+                        label,
+                        job.finished_at or job.created_at,
+                        f"/file-manager/runs/{job.id}/{i}",
+                    ),
+                )
+        return _tiles
 
     def _section_tiles(self, user_id: int, section: str, page: int) -> Tiles:
-        start = page * TILES_PER_PAGE
+        start = page * files_constants().tiles_per_page
         if section == UPLOADS:
             return _upload_tiles(user_id, start)
         found = list_jobs_page(
             set(self.sections[section].tasks),
             start,
-            TILES_PER_PAGE,
+            files_constants().tiles_per_page,
             actor=str(user_id),
-            status="done",
+            filters=PageFilter(status="done"),
         )
+        tiles_2 = []
+        for job in found.jobs:
+            tiles_2.extend(self._run_tiles(job))
         return Tiles(
-            tiles=[t for j in found.jobs for t in self._run_tiles(j)],
-            more=start + TILES_PER_PAGE < found.total,
+            tiles=tiles_2,
+            more=start + files_constants().tiles_per_page < found.total,
         )
 
     def view(self, user_id: int | None, section: str, page: int) -> UserView:
@@ -154,10 +163,13 @@ class Library(BaseModel):
         picked = next((u for u in users if u.id == user_id), None)
         page = max(page, 0)
         found = self._section_tiles(picked.id, section, page) if picked else Tiles()
+        sections_2 = {}
+        for key, s in self.sections.items():
+            sections_2[key] = s.label
         return UserView(
             users=users,
             picked=picked,
-            sections={key: s.label for key, s in self.sections.items()},
+            sections=sections_2,
             section=section,
             tiles=found.tiles,
             page=page,

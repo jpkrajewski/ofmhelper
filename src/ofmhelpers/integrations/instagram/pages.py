@@ -1,17 +1,10 @@
 # Copyright (C) 2026 jpkrajewski
 
-import re
 
 from pydantic import BaseModel
 
+from ofmhelpers.integrations.instagram.constants import instagram_constants
 from ofmhelpers.integrations.instagram.models import LoginTokens
-
-_LSD = re.compile(r'"LSD",\[\],\{"token":"([^"]+)"|"lsd":"([^"]+)"')
-_PROFILE_ID = re.compile(r'"profile_id":"(\d+)"')
-_ACTOR_ID = re.compile(r'"actorID":"(\d+)"')
-_DTSG = re.compile(r'"DTSGInitialData",\[\],\{"token":"([^"]+)"')
-_PAGE_ID = re.compile(r'"pageID":"([^"]+)"')
-_OG_PROFILE = '<meta property="og:type" content="profile"'
 
 
 class ReelsPage(BaseModel):
@@ -20,18 +13,18 @@ class ReelsPage(BaseModel):
 
 
 def _lsd(html: str) -> str:
-    found = _LSD.search(html)
+    found = instagram_constants().pages_lsd.search(html)
     return next((g for g in found.groups() if g), "") if found else ""
 
 
 def reels_page(html: str) -> ReelsPage:
-    found = _PROFILE_ID.search(html)
+    found = instagram_constants().profile_id.search(html)
     return ReelsPage(profile_id=found.group(1) if found else None, lsd=_lsd(html))
 
 
 def login_tokens(html: str, referer: str) -> LoginTokens | None:
-    actor = _ACTOR_ID.search(html)
-    dtsg = _DTSG.search(html)
+    actor = instagram_constants().actor_id.search(html)
+    dtsg = instagram_constants().dtsg.search(html)
     if actor is None or dtsg is None:
         return None
     return LoginTokens(
@@ -43,11 +36,11 @@ def login_tokens(html: str, referer: str) -> LoginTokens | None:
 
 
 def is_profile_page(html: str) -> bool | None:
-    found = _PAGE_ID.search(html)
+    found = instagram_constants().page_id.search(html)
     if found is None:
         return None
     return {"profilePage": True, "httpErrorPage": False}.get(found.group(1))
 
 
 def crawler_sees_a_profile(html: str) -> bool:
-    return _OG_PROFILE in html
+    return instagram_constants().og_profile in html

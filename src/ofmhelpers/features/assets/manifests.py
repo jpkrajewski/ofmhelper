@@ -1,13 +1,13 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-from functools import lru_cache
 from pathlib import Path
 lazy from collections.abc import Sequence
 
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import ValidationError
 
 from ofmhelpers.features.assets import ref_usage
+from ofmhelpers.features.assets.loaders import manifest_adapter
 from ofmhelpers.features.assets.store import in_asset_root, save_asset
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.refusals import AssetRefusedError
@@ -50,16 +50,6 @@ def keep_videos(raw_paths: Sequence[str], allowed_root: Path) -> list[str]:
     return keep_files(raw_paths, allowed_root, FileKind.VIDEO)
 
 
-class ManifestEntry(BaseModel):
-    kind: str = "new"
-    path: str = ""
-
-
-@lru_cache(maxsize=1)
-def _manifest_adapter() -> TypeAdapter[list[ManifestEntry]]:
-    return TypeAdapter(list[ManifestEntry])
-
-
 def build_ordered_paths(
     manifest_json: str,
     new_files: Sequence[MediaUpload],
@@ -68,7 +58,7 @@ def build_ordered_paths(
     user_id: int,
 ) -> list[str]:
     try:
-        manifest = _manifest_adapter().validate_json(manifest_json)
+        manifest = manifest_adapter().validate_json(manifest_json)
     except ValidationError as exc:
         logger.warning("file picker manifest unreadable", exc_info=True)
         msg = "The picked files could not be read: pick them again"

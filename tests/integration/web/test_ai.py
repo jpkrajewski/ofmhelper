@@ -4,6 +4,7 @@ import io
 import json
 import re
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,18 +13,18 @@ from PIL import Image
 from signin import sign_in_agency
 
 from ofmhelpers.config import settings
+from ofmhelpers.db.documents.jobs import JobPreview
 from ofmhelpers.db.jobs.repository import JobRepository
-from ofmhelpers.db.jobs.schema import JobPreview
 from ofmhelpers.db.jobs.store import create_job, get_job, list_jobs, set_job_preview
-from ofmhelpers.features.account.keys import SAVED_KEY
+from ofmhelpers.features.account.constants import account_constants
 from ofmhelpers.features.assets import store as task_helper_uploads
 from ofmhelpers.features.downloads import videos as download_videos_router
-from ofmhelpers.integrations.ai_providers import base
 from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 from ofmhelpers.integrations.ai_providers.catalog import catalog
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
 from ofmhelpers.integrations.ai_providers.higgsfield.provider import HiggsfieldProvider
 from ofmhelpers.integrations.ai_providers.kie.provider import KieProvider
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 from ofmhelpers.media.video_probe import duration_s, video_size
 from ofmhelpers.web.main import app
 from ofmhelpers.web.routers.task_helpers import job_status_payload
@@ -92,8 +93,8 @@ def test_page_prefills_each_providers_key_for_the_role(client, monkeypatch):
     keys = json.loads(
         re.search(r'data-keys="([^"]*)"', html).group(1).replace("&#34;", '"'),
     )
-    assert keys["kie"] == SAVED_KEY
-    assert keys["higgsfield"] == SAVED_KEY
+    assert keys["kie"] == account_constants().saved_key
+    assert keys["higgsfield"] == account_constants().saved_key
     assert "kie-admin" not in html
     assert "hf-secret" not in html
 
@@ -567,11 +568,7 @@ def test_a_job_from_before_ai_still_shows_and_opens(client, tmp_path):
     out = tmp_path / "old.png"
     out.write_bytes(_png())
     job_id = create_job("seedance", {"prompt": "old run", "reference_images": []})
-    JobRepository().update_status(
-        job_id,
-        "done",
-        result=[{"name": "old.png", "path": str(out)}],
-    )
+    JobRepository().finish(job_id, [{"name": "old.png", "path": str(out)}])
 
     assert f'data-job-id="{job_id}"' in client.get("/generate").text
     assert client.get(f"/seedance/jobs/{job_id}").status_code == 200
@@ -585,11 +582,7 @@ def test_status_json_surfaces_the_preview_only_while_running(tmp_path):
     assert job_status_payload(get_job(job_id), "/ai/files").preview is not None
 
     (tmp_path / "x.png").write_bytes(b"x")
-    JobRepository().update_status(
-        job_id,
-        "done",
-        result=[{"name": "x.png", "path": str(tmp_path / "x.png")}],
-    )
+    JobRepository().finish(job_id, [{"name": "x.png", "path": str(tmp_path / "x.png")}])
     assert job_status_payload(get_job(job_id), "/ai/files").preview is None
 
 
@@ -647,7 +640,10 @@ def plugin(tmp_path, monkeypatch):
             dest.write_bytes(b"x")
             return dest
 
-    monkeypatch.setitem(base._registered().classes, "plugin", PluginProvider)
+    plugged = MappingProxyType(
+        {**ProviderFactory().classes(), "plugin": PluginProvider},
+    )
+    monkeypatch.setattr(ProviderFactory, "classes", lambda _self: plugged)
     catalog.cache_clear()
     yield sent
     catalog.cache_clear()

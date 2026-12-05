@@ -1,9 +1,10 @@
 # Copyright (C) 2026 jpkrajewski
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class _Api(BaseModel):
@@ -48,13 +49,28 @@ class MessageSender(_Api):
     uuid: str
 
 
+class MessageStatus(StrEnum):
+    SENT = "SENT"
+    UNSENT = "UNSENT"
+    NOT_GIVEN = ""
+    UNLISTED = "UNLISTED"
+
+
 class FanvueMessage(_Api):
     uuid: str
     text: str | None = None
     sent_at: datetime | None = Field(default=None, alias="sentAt")
     sender: MessageSender
     type: str = ""
-    status: str = ""
+    status: MessageStatus = MessageStatus.NOT_GIVEN
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _unlisted(cls, value: str | None) -> MessageStatus:
+        try:
+            return MessageStatus(value or "")
+        except ValueError:  # silent: a status Fanvue added since is not SENT
+            return MessageStatus.UNLISTED
 
 
 class DateFilter(_Api):
@@ -86,6 +102,27 @@ class TokenReply(_Api):
     access_token: str = Field(repr=False)
     refresh_token: str = Field(repr=False)
     expires_in: float
+
+
+class CodeGrant(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    grant_type: str = "authorization_code"
+    code: str
+    redirect_uri: str
+    code_verifier: str
+
+
+class RefreshGrant(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    grant_type: str = "refresh_token"
+    refresh_token: str = Field(repr=False)
+
+
+class OAuthRefusal(_Api):
+    error: str = ""
+    error_description: str = ""
 
 
 class EventParty(_Api):

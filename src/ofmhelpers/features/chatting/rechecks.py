@@ -4,7 +4,6 @@ import logging
 import threading
 import time
 from contextlib import contextmanager
-from typing import cast
 lazy from collections.abc import Generator, Iterable
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -13,17 +12,12 @@ lazy from redis.lock import Lock
 
 from ofmhelpers.cache.redis import get_redis
 from ofmhelpers.config import settings
+from ofmhelpers.features.chatting.constants import chatting_constants, queued_members
 lazy from ofmhelpers.db.chats.schema import ChatPlatform, ChatRead, OpenWait
 
 logger = logging.getLogger(__name__)
-
-_DUE = "chatting:wait-rechecks"
-_TOLD = "chatting:wait-told:"
-_TELLING = "lock:chatting:telling"
-_TOLD_TTL_S = 2 * 24 * 60 * 60
 _TELL_LOCK_S = 120
 _TELL_WAIT_S = 5.0
-_MARGIN_S = 1
 
 
 class ChatKey(BaseModel):
@@ -54,21 +48,22 @@ def plan(platform: ChatPlatform, read: ChatRead, now: float | None = None) -> No
     if platform.value in settings.chatting.events_off():
         return
     oldest = _oldest(time.time() if now is None else now)
-    after = settings.chatting.unanswered_after_s + _MARGIN_S
-    due = {
-        Recheck(
-            platform=platform.value,
-            channel_id=read.channel_id,
-            message_id=event.message_id,
-            at=event.at,
-        ).model_dump_json(): event.at + after
-        for event in read.events
-        if event.from_fan and event.at >= oldest
-    }
+    after = settings.chatting.unanswered_after_s + chatting_constants().margin_s
+    due = {}
+    for event in read.events:
+        if event.from_fan and event.at >= oldest:
+            due[
+                Recheck(
+                    platform=platform.value,
+                    channel_id=read.channel_id,
+                    message_id=event.message_id,
+                    at=event.at,
+                ).model_dump_json()
+            ] = event.at + after
     if not due:
         return
     try:
-        get_redis().zadd(_DUE, due, nx=True)
+        get_redis().zadd(chatting_constants().due, due, nx=True)
     except RedisError:
         logger.warning(
             "chat rechecks of %s not planned",
@@ -80,8 +75,13 @@ def plan(platform: ChatPlatform, read: ChatRead, now: float | None = None) -> No
 def take_due(now: float) -> list[Recheck]:
     try:
         redis = get_redis()
-        members = cast("list[bytes]", redis.zrangebyscore(_DUE, "-inf", now))
-        taken = [m for m in members if redis.zrem(_DUE, m)]
+        members = queued_members().validate_python(
+            redis.zrangebyscore(chatting_constants().due, "-inf", now),
+        )
+        taken = []
+        for member_item in members:
+            if redis.zrem(chatting_constants().due, member_item):
+                taken.append(member_item)
     except RedisError:
         logger.warning("chat rechecks not read", exc_info=True)
         return []
@@ -97,11 +97,14 @@ def take_due(now: float) -> list[Recheck]:
 def again(rechecks: Iterable[Recheck], now: float) -> None:
     oldest = _oldest(now)
     due = now + settings.chatting.wait_recheck_poll_s
-    kept = {r.model_dump_json(): due for r in rechecks if r.at >= oldest}
+    kept = {}
+    for recheck in rechecks:
+        if recheck.at >= oldest:
+            kept[recheck.model_dump_json()] = due
     if not kept:
         return
     try:
-        get_redis().zadd(_DUE, kept)
+        get_redis().zadd(chatting_constants().due, kept)
     except RedisError:
         logger.warning("%d chat rechecks not put back", len(kept), exc_info=True)
 
@@ -109,7 +112,7 @@ def again(rechecks: Iterable[Recheck], now: float) -> None:
 @contextmanager
 def one_teller() -> Generator[bool]:
     lock = get_redis().lock(
-        _TELLING,
+        chatting_constants().telling,
         timeout=_TELL_LOCK_S,
         blocking_timeout=_TELL_WAIT_S,
         thread_local=False,
@@ -159,11 +162,18 @@ def untold(waits: list[OpenWait]) -> list[OpenWait]:
     if not waits:
         return []
     try:
-        marks = get_redis().mget([_TOLD + w.id for w in waits])
+        items = []
+        for wait in waits:
+            items.append(chatting_constants().told + wait.id)
+        marks = get_redis().mget(items)
     except RedisError:
         logger.warning("chat told marks not read", exc_info=True)
         return waits
-    return [w for w, mark in zip(waits, marks, strict=True) if mark is None]
+    items_2: list[OpenWait] = []
+    for each_w, mark in zip(waits, marks, strict=True):
+        if mark is None:
+            items_2.append(each_w)
+    return items_2
 
 
 def mark_told(waits: list[OpenWait]) -> None:
@@ -172,7 +182,11 @@ def mark_told(waits: list[OpenWait]) -> None:
     try:
         pipe = get_redis().pipeline()
         for wait in waits:
-            pipe.set(_TOLD + wait.id, "1", ex=_TOLD_TTL_S)
+            pipe.set(
+                chatting_constants().told + wait.id,
+                "1",
+                ex=chatting_constants().told_ttl_s,
+            )
         pipe.execute()
     except RedisError:
         logger.warning("chat told marks not saved", exc_info=True)

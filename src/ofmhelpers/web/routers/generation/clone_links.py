@@ -30,8 +30,8 @@ from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import (
     Access,
     Actor,
-    ApiKeys,
     AssetsRoot,
+    Caller,
     CurrentUser,
     OwnerId,
     PaidFormFields,
@@ -39,9 +39,10 @@ from ofmhelpers.web.dependencies import (
     Storage,
     Viewing,
 )
-from ofmhelpers.web.gallery import Gallery, GalleryParams
+from ofmhelpers.web.gallery import Gallery, GalleryPageSize, GalleryParams
 from ofmhelpers.web.responses import PRIVATE_FOR_A_DAY
-from ofmhelpers.web.routers.task_helpers import add_job_routes
+from ofmhelpers.web.routers.generation.constants import generation_constants
+from ofmhelpers.web.routers.task_helpers import FixedText, JobPage, add_job_routes
 from ofmhelpers.web.templates_config import render, render_partial, render_polled
 
 __all__ = ["router", "run_clone_link"]
@@ -52,9 +53,7 @@ router = APIRouter(
     dependencies=[Access(Area.CLONE_LINKS)],
 )
 
-_UNBUFFERED = {"X-Accel-Buffering": "no"}
-
-gallery = Gallery({CloneLinksTask.RUN})
+gallery = Gallery({CloneLinksTask.RUN}, GalleryPageSize())
 
 
 def _clone_links_form(
@@ -94,7 +93,7 @@ def previews(
     return StreamingResponse(
         (p.model_dump_json() + "\n" for p in found),
         media_type="application/x-ndjson",
-        headers=_UNBUFFERED,
+        headers=generation_constants().unbuffered,
     )
 
 
@@ -112,7 +111,10 @@ def _queued(sent: Sent, user_id: int) -> CloneQueued:
         render_partial("_clone_links_card.html", {"job": card})
         for card in service.cards(list(reversed(sent.jobs)), user_id)
     )
-    return CloneQueued(job_ids=[j.id for j in sent.jobs], html=html, batch=sent.batch)
+    job_ids = []
+    for job in sent.jobs:
+        job_ids.append(job.id)
+    return CloneQueued(job_ids=job_ids, html=html, batch=sent.batch)
 
 
 @router.post("/run", status_code=202)
@@ -134,25 +136,23 @@ def run(
 
 
 @router.get("")
-def form(  # noqa: PLR0913, PLR0917
+def form(
     request: Request,
     user: CurrentUser,
-    actor: Actor,
-    viewer: Viewing,
+    caller: Caller,
     scope: Scope,
-    api_keys: ApiKeys,
     storage: Storage,
 ) -> Response:
-    first = gallery.page(viewer)
+    first = gallery.page(caller.viewer)
     return render(
         request,
         "clone_links.html",
         {
             "gallery": service.cards(first.jobs, scope),
             "next_offset": first.next_offset,
-            "hidden_count": gallery.hidden_count(viewer),
-            "api_keys": api_keys,
-            **dict(form_view(actor, user.id, storage.space)),
+            "hidden_count": gallery.hidden_count(caller.viewer),
+            "api_keys": caller.api_keys,
+            **dict(form_view(caller.actor, user.id, storage.space)),
         },
     )
 
@@ -203,21 +203,25 @@ def reviews(
     actor: Actor,
     scope: Scope,
 ) -> list[ReviewState]:
-    return [
-        ReviewState(
-            job_id=card.job_id,
-            settled=card.review_settled,
-            html=render_partial("_clone_from_link.html", {"job": card}),
+    review_states: list[ReviewState] = []
+    for card in service.cards_of(job, actor, scope):
+        review_states.append(
+            ReviewState(
+                job_id=card.job_id,
+                settled=card.review_settled,
+                html=render_partial("_clone_from_link.html", {"job": card}),
+            ),
         )
-        for card in service.cards_of(job, actor, scope)
-    ]
+    return review_states
 
 
 add_job_routes(
     router,
-    clone_links_constants().label,
-    lambda _job: "Generating video… this can take a few minutes.",
-    back_url="/clone-links",
-    back_label="clone more",
-    show_inputs=True,
+    JobPage(
+        title=clone_links_constants().label,
+        back_url="/clone-links",
+        back_label="clone more",
+        show_inputs=True,
+    ),
+    FixedText("Generating video… this can take a few minutes."),
 )

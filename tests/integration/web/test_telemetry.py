@@ -2,6 +2,7 @@
 
 import json
 import logging
+import threading
 
 import pytest
 import sqlalchemy
@@ -175,7 +176,7 @@ def test_only_logfire_token_sends_never_a_credentials_file(monkeypatch, token, s
     monkeypatch.setattr(telemetry.logfire, "configure", lambda **kw: seen.update(kw))
     for name in ("instrument_sqlalchemy", "instrument_requests", "instrument_httpx"):
         monkeypatch.setattr(telemetry.logfire, name, lambda: None)
-    monkeypatch.setattr(telemetry, "_configured", [])
+    monkeypatch.setattr(telemetry, "_configured", threading.Event())
 
     telemetry.configure_telemetry("ascend-test")
 

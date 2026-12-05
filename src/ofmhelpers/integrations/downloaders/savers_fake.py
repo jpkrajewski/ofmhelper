@@ -1,74 +1,47 @@
 # Copyright (C) 2026 jpkrajewski
 
 import urllib.parse
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 from urllib.parse import parse_qs, urlsplit
 lazy from collections.abc import Mapping
 
 if TYPE_CHECKING:
     import requests
 
+from ofmhelpers.integrations.downloaders.constants import downloaders_constants
 from ofmhelpers.integrations.outbound import FakeHandler, FakeReply, FakeRoute
 from ofmhelpers.media import fake_media
 
-_K_EXP = "1893456000"
-_K_EXPIRY_CHECK = "1893542400"
 _K_TOKEN = "ab" * 32
-
-_PAGE = (
-    "<!DOCTYPE html><html><head><title>SnapReels</title></head><body>"
-    '<form id="search-form" action=/en method=post>'
-    "<input type=text name=q id=s_input></form>"
-    '<script>k_url_search="{base}/api/ajaxSearch";k_exp="{exp}",'
-    'k_token="{tok}";k_lang="en";k_verifytime=8e3</script>'
-    "</body></html>"
-)
-
-_PRELUDE = (
-    'var _0xc84e=["","split",'
-    '"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/",'
-    '"slice","indexOf","","",".","pow","reduce","reverse","0"];'
-    "function _0xe48c(d,e,f){var g=_0xc84e[2][_0xc84e[1]](_0xc84e[0]);"
-    "var h=g[_0xc84e[3]](0,e);var i=g[_0xc84e[3]](0,f);"
-    "var j=d[_0xc84e[1]](_0xc84e[0])[_0xc84e[10]]()[_0xc84e[9]]"
-    "(function(a,b,c){if(h[_0xc84e[4]](b)!==-1)"
-    "return a+=h[_0xc84e[4]](b)*(Math[_0xc84e[8]](e,c))},0);"
-    "var k=_0xc84e[0];while(j>0){k=i[j%f]+k;j=(j-(j%f))/f}return k||_0xc84e[11]}"
-)
-_EVAL = (
-    'eval(function(h,u,n,t,e,r){r="";for(var i=0,len=h.length;i<len;i++)'
-    '{var s="";while(h[i]!==n[e]){s+=h[i];i++}for(var j=0;j<n.length;j++)'
-    's=s.replace(new RegExp(n[j],"g"),j);'
-    "r+=String.fromCharCode(_0xe48c(s,e,10)-t)}return decodeURIComponent(r)}"
-    '("__PACKED__","45","__CHARSET__","__OFFSET__","__RADIX__"))'
-)
-
-_CHARSET = "DNOBcTIwJ"
-_RADIX = 8
-_OFFSET = 22
-_DELIMITER = _CHARSET[_RADIX]
-
-_FAIL = "fake-fail"
-_CAROUSEL = "fake-carousel"
 
 
 def _pack(js: str) -> str:
     out = []
     for ch in urllib.parse.quote(js, safe=""):
-        value = ord(ch) + _OFFSET
+        value = ord(ch) + downloaders_constants().offset
         block = ""
         while value > 0:
-            block = _CHARSET[value % _RADIX] + block
-            value //= _RADIX
-        out.append(block + _DELIMITER)
+            block = (
+                downloaders_constants().charset[value % downloaders_constants().radix]
+                + block
+            )
+            value //= downloaders_constants().radix
+        delimiter = downloaders_constants().charset[downloaders_constants().radix]
+        out.append(block + delimiter)
     return "".join(out)
 
 
 def _items(url: str) -> list[str]:
-    segments = [s for s in urlsplit(url).path.split("/") if s]
+    segments = []
+    for part in urlsplit(url).path.split("/"):
+        if part:
+            segments.append(part)
     shortcode = segments[-1] if segments else "post"
-    if _CAROUSEL in url:
-        return [f"fake-{shortcode}-{i}.jpg" for i in range(1, 13)]
+    if downloaders_constants().carousel in url:
+        items_2: list[str] = []
+        for index in range(1, 13):
+            items_2.append(f"fake-{shortcode}-{index}.jpg")
+        return items_2
     if "/p/" in url:
         return [f"fake-{shortcode}-1.jpg", f"fake-{shortcode}-2.jpg"]
     return [f"fake-{shortcode}-1.mp4"]
@@ -96,24 +69,31 @@ def _ajax_search(host: str, body: bytes | str) -> FakeReply:
     raw = body.decode() if isinstance(body, bytes) else (body or "")
     fields = parse_qs(raw)
     url = fields.get("q", [""])[0]
-    if _FAIL in url:
+    if downloaders_constants().savers_fake_fail in url:
         return FakeReply.json_body(
             {"status": "fail", "mess": "No data found. Please try again!"},
         )
     html = _result_html(url, host)
     if "saveinta" in host:
         escaped = html.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "")
+        expiry = downloaders_constants().k_expiry_check
         js = (
-            f"if ((Math.round(+new Date() / 1000)) < {_K_EXPIRY_CHECK}){{\n"
+            f"if ((Math.round(+new Date() / 1000)) < {expiry}){{\n"
             f"if (window.location.hostname === '{host}'){{\n"
             'document.getElementById("search-result").innerHTML = "'
             f'{escaped}";}}\n}}'
         )
         packed = _pack(js)
-        data = _PRELUDE + _EVAL.replace("__PACKED__", packed).replace(
+        data = downloaders_constants().prelude + downloaders_constants().eval.replace(
+            "__PACKED__",
+            packed,
+        ).replace(
             "__CHARSET__",
-            _CHARSET,
-        ).replace("__OFFSET__", str(_OFFSET)).replace("__RADIX__", str(_RADIX))
+            downloaders_constants().charset,
+        ).replace("__OFFSET__", str(downloaders_constants().offset)).replace(
+            "__RADIX__",
+            str(downloaders_constants().radix),
+        )
         return FakeReply.json_body(
             {"status": "ok", "p": "instagram", "v": "v2", "data": data},
         )
@@ -139,6 +119,7 @@ class SaverHostHandler(FakeHandler):
     def __init__(self, host: str) -> None:
         self._host = host
 
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,
@@ -146,9 +127,9 @@ class SaverHostHandler(FakeHandler):
     ) -> FakeReply:
         split = urlsplit(request.url or "")
         if request.method == "GET" and split.path.rstrip("/") in ("", "/en"):
-            page = _PAGE.format(
+            page = downloaders_constants().page.format(
                 base=f"https://{self._host}",
-                exp=_K_EXP,
+                exp=downloaders_constants().k_exp,
                 tok=_K_TOKEN,
             )
             return FakeReply.text(page)
@@ -159,6 +140,7 @@ class SaverHostHandler(FakeHandler):
 
 
 class SnapCdnHandler(FakeHandler):
+    @override
     def __call__(
         self,
         request: requests.PreparedRequest,

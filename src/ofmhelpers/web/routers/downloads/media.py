@@ -15,7 +15,7 @@ from ofmhelpers.features.redirect import Redirect
 from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, Actors, AssetsRoot, Downloads
 from ofmhelpers.web.idempotency import Idempotent, IdempotentRoute
-from ofmhelpers.web.routers.task_helpers import add_job_routes
+from ofmhelpers.web.routers.task_helpers import JobPage, ParamCount, add_job_routes
 
 __all__ = ["TASK", "_run_downloads", "router"]
 
@@ -70,8 +70,6 @@ def stored_file(
 
 add_job_routes(
     router,
-    "Download",
-    lambda job: f"Downloading {len(job.params['urls'])} url(s)…",
-    back_url="/download-assets",
-    back_label="download more",
+    JobPage(title="Download", back_url="/download-assets", back_label="download more"),
+    ParamCount("Downloading {} url(s)…", "urls"),
 )

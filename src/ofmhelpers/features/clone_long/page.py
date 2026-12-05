@@ -14,8 +14,8 @@ from ofmhelpers.features.assets.manifests import keep_videos
 from ofmhelpers.features.clone_long.application.workflow import resume_state
 from ofmhelpers.features.clone_long.constants import CloneLongTask, clone_long_constants
 from ofmhelpers.features.clone_long.domain.enums import JobState
-from ofmhelpers.features.clone_long.domain.exceptions import PlanningError
 from ofmhelpers.features.clone_long.domain.planner import VideoPlanner
+from ofmhelpers.features.clone_long.errors import PlanningError
 from ofmhelpers.features.clone_long.infrastructure.ffmpeg import VideoTools
 from ofmhelpers.features.clone_long.infrastructure.provider_gateway import (
     WanGenerationGateway,
@@ -28,16 +28,18 @@ from ofmhelpers.features.clone_long.infrastructure.repository import (
 )
 from ofmhelpers.features.clone_long.infrastructure.workspace import Workspace
 from ofmhelpers.features.clone_long.pricing import rate
-from ofmhelpers.features.clone_pricing.pricing import UnpricedError
+from ofmhelpers.features.clone_pricing.errors import UnpricedError
 from ofmhelpers.features.generate.choices import provider_choices
-from ofmhelpers.features.generate.providers import CLONE_TASKS, start_provider
+from ofmhelpers.features.generate.constants import generate_constants
+from ofmhelpers.features.generate.providers import start_provider
 from ofmhelpers.features.jobs.models import AssetCard, TaskCard
 from ofmhelpers.features.jobs.schema import error_reason
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.features.refusals import NotFoundError
-from ofmhelpers.integrations.ai_providers.base import get_provider
+from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 from ofmhelpers.integrations.ai_providers.schema import ProviderChoice
-lazy from ofmhelpers.db.jobs.schema import Job, JobStatus
+lazy from ofmhelpers.db.documents.jobs import JobStatus
+lazy from ofmhelpers.db.jobs.schema import Job
 lazy from ofmhelpers.features.clone_long.domain.models import (
     JobRecord,
     PieceRecord,
@@ -83,7 +85,11 @@ def form_view(actor: str, assets_root: Path, videos: list[str]) -> FormView:
     return FormView(
         prefill_video=keep_videos(videos, assets_root)[:1],
         providers=provider_choices(names),
-        selected_provider=start_provider(actor, CLONE_TASKS, names),
+        selected_provider=start_provider(
+            actor,
+            generate_constants().clone_tasks,
+            names,
+        ),
         rates=rates,
         max_video_s=settings.clone_long.max_video_s,
         resolutions=long_clone_resolutions(),
@@ -156,7 +162,7 @@ def stuck(job: Job, workflow: JobRecord) -> bool:
     state = workflow.state
     held = workflow.lease_until is not None and workflow.lease_until > time.time()
     return (
-        job.status == JobStatus.failed
+        job.status == JobStatus.FAILED
         and state.runnable
         and state != JobState.RETRY_WAIT
         and not held
@@ -275,7 +281,7 @@ def _first_try(workflow: JobRecord) -> CardAction:
 
 def planner_for(provider: str, api_key: str) -> VideoPlanner:
     gateway = WanGenerationGateway(
-        get_provider(provider, api_key),
+        ProviderFactory().create(provider, api_key),
         long_clone_target(provider),
         "",
     )

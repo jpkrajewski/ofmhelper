@@ -1,9 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-import re
 from pathlib import Path
-from typing import cast
 from urllib.parse import urlparse
 
 import requests
@@ -12,18 +10,10 @@ lazy from yt_dlp.extractor.generic import GenericIE
 
 from ofmhelpers.config import settings
 from ofmhelpers.integrations import egress
+from ofmhelpers.integrations.downloaders.constants import downloaders_constants
 from ofmhelpers.integrations.downloaders.models import DownloadResult
 
 logger = logging.getLogger(__name__)
-
-_BROWSER = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-)
-_VAR = re.compile(r"""\b(\w+)\s*:\s*['"]([^'"]*)['"]""")
-_URL_KEY = re.compile(r"^video_(?:alt_)?url\d*$")
-_HEIGHT = re.compile(r"(\d{3,4})p")
-_CHUNK = 1 << 20
 
 
 class KvsSource(BaseModel):
@@ -40,13 +30,15 @@ class KvsPage(BaseModel):
     def parse(cls, html: str) -> KvsPage | None:
         if "license_code" not in html or "flashvars" not in html:
             return None
-        found = dict(_VAR.findall(html))
+        found = dict(downloaders_constants().var.findall(html))
         license_code = found.get("license_code", "")
         sources = []
         for key, value in found.items():
-            if not _URL_KEY.match(key) or not value:
+            if not downloaders_constants().url_key.match(key) or not value:
                 continue
-            height = _HEIGHT.search(found.get(f"{key}_text", "") or value)
+            height = downloaders_constants().height.search(
+                found.get(f"{key}_text", "") or value,
+            )
             sources.append(
                 KvsSource(url=value, height=int(height.group(1)) if height else 0),
             )
@@ -59,19 +51,18 @@ class KvsPage(BaseModel):
         )
 
     def best(self) -> str:
-        source = max(self.sources, key=lambda s: s.height)
+        source = max(self.sources, key=lambda source_item: source_item.height)
         if not source.url.startswith("function/"):
             return source.url
-        return cast(
-            "str",
-            GenericIE._kvs_get_real_url(source.url, self.license_code),  # noqa: SLF001
+        return str(
+            GenericIE._kvs_get_real_url(source.url, self.license_code),
         )
 
 
 def download(url: str, output_dir: Path | None = None) -> DownloadResult:
     output_dir = output_dir or Path("downloads")
     timeout = settings.downloaders.http_timeout_s
-    headers = {"User-Agent": _BROWSER}
+    headers = {"User-Agent": downloaders_constants().browser}
     try:
         page = egress.get(url, headers=headers, timeout=timeout)
     except requests.RequestException as exc:
@@ -108,7 +99,7 @@ def _save(url: str, dest: Path, headers: dict[str, str], timeout: int) -> None:
             egress.get(url, headers=headers, timeout=timeout, stream=True) as r,
             tmp.open("wb") as out,
         ):
-            for chunk in r.iter_content(_CHUNK):
+            for chunk in r.iter_content(downloaders_constants().chunk):
                 out.write(chunk)
         tmp.replace(dest)
     finally:

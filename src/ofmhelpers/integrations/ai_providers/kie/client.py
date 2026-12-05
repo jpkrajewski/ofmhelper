@@ -12,8 +12,8 @@ from ofmhelpers.config import settings
 from ofmhelpers.integrations import outbound
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
 from ofmhelpers.integrations.ai_providers.http import call, parsed
+from ofmhelpers.integrations.ai_providers.kie.constants import kie_constants
 from ofmhelpers.integrations.ai_providers.kie.models import (
-    PROVIDER,
     SUCCESS,
     KieCreateResponse,
     KieRecord,
@@ -87,7 +87,7 @@ class KieAIClient:
     ) -> requests.Response:
         return call(
             self._http,
-            PROVIDER,
+            kie_constants().provider,
             _refused,
             method,
             url,
@@ -143,7 +143,7 @@ class KieAIClient:
                 data={"uploadPath": upload_path, "fileName": upload_file.name},
                 timeout=settings.kieai.upload_timeout_s,
             )
-        url = parsed(response, KieUploadResponse, PROVIDER).url()
+        url = parsed(response, KieUploadResponse, kie_constants().provider).url()
         logger.info("upload done: %s -> %s", path, url)
         return url
 
@@ -174,7 +174,7 @@ class KieAIClient:
             json=body,
             timeout=settings.kieai.create_timeout_s,
         )
-        created = parsed(response, KieCreateResponse, PROVIDER)
+        created = parsed(response, KieCreateResponse, kie_constants().provider)
         created.raise_for_code()
         if created.data is None:
             msg = "kie.ai: createTask answered without a task id"
@@ -190,7 +190,7 @@ class KieAIClient:
             params={"taskId": task_id},
             timeout=settings.kieai.request_timeout_s,
         )
-        record = parsed(response, KieRecordResponse, PROVIDER)
+        record = parsed(response, KieRecordResponse, kie_constants().provider)
         record.raise_for_code()
         if record.data is None:
             msg = f"kie.ai: no record for task {task_id}"

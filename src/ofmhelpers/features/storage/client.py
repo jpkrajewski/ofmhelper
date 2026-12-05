@@ -3,8 +3,8 @@
 import hashlib
 import logging
 from abc import ABC, abstractmethod
-from functools import partial
 from types import MappingProxyType
+from typing import override
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.storage_accounts import store as storage_accounts
@@ -53,28 +53,52 @@ class _Provider(ABC):
 
 
 class _GoogleProvider(_Provider):
+    @override
     def token(self, user_id: int) -> str | None:
         return users.refresh_token(user_id)
 
+    @override
     def connect(self, refresh_token: str, *, interactive: bool) -> StorageClient:
         return connect_as(refresh_token, interactive=interactive)
 
+    @override
     def constants(self) -> StorageConstants:
         return StorageConstants()
 
 
 class _DropboxProvider(_Provider):
+    @override
     def token(self, user_id: int) -> str | None:
         return storage_accounts.refresh_token(user_id, StorageProvider.DROPBOX)
 
+    @override
     def connect(self, refresh_token: str, *, interactive: bool) -> StorageClient:
         return dropbox_connect_as(refresh_token, interactive=interactive)
 
+    @override
     def constants(self) -> StorageConstants:
         return StorageConstants.model_validate(
             dropbox_constants(),
             from_attributes=True,
         )
+
+
+class _PersonConnection:
+    def __init__(self, provider: _Provider, token: str, *, interactive: bool) -> None:
+        self._provider = provider
+        self._token = token
+        self._interactive = interactive
+
+    def __call__(self) -> StorageClient:
+        return self._provider.connect(self._token, interactive=self._interactive)
+
+
+class _BotConnection:
+    def __init__(self, *, interactive: bool) -> None:
+        self._interactive = interactive
+
+    def __call__(self) -> StorageClient:
+        return connect(interactive=self._interactive)
 
 
 _providers = MappingProxyType(
@@ -95,7 +119,7 @@ def _session(token: str) -> str:
 
 
 def read_live() -> bool:
-    return settings.gdrive.live_read(settings.infra.production)
+    return settings.gdrive.live_read(production=settings.infra.production)
 
 
 def storage_owner(user_id: int) -> int:
@@ -104,8 +128,8 @@ def storage_owner(user_id: int) -> int:
 
 
 def _bot_root(user_id: int) -> BotRoot | None:
-    s = settings.gdrive
-    if not (s.service_account and s.root_folder_id):
+    gdrive = settings.gdrive
+    if not (gdrive.service_account and gdrive.root_folder_id):
         return None
     if users.refresh_token(user_id):
         return None
@@ -116,16 +140,18 @@ def _bot_root(user_id: int) -> BotRoot | None:
     agency = users.get_user(user_id)
     if agency is None or not agency.is_password_account:
         return None
-    return BotRoot(folder_id=s.root_folder_id, email=email)
+    return BotRoot(folder_id=gdrive.root_folder_id, email=email)
 
 
-def access(user_id: int, interactive: bool) -> StorageAccess:  # noqa: FBT001
+def access(user_id: int, *, interactive: bool) -> StorageAccess:
     provider = _provider_of(user_id)
     entry = _providers[provider]
     live, constants = read_live(), entry.constants()
     token = entry.token(user_id)
     if token:
-        person = PerThreadDrive(partial(entry.connect, token, interactive=interactive))
+        person = PerThreadDrive(
+            _PersonConnection(entry, token, interactive=interactive),
+        )
         return StorageAccess(
             owner_id=user_id,
             client=person,
@@ -146,7 +172,7 @@ def access(user_id: int, interactive: bool) -> StorageAccess:  # noqa: FBT001
         users.set_drive_root(user_id, bot.folder_id)
     return StorageAccess(
         owner_id=user_id,
-        client=PerThreadDrive(partial(connect, interactive=interactive)),
+        client=PerThreadDrive(_BotConnection(interactive=interactive)),
         constants=constants,
         bot=bot,
         read_live=live,
@@ -208,7 +234,7 @@ def storage_from(storage_access: StorageAccess) -> StorageService:
     )
 
 
-def storage_of(user_id: int, interactive: bool) -> StorageService:  # noqa: FBT001
+def storage_of(user_id: int, *, interactive: bool) -> StorageService:
     return storage_from(access(user_id, interactive=interactive))
 
 

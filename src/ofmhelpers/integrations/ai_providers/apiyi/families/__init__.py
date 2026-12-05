@@ -7,6 +7,9 @@ lazy from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from ofmhelpers.integrations.ai_providers.apiyi.families.constants import (
+    families_constants,
+)
 lazy from ofmhelpers.integrations.ai_providers.apiyi.client import ApiyiClient
 lazy from ofmhelpers.integrations.ai_providers.apiyi.families import (
     dashscope,
@@ -17,8 +20,6 @@ lazy from ofmhelpers.integrations.ai_providers.apiyi.families import (
 )
 lazy from ofmhelpers.integrations.ai_providers.base import TaskState
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
-
-_SEP = ":"
 
 
 class Family(ABC):
@@ -40,11 +41,13 @@ class Family(ABC):
     @abstractmethod
     def status(self, client: ApiyiClient, task_id: str) -> TaskState: ...
 
-    def download(self, client: ApiyiClient, url: str, dest: Path) -> Path | None:  # noqa: ARG002
-        return None
-
     def task_id(self, own_id: str) -> str:
-        return f"{self.tag}{_SEP}{own_id}" if self.tag else own_id
+        return f"{self.tag}{families_constants().sep}{own_id}" if self.tag else own_id
+
+
+class DownloadingFamily(Family):
+    @abstractmethod
+    def download(self, client: ApiyiClient, url: str, dest: Path) -> Path | None: ...
 
 
 @lru_cache(maxsize=1)
@@ -76,7 +79,7 @@ class FamilyTask(BaseModel):
 
 
 def split(task_id: str) -> FamilyTask:
-    tag, sep, own = task_id.partition(_SEP)
+    tag, sep, own = task_id.partition(families_constants().sep)
     if sep:
         found = next((f for f in families() if f.tag and f.tag == tag), None)
         if found is not None:

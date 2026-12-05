@@ -1,6 +1,5 @@
 # Copyright (C) 2026 jpkrajewski
 
-import itertools
 import json
 import threading
 from functools import lru_cache
@@ -10,26 +9,10 @@ from urllib.parse import parse_qs
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from ofmhelpers.integrations.llm.fakes import example, field
+from ofmhelpers.integrations.llm.fakes import example, field, read_timeout
+from ofmhelpers.integrations.llm.gemini.constants import gemini_constants
+from ofmhelpers.utils.sequence import IdSequence
 
-FAKE_KEY = "fake-gemini-key"
-FAKE_KEY_2 = "fake-gemini-key-2"
-HOST = "generativelanguage.googleapis.com"
-MODELS = frozenset(
-    {
-        "gemini-3.8-flash",
-        "gemini-3.6-flash",
-        "gemini-3.5-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite",
-    },
-)
-USAGE = {
-    "promptTokenCount": 1200,
-    "thoughtsTokenCount": 300,
-    "candidatesTokenCount": 80,
-    "totalTokenCount": 1580,
-}
 _BAD_KEY = (
     400,
     "INVALID_ARGUMENT",
@@ -71,7 +54,7 @@ class FakeGemini:
         self.processing_fails = False
         self._replies: list[httpx.Response | str] = []
         self._uploads: dict[str, dict[str, Any]] = {}
-        self._ids = itertools.count(1)
+        self._ids = IdSequence()
         self._lock = threading.Lock()
 
     def answer_next(self, answer: dict[str, Any] | str) -> None:
@@ -118,19 +101,19 @@ class FakeGemini:
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._answer)
 
-    def _answer(self, request: httpx.Request) -> httpx.Response:  # noqa: PLR0911
+    def _answer(self, request: httpx.Request) -> httpx.Response:
         url = request.url
-        if url.host != HOST:
+        if url.host != gemini_constants().host:
             return _error(404, "NOT_FOUND", f"Unknown host {url.host}")
         path = url.path
         if path.startswith("/upload/") and "upload_id" in parse_qs(url.query.decode()):
             return self._chunk(request)
         key = request.headers.get("x-goog-api-key")
-        if key not in (FAKE_KEY, FAKE_KEY_2):
+        if key not in (gemini_constants().fake_key, gemini_constants().fake_key_2):
             return _error(*_BAD_KEY)
         if path.endswith(":generateContent") and request.method == "POST":
             model = path.rsplit("/", 1)[-1].removesuffix(":generateContent")
-            if model not in MODELS:
+            if model not in gemini_constants().models:
                 return _error(
                     404,
                     "NOT_FOUND",
@@ -138,7 +121,7 @@ class FakeGemini:
                     " not supported for generateContent.",
                 )
             with self._lock:
-                self.timeouts.append(request.extensions.get("timeout", {}).get("read"))
+                self.timeouts.append(read_timeout(request))
                 self.keys.append(key)
             return self._generate(model, json.loads(request.content or b"{}"))
         if path.startswith("/upload/") and request.method == "POST":
@@ -173,7 +156,7 @@ class FakeGemini:
                         "finishReason": "STOP",
                     },
                 ],
-                "usageMetadata": USAGE,
+                "usageMetadata": gemini_constants().usage,
             },
         )
 
@@ -191,11 +174,11 @@ class FakeGemini:
         return None
 
     def _start_upload(self, body: dict[str, Any]) -> httpx.Response:
-        upload_id = str(next(self._ids))
+        upload_id = str(self._ids.take())
         with self._lock:
             self._uploads[upload_id] = {"meta": body.get("file", {}), "size": 0}
         upload_url = (
-            f"https://{HOST}/upload/v1beta/files?upload_id={upload_id}"
+            f"https://{gemini_constants().host}/upload/v1beta/files?upload_id={upload_id}"
             "&upload_protocol=resumable"
         )
         return httpx.Response(200, json={}, headers={"x-goog-upload-url": upload_url})
@@ -213,7 +196,7 @@ class FakeGemini:
             meta = upload["meta"]
             self.files[name] = {
                 "name": name,
-                "uri": f"https://{HOST}/v1beta/{name}",
+                "uri": f"https://{gemini_constants().host}/v1beta/{name}",
                 "mimeType": field(meta, "mimeType", "mime_type")
                 or "application/octet-stream",
                 "sizeBytes": str(upload["size"]),

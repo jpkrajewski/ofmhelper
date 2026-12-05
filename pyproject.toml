@@ -7,7 +7,7 @@ requires-python = ">=3.15"
 dependencies = [
     "bgutil-ytdlp-pot-provider==2.0.2",
     "fastapi>=0.143.3",
-    "gallery-dl==1.32.21",
+    "gallery-dl==1.32.22",
     # Not imported directly: Starlette's SessionMiddleware (web/main.py) signs
     # the session cookie with it, and Jinja2Templates (web/templates_config.py)
     # renders every page. Both fail at runtime, not import time, if dropped.
@@ -25,7 +25,7 @@ dependencies = [
     # [curl-cffi]: browser impersonation, which extractors behind Cloudflare
     # demand (PornHub 403s without it: "no impersonate target is available",
     # prod 2026-10-22).
-    "yt-dlp[curl-cffi]>=2026.11.24.232653.dev0",
+    "yt-dlp[curl-cffi]>=2026.12.4.232701.dev0",
     # Ships the JS runtime yt-dlp's "ejs:github" remote component needs
     # (downloaders/generic.py); imported by yt-dlp, never by us.
     "yt-dlp-ejs==0.8.0",
@@ -50,7 +50,7 @@ dependencies = [
     "google-auth>=2.40.0",
     # ofmhelpers/llm/gemini: Google's official Gemini SDK (the free tier
     # takes real video). 2.29.0: the newest release at least two weeks old.
-    "google-genai>=2.29.0",
+    "google-genai==2.34.0",
     # Traces, logs and metrics (OpenTelemetry) to Pydantic Logfire
     # (ofmhelpers/monitoring/telemetry.py): web requests, Postgres, Redis, outbound
     # HTTP (kie.ai, Higgsfield, Instagram, Google) and every RQ job.
@@ -72,6 +72,7 @@ dev = [
     "djlint>=1.36",
     "httpx2>=2.9.1",
     "import-linter==2.16",
+    "libcst==1.9.0",
     "mypy>=2.4.0",
     # Browser for tests/e2e (uv run playwright install chromium).
     "playwright>=1.64.0",
@@ -133,6 +134,19 @@ packages = ["src/ofmhelpers"]
 [tool.mypy]
 python_version = "3.15"
 strict = true
+# Beyond strict, one code per slop gate: a `# type: ignore` must name the code
+# it silences; a match must name every case of what it matches (or say case _);
+# a name read after a loop or branch must be bound on every path; a method that
+# overrides says @override, so renaming the base method breaks every override.
+enable_error_code = [
+    "ignore-without-code",
+    "exhaustive-match",
+    "possibly-undefined",
+    "explicit-override",
+]
+# Pydantic's @computed_field sits on a @property: mypy rejects the pair
+# (python/mypy#14461, a documented limitation in the Pydantic mypy docs).
+disable_error_code = ["prop-decorator"]
 # The code runs only on Linux (Docker, the server); the pre-commit hook may
 # run mypy on a Windows host, where Linux-only modules (fcntl) do not exist.
 platform = "linux"
@@ -140,6 +154,9 @@ platform = "linux"
 # accept at runtime, and several deps ship none at all; neither is a defect in
 # this code.
 ignore_missing_imports = true
+# google-auth leaves its credential and session constructors unannotated; the
+# call sites are typed by the variables they assign.
+untyped_calls_exclude = ["google"]
 # The pre-commit hook checks staged files only (see .pre-commit-config.yaml).
 files = ["src/ofmhelpers"]
 
@@ -152,12 +169,20 @@ venv = ".venv"
 [tool.ruff]
 target-version = "py315"
 line-length = 88
+# semgrep's rule tests: deliberately bad code each rule must find, never linted
+# or reformatted (force-exclude also skips them when a hook names the file).
+extend-exclude = [".semgrep"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
     # Docstrings are forbidden in this repo (CLAUDE.md).
     "D",
+    # They recommend the comprehension the owner banned (code-rules: a for loop
+    # with a typed accumulator); agents obeyed the linter over the rule.
+    "PERF401", "PERF403",
+    "C400", "C401", "C402", "C403", "C404",
 ]
 
 # Annotations these classes read when the class is created: an import they use
@@ -190,7 +215,7 @@ ignore-variadic-names = true
     "S105", "S106", "S107", "S108",  # dummy creds and fake /tmp paths
     "N806",              # `MockClient = ...` locals hold classes
     "PT011", "PT019", "RUF043",
-    "BLE001", "PTH123", "RUF012", "S603", "S607", "SIM117", "FBT002",
+    "BLE001", "PTH123", "RUF012", "S603", "S607", "SIM117",
     "ANN",               # return types are a rule for src/, not for tests
 ]
 # FastAPI reads route signatures when the route is declared: these imports are
@@ -215,6 +240,20 @@ ignore-variadic-names = true
 # Browser-driver scripts embed minified JS in triple-quoted page templates.
 "tests/e2e/test_backlog_pages.py" = ["E501"]
 "tests/e2e/test_notifications_menu.py" = ["E501"]
+# Seeded random.Random draws make a spoof reproducible from its seed; they are
+# not secrets.
+"src/ofmhelpers/media/**" = ["S311"]
+# The one ffmpeg/ffprobe runner: argv is a fixed binary plus our own paths.
+"src/ofmhelpers/media/ffmpeg.py" = ["S603"]
+# The same for the two other fixed-argv runners: a fixed binary plus our own paths.
+"src/ofmhelpers/integrations/ai_providers/fake/provider.py" = ["S603"]
+"src/ofmhelpers/integrations/downloaders/images.py" = ["S603"]
+# yt-dlp has no public API for the KVS real-url helper.
+"src/ofmhelpers/integrations/downloaders/kvs.py" = ["SLF001"]
+# The Higgsfield fake replaces the SDK's own httpx clients, which it names privately.
+"src/ofmhelpers/integrations/ai_providers/higgsfield/fake.py" = ["SLF001"]
+# A fake's request handler is a router: one return per route it answers.
+"src/ofmhelpers/integrations/**/*fake*.py" = ["PLR0911"]
 "src/ofmhelpers/web/dependencies.py" = ["TC001", "TC002"]
 "src/ofmhelpers/web/forms.py" = ["TC001", "TC002"]
 # Same: a once-per-process "already configured" flag.
@@ -243,6 +282,9 @@ ignore-variadic-names = true
     "S607",  # fixed-argv subprocess, never shell
 ]
 "alembic/**" = ["INP001", "ANN"]
+# The rest-api skill's doc builder (skills are the main session's to edit):
+# its pairwise loop waits for that edit.
+".claude/skills/rest-api/build.py" = ["TID251"]
 # Claude Code hooks: standalone scripts the harness runs.
 ".claude/**" = [
     "INP001",
@@ -257,7 +299,9 @@ ban-relative-imports = "all"
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 # Owner 2026-11-13: one way to hold data. A class of fields is a Pydantic model.
-"dataclasses".msg = "Use a Pydantic model: class X(BaseModel, frozen=True)."
+"dataclasses".msg = "Use a Pydantic model: class X(BaseModel): model_config = ConfigDict(frozen=True)."
+# Owner bans itertools (code-rules): chains of pairwise/groupby/islice read as puzzles.
+"itertools".msg = "An explicit for loop with a typed accumulator (Go style); owner bans itertools."
 
 [tool.ruff.format]
 docstring-code-format = true
@@ -266,6 +310,7 @@ docstring-code-format = true
 # Only tests/: without it pytest walks the whole checkout (uploads/,
 # downloads/, kieai_out/ ...) over the Docker bind mount -- 35 s per run.
 testpaths = ["tests"]
+pythonpath = ["scripts", ".claude/hooks"]
 # Applied by folder in tests/conftest.py (tests/<kind>/); `live`, `slow`
 # and `snapshot` are set per test.
 markers = [
@@ -290,6 +335,10 @@ addopts = [
     "--disable-socket",
     "--allow-unix-socket",
     "--allow-hosts=127.0.0.1,localhost,::1,postgres-test,redis-test",
+]
+filterwarnings = [
+    "error",
+    "ignore:This process \\(pid=\\d+\\) is multi-threaded, use of fork\\(\\) may lead to deadlocks in the child.:DeprecationWarning",
 ]
 
 # HTML/Jinja templates: `djlint src/ofmhelpers/web/templates --lint`.

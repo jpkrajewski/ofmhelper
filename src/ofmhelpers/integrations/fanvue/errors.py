@@ -1,6 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
-from ofmhelpers.integrations.chat_source import ChatSourceError
+from ofmhelpers.integrations.errors import ChatSourceError
 
 
 class FanvueError(ChatSourceError): ...

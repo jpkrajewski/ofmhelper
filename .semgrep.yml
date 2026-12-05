@@ -4,32 +4,84 @@ rules:
     paths:
       include: ["*.py"]
     severity: ERROR
-    message: >-
+    message: |
       model_copy(update=...) is banned. Use object.x = value instead, it is more clear to the reader.
       If you get a frozen error, ask yourself: why do we modify an object that is frozen? Should it be frozen?
       If not, maybe we should return a single value? Maybe it should be mutable: what is the blast radius?
       Choose the correct data type.
+      Why: update= takes a dict of field names that mypy cannot check and Pydantic does not validate (its docs: "the values are not validated"), so a typo or a wrong type lands in the object silently.
+      Typed-language standard: C#/Java: a mutable object is changed by assigning its typed property; an immutable record is rebuilt through its typed constructor, never patched through a map of strings.
+      Bad:  job = job.model_copy(update={"status": JobStatus.DONE})
+      Good: job.status = JobStatus.DONE
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: typed property assignment / typed record constructor
+      references:
+        - https://docs.pydantic.dev/latest/concepts/models/#model-copy
     pattern-regex: '\.model_copy\((?:[^()]|\([^()]*\))*?\bupdate\s*='
 
   - id: no-object-type
-    languages: [generic]
+    languages: [python]
     paths:
       include: ["*.py"]
     severity: ERROR
-    message: >-
+    message: |
       ": object" is a banned type. The application must use explicit types. The app has been running for
       half a year: check the logs, read the documentation, probe the external services. Typing is required.
-    pattern-regex: '(?::|->)[ \t]*object\b'
+      Why: object accepts everything and allows nothing, so the code narrows it again with isinstance or casts; the real shape is never written down.
+      Typed-language standard: Java code typed Object fails review; TS unknown must be narrowed before use; Rust has no top type.
+      Bad:  def handle(payload: object) -> object:
+      Good: def handle(payload: WebhookEvent) -> Handled:
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: the concrete type (no top type)
+      references:
+        - https://mypy.readthedocs.io/en/stable/dynamic_typing.html#object-vs-any
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: "def $F(..., $P: $TYPE, ...): ..."
+              - pattern: "def $F(..., *$P: $TYPE, ...): ..."
+              - pattern: "def $F(..., **$P: $TYPE, ...): ..."
+          - metavariable-regex:
+              metavariable: $TYPE
+              regex: ^object\b
+          - focus-metavariable: $TYPE
+      - patterns:
+          - pattern: "def $F(...) -> $TYPE: ..."
+          - metavariable-regex:
+              metavariable: $TYPE
+              regex: ^object\b
+          - focus-metavariable: $TYPE
+      - pattern: "$X: object"
+      - pattern: "$X: object = $V"
+      - pattern: "$X: object | $OTHER"
+      - pattern: "$X: object | $OTHER = $V"
 
   - id: no-protocol
     languages: [generic]
     paths:
       include: ["*.py"]
     severity: ERROR
-    message: >-
+    message: |
       "Protocol" is banned. Use ABC and define a base class that is inherited, for more clarity.
       We always use ABC for repo consistency and to define a clear interface that must be shared
       by all services/providers.
+      Why: a Protocol is matched by shape, so nothing in the implementing class says which contract it fulfils; an ABC is named at the class and refuses to build while a method is missing.
+      Typed-language standard: Java/C# "class X implements Interface", Rust "impl Trait for X": the contract is declared at the implementation.
+      Bad:  class Storage(Protocol):  def save(self, path: Path) -> Saved: ...
+      Good: class Storage(ABC):  @abstractmethod  def save(self, path: Path) -> Saved: ...   and   class DriveStorage(Storage):
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: nominal interface declared at the implementation
+      references:
+        - https://docs.python.org/3/library/abc.html
     pattern-regex: '\bclass[ \t]+\w+\([^)]*\bProtocol\b|\bimport\b[^\n]*\bProtocol\b'
 
   - id: no-frozen-class-keyword
@@ -37,7 +89,720 @@ rules:
     paths:
       include: ["*.py"]
     severity: ERROR
-    message: >-
+    message: |
       "(BaseModel, frozen=True)" is banned. Use model_config = ConfigDict(frozen=True) for more clarity.
       If the class is a service, define a normal class with __init__ instead.
+      Why: one place for a model's settings: a reader looks at model_config and sees all of them.
+      Typed-language standard: Kotlin data class with val / C# record: immutability is declared once, in the type's body.
+      Bad:  class Price(BaseModel, frozen=True):
+      Good: class Price(BaseModel):  model_config = ConfigDict(frozen=True)
+    metadata:
+      category: readability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: immutability declared in the type body (record, data class)
+      references:
+        - https://docs.pydantic.dev/latest/concepts/config/
     pattern-regex: '\bclass[ \t]+\w+\([^)]*\bfrozen[ \t]*=[ \t]*True'
+
+  - id: no-compose-constructor
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: |
+      Services take ready-built parts in __init__ only (constructor injection, built in web/dependencies.py
+      or the job entry). No compose or alternate constructors.
+      Why: a compose classmethod builds its own dependencies, so tests cannot hand in a fake and the object graph is spread over every class.
+      Typed-language standard: constructor injection from one composition root (Spring, ASP.NET Core).
+      Bad:  @classmethod  def compose(cls) -> Uploader: return cls(DriveClient())
+      Good: Uploader(drive=drive)   built in web/dependencies.py or the job entry
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: constructor injection from a composition root
+      references:
+        - https://blog.ploeh.dk/2011/07/28/CompositionRoot/
+    pattern-regex: '@classmethod\s*\n\s*def\s+compose\b'
+
+  - id: no-dynamic-import
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: |
+      Dynamic imports (importlib) are banned: use ordinary top-level imports everywhere. For different
+      providers use base.py with ProviderBase(ABC) that other providers implement; for the registry use
+      registry.py with the factory pattern and explicitly mapped providers. Use pathlib for filesystem paths.
+      The application knows its dependencies at development time, so there is little reason to discover
+      them at runtime. Explicit imports make the architecture easier to understand, test, maintain and refactor.
+      Typed-language standard: Go, Rust and Java imports are static and resolved at compile time.
+      Bad:  module = importlib.import_module(f"ofmhelpers.integrations.{name}.provider")
+      Good: from ofmhelpers.integrations.kie.provider import KieProvider   and   MappingProxyType({ProviderType.KIE: KieProvider}) in registry.py
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: static imports resolved at compile time
+      references:
+        - https://docs.python.org/3/reference/import.html
+    pattern-regex: '\bimportlib\b|\b__import__\s*\('
+
+  - id: no-register-decorator
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: |
+      Registration decorators (@register_provider, @register_llm) are banned. For different providers use
+      base.py with ProviderBase(ABC) that other providers implement; for the registry use registry.py with
+      the factory pattern and explicitly mapped providers.
+      Why: a decorator fills a global table as a side effect of importing the module, so what is registered depends on what happened to be imported.
+      Typed-language standard: DI containers configured in one composition root (Spring @Configuration, ASP.NET Core services.Add...).
+      Bad:  @register_provider  class KieProvider(ProviderBase):
+      Good: class ProviderFactory:  def __init__(self) -> None: self._classes = MappingProxyType({ProviderType.KIE: KieProvider})
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: explicit registry in the composition root
+      references:
+        - https://blog.ploeh.dk/2010/02/03/ServiceLocatorisanAnti-Pattern
+    pattern-regex: '^\s*@register_\w+'
+
+  - id: closed-set-is-strenum
+    languages: [generic]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A closed set of values is a StrEnum (owner 2026-12-01: 'why this isnt enum???'). Define one
+      StrEnum in the lowest module that owns the set and use its members at every call site; a
+      single-value Literal tag of a discriminated union stays.
+      Why: a Literal of strings is retyped at every signature that carries it; a StrEnum is one named type the code imports.
+      Typed-language standard: Rust/Kotlin/Java enum + exhaustive match/when/switch.
+      Bad:  kind: Literal["image", "video"]
+      Good: class MediaKind(StrEnum):  IMAGE = "image"  VIDEO = "video"   and   kind: MediaKind
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: enum + exhaustive match
+      references:
+        - https://docs.python.org/3/library/enum.html#enum.StrEnum
+    pattern-regex: '\bLiteral\[\s*(?:"[^"\n]*"|''[^''\n]*'')\s*,\s*(?:"|'')'
+
+  - id: no-boolean-trap-noqa
+    languages: [generic]
+    paths:
+      include: ["*.py"]
+    severity: ERROR
+    message: |
+      Positional boolean parameters are banned: make the flag keyword-only (`*, flag: bool`).
+      Silencing FBT001/FBT002/FBT003 is not allowed.
+      https://docs.astral.sh/ruff/rules/boolean-type-hint-positional-argument/
+      https://docs.astral.sh/ruff/rules/boolean-default-value-positional-argument/
+      Why: export(path, True) does not say what True means; the reader opens the definition.
+      Typed-language standard: Swift and Kotlin named arguments; C# named arguments for bool parameters.
+      Bad:  def export(path: Path, overwrite: bool) -> None:   called as   export(path, True)
+      Good: def export(path: Path, *, overwrite: bool) -> None:   called as   export(path, overwrite=True)
+    metadata:
+      category: readability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: named arguments
+      references:
+        - https://docs.astral.sh/ruff/rules/boolean-type-hint-positional-argument/
+        - https://docs.astral.sh/ruff/rules/boolean-default-value-positional-argument/
+    pattern-regex: '(?i)#\s*(?:ruff:\s*)?noqa\s*:[^\n]*\bFBT00[123]\b'
+
+  - id: mutable-literal-default
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A model field defaults to a literal [] or {}: the repo rule is Field(default_factory=...), so every default is built the same visible way and a plain class copying the pattern does not share one list between instances.
+      Why: mutable shared defaults are Python's classic aliasing bug; Pydantic happens to copy them, a dataclass or plain class does not, and agents copy the pattern into both.
+      Typed-language standard: Rust Default / Kotlin listOf(): each instance gets its own value from a constructor.
+      Do instead: Field(default_factory=list) / Field(default_factory=dict), or a tuple for a fixed default.
+      Bad:  urls: list[str] = []
+      Good: urls: list[str] = Field(default_factory=list)
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: per-instance default constructor (Rust Default)
+      references:
+        - https://docs.pydantic.dev/latest/concepts/fields/#default-values
+    patterns:
+      - pattern-inside: |
+          class $C(...):
+              ...
+      - pattern-not-inside: |
+          def $M(...):
+              ...
+      - pattern-either:
+          - pattern: "$F: $T = []"
+          - pattern: "$F: $T = {}"
+
+  - id: dict-bag-return
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A function returns a dict of named values: callers then dig with ["key"] and .get("key", default), each guessing the schema.
+      Why: the return type is the contract; dict[str, Any] says nothing (layers.md: functions return a model or a plain value).
+      Typed-language standard: return a struct/record (Rust struct, Java record, TS interface).
+      Do instead: return a Pydantic model; a lookup table known only at run time is MappingProxyType[str, Model].
+      Bad:  def stats(self) -> dict[str, Any]: return {"done": done, "failed": failed}
+      Good: class JobStats(BaseModel): done: int; failed: int  /  def stats(self) -> JobStats: return JobStats(done=done, failed=failed)
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: struct / record return type
+      references:
+        - https://docs.pydantic.dev/latest/concepts/models/
+    patterns:
+      - pattern-either:
+          - pattern: "def $F(...) -> dict[str, Any]: ..."
+          - pattern: "def $F(...) -> dict[str, object]: ..."
+      - pattern-not: |
+          @model_serializer
+          def $F(...) -> $R: ...
+      - pattern-not: |
+          @model_serializer(...)
+          def $F(...) -> $R: ...
+
+  - id: swallowed-exception
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      An exception is caught and dropped: the caller gets a normal-looking value and nobody can see why it is wrong.
+      Why: a failure that leaves no log line and no span cannot be debugged (CLAUDE.md "NOTHING FAILS SILENTLY"); Effective Java Item 77 "Don't ignore exceptions"; Rust marks Result #[must_use] so an unhandled error does not compile.
+      Typed-language standard: Rust Result<T, E> / Java checked exceptions: the error is a typed value the caller must handle.
+      Do instead: let it raise (run_job and the route record it), or catch the narrow type, log it with exc_info=True and raise the module's own error from errors.py. "Not found" is a value (return None from a lookup that says so), never an error turned into None.
+      Bad:  try: data = client.fetch(key)  /  except ClientError: return None
+      Good: try: data = client.fetch(key)  /  except ClientError as error: logger.warning("fetch %s failed", key, exc_info=True); raise FetchFailed(key) from error
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: Rust Result<T, E> with #[must_use]; Java checked exceptions
+      references:
+        - https://doc.rust-lang.org/std/result/
+        - https://www.informit.com/store/effective-java-9780134686059
+    patterns:
+      - pattern-not-regex: '#\s*silent:'
+      - pattern-either:
+        - pattern: |
+            try:
+                ...
+            except $E:
+                pass
+        - pattern: |
+            try:
+                ...
+            except $E as $N:
+                pass
+        - pattern: |
+            try:
+                ...
+            except $E:
+                return None
+        - pattern: |
+            try:
+                ...
+            except $E as $N:
+                return None
+        - pattern: |
+            try:
+                ...
+            except $E:
+                return
+        - pattern: |
+            try:
+                ...
+            except $E:
+                continue
+        - pattern: |
+            try:
+                ...
+            except $E as $N:
+                continue
+        - pattern: |
+            try:
+                ...
+            except $E:
+                return []
+        - pattern: |
+            try:
+                ...
+            except $E:
+                return {}
+        - pattern: |
+            try:
+                ...
+            except $E:
+                return False
+
+  - id: isinstance-ladder
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      Behaviour is chosen by an if/elif isinstance chain: every new type means finding and editing every ladder, and a forgotten one silently falls through.
+      Why: Fowler "Replace Conditional with Polymorphism"; open/closed principle.
+      Typed-language standard: a sealed interface + exhaustive pattern match (Java 21 sealed + switch, Kotlin sealed + when, Rust enum + match), or a method on the interface.
+      Do instead: an abstract method on the ABC each type implements; for data variants a discriminated union + match + assert_never.
+      Bad:  if isinstance(x, Image): ... elif isinstance(x, Video): ... elif isinstance(x, Audio): ...
+      Good: x.render()   with   class Media(ABC): @abstractmethod def render(self) -> Rendered: ...
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: MEDIUM
+      typed_equivalent: sealed interface + exhaustive match / polymorphic method
+      references:
+        - https://refactoring.guru/replace-conditional-with-polymorphism
+    pattern: |
+      if isinstance($X, $A):
+          ...
+      elif isinstance($X, $B):
+          ...
+      elif isinstance($X, $C):
+          ...
+
+  - id: dynamic-attribute
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      An attribute is reached through a string (setattr, getattr with a default, __table__.c[name], globals(), locals()): the type checker cannot follow it, renames break it at run time.
+      Why: BRAIN 2026-11-22 (owner: "do you see your antipatterns"): every string-keyed lookup is the same bug as getattr.
+      Typed-language standard: no reflection; Java/C# code that uses reflection for business logic fails review.
+      Do instead: assign the field (obj.field = value), pass the ORM column itself (JobRow.status), or a typed method per field.
+      Bad:  setattr(row, name, value)   /   JobRow.__table__.c[column]
+      Good: row.status = status   /   select(JobRow.status)
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: no reflection
+      references:
+        - https://docs.sqlalchemy.org/en/20/orm/queryguide/select.html
+    pattern-either:
+      - pattern: getattr($O, $N, $D)
+      - pattern: $X.__table__.c[$N]
+      - pattern: globals()
+      - pattern: locals()
+
+  - id: constant-rebound
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A value of the module's constants model is copied into a module-level name (THUMB_KEY = clone_links_constants().thumb_key): the constants file is bypassed and the loose uppercase name it replaced is back (code-rules: "This is just cheating").
+      Why: two names for one value; a reader finds the alias, not the owner, and the next agent copies the alias; Fowler "Inline Variable" for a name that adds nothing.
+      Typed-language standard: Java/C# read the static member where it is used (Limits.THUMB_KEY); nobody re-declares it per file.
+      Do instead: read the field where it is needed: clone_links_constants().thumb_key at the use (the accessor is cached), or take the constants model as one parameter.
+      Bad:  THUMB_KEY = clone_links_constants().thumb_key
+      Good: job.files[clone_links_constants().thumb_key]
+    metadata:
+      category: readability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: the static member read at its use
+      references:
+        - https://refactoring.com/catalog/inlineVariable.html
+    patterns:
+      - pattern-either:
+          - pattern: $X = $F().$Y
+          - pattern: "$X: $T = $F().$Y"
+      - pattern-not-inside: |
+          def $D(...):
+              ...
+      - pattern-not-inside: |
+          class $C:
+              ...
+      - metavariable-regex:
+          metavariable: $F
+          regex: (?i).*constants$
+
+  - id: import-time-call
+    languages: [generic]
+    paths:
+      include: ["src/**/*.py"]
+      exclude: ["**/constants.py"]
+    severity: ERROR
+    message: |
+      A call runs when the module is imported (a bare statement at module level): importing the module now changes the process (logging configured, a registry filled, a global table patched), so what the program does depends on which modules happened to be imported, and in what order (code-rules: "import-time side effects ... are forbidden").
+      Why: Python has no difference between loading a module and running it (Ben Kuhn, "Don't run code at import time"); Instagram's strict modules forbid import side effects so any module can be imported anywhere, in tests too, without changing anything.
+      Typed-language standard: Java/C#/Go/Rust run nothing on import; work starts in main() or the composition root (ASP.NET Program.cs, Spring @Configuration).
+      Do instead: do it where the process starts: the composition root (web/main.py create_app(), background/worker.py main()) or a constructor that is called there; a module only defines names. A route's own router being filled (@router.get, add_job_routes(router, ...)) is declaration and stays.
+      Bad:  configure_logging()   /   mimetypes.add_type("image/webp", ".webp")   /   store.register_runner(run_job)
+      Good: def create_app() -> FastAPI:  configure_logging(); app = FastAPI(...); return app
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: nothing runs on import; work starts in main / the composition root
+      references:
+        - https://www.benkuhn.net/importtime/
+        - https://instagram-engineering.com/python-at-scale-strict-modules-c0bb9245c834
+        - https://fastapi.tiangolo.com/advanced/events/
+    pattern-regex: '(?m)^(?!(?:if|elif|while|for|with|assert|return|del|raise|not|await|yield|lambda|match|case|type|router\.)\b)[A-Za-z_][\w.]*\((?!\s*router\b)'
+
+  - id: queue-call-in-route
+    languages: [python]
+    paths:
+      include: ["src/ofmhelpers/web/**/*.py"]
+    severity: ERROR
+    message: |
+      A route puts work on a queue itself (enqueue, JobQueue, .put): the route now decides what runs, where and how often, and no job row, idempotency check or recovery entry comes with it (routers.md: "The route body makes no queue call").
+      Why: Cosmic Python's service layer: an entrypoint only translates the request and calls one use case; Fowler "Service Layer": the application's operations live behind one boundary so every entry (page, API, sweep) starts work the same way.
+      Typed-language standard: ASP.NET / Spring controllers call an application service; the service owns the message bus.
+      Do instead: one call into features/<page>/ that starts the work (start_job, or the feature's own submit); a dependency may hand the queue to the feature (video_tools/trials.py _encodes).
+      Bad:  @router.post("/run")  def run(...): JobQueue(name=QueueName.MEDIA).put(run_media, form.url)
+      Good: @router.post("/run", status_code=202)  def run(form: ..., media: Media) -> Started: return media.start(form)
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: controller -> application service; the service owns the queue
+      references:
+        - https://www.cosmicpython.com/book/chapter_04_service_layer.html
+        - https://martinfowler.com/eaaCatalog/serviceLayer.html
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              @$R.$V(...)
+              def $F(...):
+                  ...
+          - pattern-inside: |
+              @$R.$V(...)
+              async def $F(...):
+                  ...
+      - metavariable-regex:
+          metavariable: $V
+          regex: ^(get|post|put|patch|delete|api_route)$
+      - pattern-either:
+          - pattern: $Q.enqueue(...)
+          - pattern: $Q.enqueue_to(...)
+          - pattern: $Q.enqueue_call(...)
+          - pattern: $Q.put(...)
+          - pattern: $Q.put_once(...)
+          - pattern: enqueue(...)
+          - pattern: enqueue_to(...)
+          - pattern: JobQueue(...)
+      - pattern-not: $R.$V(...)
+
+  - id: request-body-read-in-route
+    languages: [python]
+    paths:
+      include: ["src/ofmhelpers/web/**/*.py"]
+      exclude: ["src/ofmhelpers/web/routers/webhooks.py"]
+    severity: ERROR
+    message: |
+      A route reads the raw request body itself (await request.form() / .json() / .body()): FastAPI does not validate, convert or document what it reads, so junk input reaches the code as a bare dict and the OpenAPI spec says the route takes nothing (routers.md: "Never request.form() / request.json() in a route body").
+      Why: FastAPI's docs ("Using the Request Directly"): data read from the Request is not validated, converted or documented; the typed parameter is the contract. "Parse, don't validate": the edge turns input into a type once.
+      Typed-language standard: ASP.NET [FromForm]/[FromBody] model binding, Spring @RequestBody with a DTO: the controller receives a typed object, never the raw stream.
+      Do instead: a typed parameter: Annotated[XSubmission, Form()] or a body model; a form whose fields come from data (/ai/run) is read in a dependency function, never in the route; a webhook that checks a signature over the raw bytes lives in web/routers/webhooks.py.
+      Bad:  @router.post("/keys")  async def save(request: Request) -> Response: form = await request.form()
+      Good: @router.post("/keys")  def save(form: Annotated[KeysSubmission, Form()], service: Account) -> Response: return service.save(form)
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: model binding to a typed DTO (ASP.NET [FromBody], Spring @RequestBody)
+      references:
+        - https://fastapi.tiangolo.com/advanced/using-request-directly/
+        - https://fastapi.tiangolo.com/tutorial/request-form-models/
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              @$R.$V(...)
+              def $F(..., $REQ: Request, ...):
+                  ...
+          - pattern-inside: |
+              @$R.$V(...)
+              async def $F(..., $REQ: Request, ...):
+                  ...
+      - metavariable-regex:
+          metavariable: $V
+          regex: ^(get|post|put|patch|delete|api_route)$
+      - pattern-either:
+          - pattern: $REQ.form()
+          - pattern: $REQ.json()
+          - pattern: $REQ.body()
+
+  - id: exception-text-in-response
+    languages: [python]
+    paths:
+      include: ["src/ofmhelpers/web/**/*.py"]
+    severity: ERROR
+    message: |
+      A caught exception's own text is sent to the browser (HTTPException(detail=str(exc)), an f-string of it, a JSONResponse built from it): whatever a library, a provider or the vault wrote (paths, hosts, key names, SQL) reaches the person, and each route translates errors by hand (routers.md: "Never `detail=str(exc)` of an outside service's error" and "A feature's refusal: one row in web/exceptions.py REFUSALS, no try/except per route"; rest-api [177]: no raw exception text in a response).
+      Why: CWE-209 "Generation of Error Message Containing Sensitive Information"; OWASP Improper Error Handling / Top 10 2025 A10: log the detail on the server, answer a fixed sentence.
+      Typed-language standard: ASP.NET ProblemDetails / Spring @ControllerAdvice: one handler maps typed exceptions to answers; controllers never format exception text.
+      Do instead: a feature error worded for the person, mapped once in web/exceptions.py REFUSALS (status per class); anything else lets it raise to exceptions.unhandled, which logs it with the trace and answers "Something went wrong".
+      Bad:  except AssetRefusedError as exc: raise HTTPException(status_code=400, detail=str(exc)) from None
+      Good: REFUSALS = frozendict({AssetRefusedError: 400, ...})   and the route just calls the feature
+    metadata:
+      category: security
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: one exception-to-response mapper (ASP.NET ProblemDetails, Spring @ControllerAdvice)
+      references:
+        - https://cwe.mitre.org/data/definitions/209.html
+        - https://owasp.org/www-community/Improper_Error_Handling
+        - https://owasp.org/Top10/2025/A10_2025-Mishandling_of_Exceptional_Conditions/
+    pattern-either:
+      - pattern: HTTPException(..., detail=str($E), ...)
+      - pattern: HTTPException($S, str($E), ...)
+      - patterns:
+          - pattern-inside: |
+              try:
+                  ...
+              except $T as $E:
+                  ...
+          - pattern-either:
+              - pattern: HTTPException(..., detail=f"...{$E}...", ...)
+              - pattern: HTTPException($S, f"...{$E}...", ...)
+              - pattern: HTTPException(..., detail=repr($E), ...)
+              - pattern: HTTPException(..., detail=$E.args[0], ...)
+              - pattern: 'JSONResponse({..., "detail": str($E), ...}, ...)'
+              - pattern: 'JSONResponse({..., "detail": repr($E), ...}, ...)'
+
+  - id: not-in-subquery
+    languages: [python]
+    paths:
+      include: ["src/**/*.py", "alembic/**/*.py"]
+    severity: ERROR
+    message: |
+      NOT IN over a subquery: one NULL in the subquery's column makes the whole condition unknown, so the query silently returns no rows, and PostgreSQL cannot plan it as an anti-join (database.md: "No NOT IN (subquery); use NOT EXISTS").
+      Why: PostgreSQL wiki "Don't Do This": "Don't use NOT IN" (NULL handling, and NOT IN (SELECT ...) is not optimized into an anti-join).
+      Typed-language standard: the SQL standard's NOT EXISTS / LEFT JOIN ... IS NULL anti-join, what every ORM's "none" filter (SQLAlchemy ~exists(), Django ~Exists()) generates.
+      Do instead: ~exists().where(Child.parent_id == Parent.id) (SQLAlchemy), or NOT EXISTS (SELECT 1 FROM ... WHERE ...) in text(); .not_in() of a Python list of known values stays.
+      Bad:  select(DeviceRow).where(DeviceRow.id.not_in(select(LinkRow.device_id)))
+      Good: select(DeviceRow).where(~exists().where(LinkRow.device_id == DeviceRow.id))
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: NOT EXISTS anti-join
+      references:
+        - https://wiki.postgresql.org/wiki/Don%27t_Do_This#Don.27t_use_NOT_IN
+        - https://docs.sqlalchemy.org/en/20/core/sqlelement.html#sqlalchemy.sql.expression.exists
+    pattern-either:
+      - pattern: $C.not_in(<... select(...) ...>)
+      - pattern: $C.notin_(<... select(...) ...>)
+      - pattern: $C.not_in($Q.subquery(...))
+      - pattern: $C.notin_($Q.subquery(...))
+      - pattern: $C.not_in($Q.scalar_subquery(...))
+      - pattern: $C.notin_($Q.scalar_subquery(...))
+      - pattern: ~$C.in_(<... select(...) ...>)
+      - patterns:
+          - pattern-either:
+              - pattern: text($S, ...)
+              - pattern: $M.text($S, ...)
+          - metavariable-regex:
+              metavariable: $S
+              regex: (?is).*\bnot\s+in\s*\(\s*select\b.*
+
+  - id: column-type
+    languages: [python]
+    paths:
+      include: ["src/ofmhelpers/db/**/*.py", "alembic/**/*.py"]
+    severity: ERROR
+    message: |
+      A column type PostgreSQL warns against: a DateTime without timezone=True (timestamp without time zone) or a Float for money (cost, price, usd, amount, balance, credit) (database.md "Types": timestamptz, numeric for money, never float).
+      Why: PostgreSQL wiki "Don't Do This": "Don't use timestamp (without time zone)": it stores a wall-clock reading with no zone, so the same value means different moments on dev, prod and in Python's datetime; "Don't use float for money": binary floats cannot hold 0.10, sums drift by cents.
+      Typed-language standard: Java Instant / OffsetDateTime and BigDecimal; C# DateTimeOffset and decimal; Rust chrono DateTime<Utc> and rust_decimal.
+      Do instead: mapped_column(DateTime(timezone=True)) with Mapped[datetime] (aware, UTC); money as mapped_column(Numeric(12, 4)) with Mapped[Decimal] (jobs.cost_usd).
+      Bad:  seen_at: Mapped[datetime] = mapped_column(DateTime)   /   cost_usd: Mapped[float] = mapped_column(Float)
+      Good: seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))   /   cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: Instant/DateTimeOffset and BigDecimal/decimal
+      references:
+        - https://wiki.postgresql.org/wiki/Don%27t_Do_This#Don.27t_use_timestamp_.28without_time_zone.29
+        - https://wiki.postgresql.org/wiki/Don%27t_Do_This#Don.27t_use_money
+        - https://docs.sqlalchemy.org/en/20/core/type_basics.html#sqlalchemy.types.DateTime
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: DateTime(...)
+              - pattern: $M.DateTime(...)
+              - pattern: mapped_column(..., DateTime, ...)
+              - pattern: Column(..., DateTime, ...)
+              - pattern: $X.Column(..., $M.DateTime, ...)
+          - pattern-not: DateTime(..., timezone=True, ...)
+          - pattern-not: $M.DateTime(..., timezone=True, ...)
+      - patterns:
+          - pattern-either:
+              - pattern: "$C: $T = mapped_column(..., Float, ...)"
+              - pattern: "$C: $T = mapped_column(..., Float(...), ...)"
+              - pattern: $X.Column("$C", $M.Float, ...)
+              - pattern: $X.Column("$C", $M.Float(...), ...)
+              - pattern: Column("$C", Float, ...)
+              - pattern: Column("$C", Float(...), ...)
+          - metavariable-regex:
+              metavariable: $C
+              regex: (?i)^(.*_)?(cost|costs|price|prices|usd|eur|amount|balance|credit|credits|money|fee|fees|spend|revenue|payout)(_.*)?$
+
+  - id: foreign-key-without-ondelete
+    languages: [python]
+    paths:
+      include: ["src/ofmhelpers/db/**/*.py", "alembic/**/*.py"]
+    severity: ERROR
+    message: |
+      A foreign key without ondelete=: what happens to these rows when the parent goes was never decided, so PostgreSQL's default (NO ACTION) answers for us, as an IntegrityError on a delete nobody planned for, or orphans when code deletes children by hand (database.md: "Every relation is a foreign key with a chosen ON DELETE").
+      Why: the relation's lifetime is part of the schema; SQLAlchemy's docs: database-level ON DELETE is the reliable place, the ORM's cascade only covers objects it has loaded.
+      Typed-language standard: JPA @OnDelete / EF Core OnDelete(DeleteBehavior.X) are declared on every relationship in reviewed code.
+      Do instead: ForeignKey("users.id", ondelete="RESTRICT") for an owner that must not vanish (this repo's users), "CASCADE" for rows that are part of their parent, "SET NULL" for a reference that may outlive it; the same on sa.ForeignKeyConstraint / op.create_foreign_key in the revision.
+      Bad:  device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"))
+      Good: device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: delete behaviour declared on every relationship (EF Core OnDelete, JPA @OnDelete)
+      references:
+        - https://docs.sqlalchemy.org/en/20/core/constraints.html#on-update-on-delete
+        - https://www.postgresql.org/docs/current/ddl-constraints.html#DDL-CONSTRAINTS-FK
+    patterns:
+      - pattern-either:
+          - pattern: ForeignKey(...)
+          - pattern: $M.ForeignKey(...)
+          - pattern: ForeignKeyConstraint(...)
+          - pattern: $M.ForeignKeyConstraint(...)
+          - pattern: op.create_foreign_key(...)
+      - pattern-not: $F(..., ondelete=$D, ...)
+      - pattern-not: $M.$F(..., ondelete=$D, ...)
+
+  - id: job-argument-not-json-safe
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+    severity: ERROR
+    message: |
+      A queued job gets a Path or a model dump that is not JSON-safe (Path(...), x.model_dump() without mode="json"): RQ pickles it into Redis, so the job now depends on the class layout of the code that queued it, a deploy in between breaks the unpickle, and the stored params are not what a replay can read back (jobs.md: "Arguments are small and JSON-safe: ids and plain values, str(path) not Path, never a model instance").
+      Why: Celery and RQ guidance: pass the primary key and plain values, load the rest inside the task; a pickled object is a copy that is stale by the time the worker runs and breaks across releases.
+      Typed-language standard: message contracts are serialised DTOs (protobuf, JSON schema) of primitives and ids, never live objects (Sidekiq: "arguments must be simple JSON datatypes").
+      Do instead: str(path); job.model_dump(mode="json") (or the id, and load the row in the job); the job builds its model again with Model.model_validate(params).
+      Bad:  queue.put(run_cut, Path(upload))   /   enqueue(run_job, job.model_dump(), job_id)
+      Good: queue.put(run_cut, str(upload))   /   enqueue(run_job, job.model_dump(mode="json"), job_id)
+    metadata:
+      category: correctness
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: message DTOs of primitives and ids (protobuf / JSON schema)
+      references:
+        - https://python-rq.org/docs/jobs/
+        - https://docs.celeryq.dev/en/main/userguide/tasks.html#database-transactions
+        - https://github.com/sidekiq/sidekiq/wiki/Best-Practices
+        - https://docs.pydantic.dev/latest/concepts/serialization/#python-mode
+    patterns:
+      - pattern-either:
+          - pattern: $Q.$M(..., Path(...), ...)
+          - pattern: $Q.$M(..., $K=Path(...), ...)
+          - pattern: "$Q.$M(..., {..., $D: Path(...), ...}, ...)"
+          - pattern: $Q.$M(..., $X.model_dump(...), ...)
+          - pattern: $Q.$M(..., $K=$X.model_dump(...), ...)
+          - pattern: $M(..., Path(...), ...)
+          - pattern: $M(..., $K=Path(...), ...)
+          - pattern: "$M(..., {..., $D: Path(...), ...}, ...)"
+          - pattern: $M(..., $X.model_dump(...), ...)
+          - pattern: $M(..., $K=$X.model_dump(...), ...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(enqueue|enqueue_to|enqueue_call|enqueue_at|enqueue_in|put|put_once|start_job)$
+      - pattern-not: $Q.$M(..., $X.model_dump(..., mode="json", ...), ...)
+      - pattern-not: $M(..., $X.model_dump(..., mode="json", ...), ...)
+      - pattern-not: $Q.$M(..., $K=$X.model_dump(..., mode="json", ...), ...)
+      - pattern-not: $M(..., $K=$X.model_dump(..., mode="json", ...), ...)
+
+  - id: environ-outside-config
+    languages: [python]
+    paths:
+      include: ["src/**/*.py"]
+      exclude: ["src/ofmhelpers/config/**"]
+    severity: ERROR
+    message: |
+      An environment variable is read outside config/ (os.environ, os.getenv): the setting has no type, no default in one place, no validation at startup, and nobody can list what the app reads (runtime.md factor 3: "an environment variable read through config/settings.py").
+      Why: The Twelve-Factor App, III Config: config is strictly separated from code; one typed settings layer (pydantic-settings) validates every value when the process starts instead of failing at the first request that reads it.
+      Typed-language standard: ASP.NET IOptions<T> / Spring @ConfigurationProperties: env vars are bound once to a typed class and injected.
+      Do instead: a field on the module's settings group in config/settings.py (env_prefix, a type, a default) read as settings.<group>.<field>; tests set it with monkeypatch.setenv + a settings reload or by passing the value in.
+      Bad:  debug = os.environ.get("OFM_DEBUG") == "1"
+      Good: config/settings.py: class InfraSettings(BaseSettings): debug: bool = False   and   settings.infra.debug
+    metadata:
+      category: maintainability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: typed options bound once (IOptions<T>, @ConfigurationProperties)
+      references:
+        - https://12factor.net/config
+        - https://docs.pydantic.dev/latest/concepts/pydantic_settings/
+    pattern-either:
+      - pattern: os.environ
+      - pattern: os.getenv(...)
+      - pattern: os.putenv(...)
+      - pattern: os.unsetenv(...)
+      - pattern: os.environb
+
+  - id: enum-member-uppercase
+    languages: [python]
+    paths:
+      include: ["src/**/*.py", "tests/**/*.py"]
+    severity: ERROR
+    message: |
+      An enum member not written in UPPER_CASE: members are constants, and the name `JobStatus.running` reads like an attribute of an instance.
+      Why: enum members are constants (PEP 8: constants are UPPER_CASE; the Python Enum HOWTO writes them that way); Java and Rust name enum constants the same way.
+      Typed-language standard: Java `enum Status { RUNNING }`; in Rust `Status::Running` is a variant, a different thing from its value.
+      Do instead: UPPER_CASE member name, the value stays as it is (stored rows and JSON depend on the value).
+      Bad:  class JobStatus(StrEnum): running = "running"
+      Good: class JobStatus(StrEnum): RUNNING = "running"
+    metadata:
+      category: readability
+      gate: zero-tolerance
+      confidence: HIGH
+      typed_equivalent: enum constants in UPPER_CASE (Java enum constants)
+      references:
+        - https://peps.python.org/pep-0008/#constants
+        - https://docs.python.org/3/howto/enum.html
+        - https://google.github.io/styleguide/javaguide.html#s5.2.4-constant-names
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              class $C(Enum):
+                  ...
+          - pattern-inside: |
+              class $C(StrEnum):
+                  ...
+          - pattern-inside: |
+              class $C(IntEnum):
+                  ...
+          - pattern-inside: |
+              class $C(enum.Enum):
+                  ...
+          - pattern-inside: |
+              class $C(enum.StrEnum):
+                  ...
+      - pattern-not-inside: |
+          def $F(...):
+              ...
+      - pattern: $M = $V
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(?![A-Z][A-Z0-9_]*$)(?!_)[A-Za-z][A-Za-z0-9_]*$
+      - focus-metavariable: $M

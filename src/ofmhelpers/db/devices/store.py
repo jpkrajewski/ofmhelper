@@ -8,7 +8,6 @@ from ofmhelpers.db.devices.repository import DeviceRepository
 from ofmhelpers.db.tracked_accounts.models import names_of
 from ofmhelpers.db.tracked_accounts.store import list_accounts
 from ofmhelpers.db.users.store import agency_id
-from ofmhelpers.utils.secrets.schemas import Revealed
 lazy from ofmhelpers.db.devices.models import (
     Device,
     DeviceFields,
@@ -43,7 +42,9 @@ def _linked(
 ) -> list[Device]:
     if accounts is None:
         accounts = list_accounts()
-    tracked = {(a.user_id, a.platform, a.handle): a for a in accounts}
+    tracked = {}
+    for account in accounts:
+        tracked[(account.user_id, account.platform, account.handle)] = account
     for device in devices:
         device.logins.sort(key=lambda login: _service_rank(login.service))
         for login in device.logins:
@@ -72,7 +73,9 @@ def _with_tracked(
 
 
 def phoneless_logins(owner: int) -> list[DeviceLogin]:
-    tracked = {(a.user_id, a.platform, a.handle): a for a in list_accounts(owner)}
+    tracked = {}
+    for account in list_accounts(owner):
+        tracked[(account.user_id, account.platform, account.handle)] = account
     logins = _repository().phoneless(owner)
     logins.sort(key=lambda login: _service_rank(login.service))
     for login in logins:
@@ -100,11 +103,16 @@ def phones_by_account(
     for device in _linked(_repository().list_all(owner), accounts):
         if device.retired:
             continue
-        ids = {x.tracked_account_id for x in device.logins}
+        ids = set()
+        for login in device.logins:
+            ids.add(login.tracked_account_id)
         for account_id in sorted(i for i in ids if i is not None):
             found.setdefault(account_id, []).append(device)
+    rows = []
+    for k, v in found.items():
+        rows.append(AccountPhones(account_id=k, phones=v))
     return PhonesByAccount(
-        rows=[AccountPhones(account_id=k, phones=v) for k, v in found.items()],
+        rows=rows,
     )
 
 
@@ -122,7 +130,7 @@ def owner_of_login(login_id: int) -> int | None:
 
 def add_device(fields: DeviceFields, user_id: int | None = None) -> int:
     owner = agency_id() if user_id is None else user_id
-    return _repository().add_device(fields.model_dump(), owner)
+    return _repository().add_device(fields, owner)
 
 
 def update_device(
@@ -130,7 +138,7 @@ def update_device(
     fields: DeviceFields,
     owner: int | None = None,
 ) -> bool:
-    return _repository().update_device(device_id, fields.model_dump(), owner)
+    return _repository().update_device(device_id, fields, owner)
 
 
 def retire_device(device_id: int, owner: int | None = None) -> bool:
@@ -150,19 +158,11 @@ def add_login(
     fields: LoginFields,
     owner: int | None = None,
 ) -> AddedLogin | None:
-    return _repository().add_login(
-        device_id,
-        fields.model_dump(context=Revealed(reason="login added to a phone")),
-        owner,
-    )
+    return _repository().add_login(device_id, fields, owner)
 
 
 def update_login(login_id: int, fields: LoginFields, owner: int | None = None) -> bool:
-    return _repository().update_login(
-        login_id,
-        fields.model_dump(context=Revealed(reason="login edited")),
-        owner,
-    )
+    return _repository().update_login(login_id, fields, owner)
 
 
 def archive_logins(login_ids: list[int], owner: int | None = None) -> int:

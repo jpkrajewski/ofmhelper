@@ -104,12 +104,6 @@ remote_script='
   echo "== building $release =="
   docker image inspect "$release" >/dev/null 2>&1 || $compose build ofmhelpers worker sweeps preview-worker media-worker edit-worker migrate
   echo "== swapping in the new containers =="
-  # --remove-orphans: a service taken out of the compose file (clone-links-worker,
-  # events-worker, 2026-11-11) would run on with the old code, next to the new.
-  # Postgres and Redis wait until the app and workers are down: a changed
-  # config (a new password in .env) recreates them, and the old app still
-  # serving lost its database for seconds (prod 2026-11-18, OFMHELPERS-9).
-  $compose up -d --remove-orphans pot-provider
   # Workers first, while the app still serves: each finishes the job it runs
   # (stop_grace_period, up to 120 s) and takes no new one; jobs queued
   # meanwhile wait in Redis for the new workers.
@@ -120,6 +114,14 @@ remote_script='
   # Seconds of downtime, so old code never sees the new schema.
   echo "== stopping the app =="
   $compose stop ofmhelpers
+  # --remove-orphans: a service taken out of the compose file (clone-links-worker,
+  # events-worker, 2026-11-11) would run on with the old code, next to the new.
+  # pot-provider, Postgres and Redis only once the app and workers are down:
+  # a changed config (a new password in .env) recreates them, and the old app
+  # still serving lost its database for seconds (prod 2026-11-18, OFMHELPERS-9);
+  # a changed network in docker-compose.yml is recreated only when no running
+  # container is attached ("has active endpoints", compose 5.5, 2026-12-05).
+  $compose up -d --remove-orphans pot-provider
   # The password of the database user is POSTGRES_PASSWORD from .env, every deploy
   # (scripts/postgres_password.sh): a new value in .env is a rotation. The app
   # is stopped, nothing logs in with the old one.

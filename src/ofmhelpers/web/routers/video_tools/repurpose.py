@@ -24,7 +24,7 @@ from ofmhelpers.web.dependencies import (
     Storage,
 )
 from ofmhelpers.web.idempotency import Idempotent, IdempotentRoute
-from ofmhelpers.web.routers.task_helpers import add_job_routes
+from ofmhelpers.web.routers.task_helpers import FixedText, JobPage, add_job_routes
 from ofmhelpers.web.templates_config import render
 
 __all__ = ["DEFAULT_COPIES", "FILES_PREFIX", "TASK", "router"]
@@ -75,8 +75,6 @@ def run(
 
 add_job_routes(
     router,
-    "Spoof",
-    lambda _job: "Spoofing…",
-    back_url=PREFIX,
-    back_label="spoof another video",
+    JobPage(title="Spoof", back_url=PREFIX, back_label="spoof another video"),
+    FixedText("Spoofing…"),
 )

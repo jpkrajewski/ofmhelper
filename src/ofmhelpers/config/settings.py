@@ -2,10 +2,11 @@
 
 import datetime as dt
 import os
+import re
 from abc import ABC, abstractmethod
 from enum import IntEnum, StrEnum
 from types import MappingProxyType
-from typing import Literal
+from typing import override
 
 from pydantic import (
     AliasChoices,
@@ -23,6 +24,7 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
+from ofmhelpers.config.constants import config_constants
 from ofmhelpers.config.types import (
     AccountFolder,
     GeoPoint,
@@ -30,9 +32,6 @@ from ofmhelpers.config.types import (
     Place,
     StackedKey,
 )
-
-_SCAN_TIMES_MSG = "OFM_ACCOUNTS_SCAN_TIMES must be HH:MM, comma-separated"
-_STACKED_KEY_PREFIX = "stacked_api_key_"
 
 
 class QueueName(StrEnum):
@@ -45,6 +44,11 @@ class QueueName(StrEnum):
 
 
 JOB_QUEUES = (QueueName.DEFAULT, QueueName.CLONE_LINKS, QueueName.MEDIA, QueueName.EDIT)
+
+
+class Environment(StrEnum):
+    PRODUCTION = "production"
+    DEVELOPMENT = "development"
 
 
 class QueuePriority(IntEnum):
@@ -61,23 +65,24 @@ class QueueConfig(BaseModel):
     priority: QueuePriority
 
 
-SESSION_SECRET_MIN_LENGTH = 32
-
-
 class SessionSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     session_secret: str
     session_https_only: bool = False
     session_max_age_s: int = 60 * 60 * 5
-    environment: str = Field(default="development", validation_alias="OFM_ENV")
+    environment: Environment = Field(
+        default=Environment.DEVELOPMENT,
+        validation_alias="OFM_ENV",
+    )
 
     @model_validator(mode="after")
     def _a_real_secret_in_production(self) -> SessionSettings:
-        short = len(self.session_secret) < SESSION_SECRET_MIN_LENGTH
-        if self.environment == "production" and short:
+        minimum = config_constants().session_secret_min_length
+        short = len(self.session_secret) < minimum
+        if self.environment == Environment.PRODUCTION and short:
             msg = (
-                f"SESSION_SECRET is shorter than {SESSION_SECRET_MIN_LENGTH}"
+                f"SESSION_SECRET is shorter than {minimum}"
                 " characters: refused with OFM_ENV=production"
                 " (openssl rand -hex 32)"
             )
@@ -86,7 +91,7 @@ class SessionSettings(BaseSettings):
 
     @model_validator(mode="after")
     def _https_cookies_in_production(self) -> SessionSettings:
-        if self.environment == "production" and not self.session_https_only:
+        if self.environment == Environment.PRODUCTION and not self.session_https_only:
             msg = "SESSION_HTTPS_ONLY=true is required with OFM_ENV=production"
             raise ValueError(msg)
         return self
@@ -447,7 +452,7 @@ class WebSettings(BaseSettings):
         validation_alias="OFM_CLONE_FAKE_USD_PER_VIDEO_S",
     )
 
-    def restarting(self, production: bool) -> bool:  # noqa: FBT001
+    def restarting(self, *, production: bool) -> bool:
         return production if self.recovery_restarts is None else self.recovery_restarts
 
 
@@ -516,16 +521,14 @@ class InfraSettings(BaseSettings):
 
     uploads_root: str = Field(default="uploads", validation_alias="OFM_UPLOADS_ROOT")
     cache_ttl_s: int = Field(default=300, validation_alias="OFM_CACHE_TTL_S")
-    environment: Literal["production", "development"] = Field(
-        validation_alias="OFM_ENV",
-    )
+    environment: Environment = Field(validation_alias="OFM_ENV")
     fake_externals: bool = Field(default=False, validation_alias="OFM_FAKE_EXTERNALS")
     fakes_dir: str = Field(default="", validation_alias="OFM_FAKES_DIR")
     debug: bool = Field(default=False, validation_alias="OFM_DEBUG")
 
     @property
     def production(self) -> bool:
-        return self.environment == "production"
+        return self.environment == Environment.PRODUCTION
 
     @model_validator(mode="after")
     def _no_debug_in_production(self) -> InfraSettings:
@@ -833,7 +836,7 @@ class DownloadersSettings(BaseSettings):
         validation_alias="OFM_DOWNLOADS_SHEET_CLAIM_S",
     )
 
-    def sweeping(self, production: bool) -> bool:  # noqa: FBT001
+    def sweeping(self, *, production: bool) -> bool:
         return production if self.sweep_enabled is None else self.sweep_enabled
 
 
@@ -899,12 +902,13 @@ class InstagramSettings(ProxiedSiteSettings):
     )
 
     @property
+    @override
     def proxy_urls(self) -> list[str]:
-        return [
-            p if "://" in p else f"http://{p}"
-            for p in (part.strip() for part in self.proxies.split(","))
-            if p
-        ]
+        items: list[str] = []
+        for proxy in (part.strip() for part in self.proxies.split(",")):
+            if proxy:
+                items.append(proxy if "://" in proxy else f"http://{proxy}")
+        return items
 
     max_age_days: float = Field(
         default=14,
@@ -965,11 +969,11 @@ class ProfilePageSettings(BaseSettings):
 
     @property
     def proxy_urls(self) -> list[str]:
-        return [
-            p if "://" in p else f"http://{p}"
-            for p in (part.strip() for part in self.proxies.split(","))
-            if p
-        ]
+        items: list[str] = []
+        for proxy in (part.strip() for part in self.proxies.split(",")):
+            if proxy:
+                items.append(proxy if "://" in proxy else f"http://{proxy}")
+        return items
 
 
 class SnapchatSettings(ProfilePageSettings):
@@ -1021,7 +1025,7 @@ class AccountsSettings(BaseSettings):
         validation_alias="OFM_ACCOUNTS_SCHEDULED_SCANS",
     )
 
-    def scheduled(self, production: bool) -> bool:  # noqa: FBT001
+    def scheduled(self, *, production: bool) -> bool:
         return production if self.scheduled_scans is None else self.scheduled_scans
 
     @field_validator("scan_times")
@@ -1035,14 +1039,16 @@ class AccountsSettings(BaseSettings):
                 hour, minute = (int(n) for n in part.split(":"))
                 dt.time(hour, minute)
             except ValueError:
-                raise ValueError(_SCAN_TIMES_MSG) from None
+                raise ValueError(config_constants().scan_times_msg) from None
             found.append(f"{hour:02d}:{minute:02d}")
         return ",".join(found)
 
     def scan_time_list(self) -> list[dt.time]:
-        return [
-            dt.time(int(t[:2]), int(t[3:])) for t in self.scan_times.split(",") if t
-        ]
+        time_results: list[dt.time] = []
+        for part_item in self.scan_times.split(","):
+            if part_item:
+                time_results.append(dt.time(int(part_item[:2]), int(part_item[3:])))
+        return time_results
 
     sources: str = Field(
         default="api,proxy,login",
@@ -1050,7 +1056,11 @@ class AccountsSettings(BaseSettings):
     )
 
     def source_list(self) -> list[str]:
-        return [s.strip() for s in self.sources.split(",") if s.strip()]
+        strip_results: list[str] = []
+        for part_item in self.sources.split(","):
+            if part_item.strip():
+                strip_results.append(part_item.strip())
+        return strip_results
 
     apify_days: int = Field(default=7, ge=1, validation_alias="OFM_ACCOUNTS_APIFY_DAYS")
     apify_profile_actor: str = Field(
@@ -1286,7 +1296,7 @@ class LinksSettings(BaseSettings):
     def _blank_is_none(cls, value: str | None) -> str | None:
         return None if isinstance(value, str) and not value.strip() else value
 
-    def syncing_in_background(self, production: bool) -> bool:  # noqa: FBT001
+    def syncing_in_background(self, *, production: bool) -> bool:
         return production if self.background_sync is None else self.background_sync
 
     claim_ttl_s: int = Field(
@@ -1341,7 +1351,11 @@ class LinksSettings(BaseSettings):
 
     def tunnel_suffixes(self) -> list[str]:
         parts = (p.strip().lower() for p in self.tunnel_host_suffixes.split(","))
-        return [p if p.startswith(".") else f".{p}" for p in parts if p]
+        items: list[str] = []
+        for part in parts:
+            if part:
+                items.append(part if part.startswith(".") else f".{part}")
+        return items
 
     @property
     def history_days(self) -> int:
@@ -1389,7 +1403,11 @@ class VaultSettings(BaseSettings):
     def key_list(self) -> list[str]:
         if self.keys is None:
             return []
-        return [k.strip() for k in self.keys.get_secret_value().split(",") if k.strip()]
+        strip_results: list[str] = []
+        for part in self.keys.get_secret_value().split(","):
+            if part.strip():
+                strip_results.append(part.strip())
+        return strip_results
 
 
 class ExportSettings(BaseSettings):
@@ -1826,10 +1844,10 @@ class GDriveSettings(BaseSettings):
         validation_alias="OFM_GDRIVE_REVIEW_FOLDER_TTL_S",
     )
 
-    def sweeping(self, production: bool) -> bool:  # noqa: FBT001
+    def sweeping(self, *, production: bool) -> bool:
         return production if self.sweep_enabled is None else self.sweep_enabled
 
-    def live_read(self, production: bool) -> bool:  # noqa: FBT001
+    def live_read(self, *, production: bool) -> bool:
         return self.read_live and not production
 
 
@@ -1957,7 +1975,11 @@ class ViralSettings(BaseSettings):
 
     @property
     def api_keys(self) -> list[str]:
-        return [k.strip() for k in self.apify_api_keys.split(",") if k.strip()]
+        strip_results: list[str] = []
+        for part in self.apify_api_keys.split(","):
+            if part.strip():
+                strip_results.append(part.strip())
+        return strip_results
 
     @property
     def max_usd(self) -> float:
@@ -1998,7 +2020,11 @@ class ChattingSettings(BaseSettings):
     )
 
     def events_off(self) -> set[str]:
-        return {p.strip() for p in self.events_platforms_off.split(",") if p.strip()}
+        unique_strip_results: set[str] = set()
+        for part in self.events_platforms_off.split(","):
+            if part.strip():
+                unique_strip_results.add(part.strip())
+        return unique_strip_results
 
     webhook_base_url: str = Field(
         default="",
@@ -2213,15 +2239,24 @@ class StackedSettings(BaseSettings):
             **DotEnvSettingsSource(type(self)).env_vars,
             **EnvSettingsSource(type(self)).env_vars,
         }
-        return [
-            StackedKey(name=name.removeprefix(_STACKED_KEY_PREFIX), key=key)
-            for name, key in sorted(found.items())
-            if name.startswith(_STACKED_KEY_PREFIX) and key
-        ]
+        stacked_keys: list[StackedKey] = []
+        for name, key in sorted(found.items()):
+            if name.startswith(config_constants().stacked_key_prefix) and key:
+                stacked_keys.append(
+                    StackedKey(
+                        name=name.removeprefix(config_constants().stacked_key_prefix),
+                        key=key,
+                    ),
+                )
+        return stacked_keys
 
 
 def _names(value: str) -> list[str]:
-    return [part.strip() for part in value.split(",") if part.strip()]
+    strip_results: list[str] = []
+    for part in value.split(","):
+        if part.strip():
+            strip_results.append(part.strip())
+    return strip_results
 
 
 class ReportsSettings(BaseSettings):
@@ -2317,7 +2352,7 @@ class EventsSettings(BaseSettings):
     def senders_off_list(self) -> list[str]:
         return _names(self.senders_off or "")
 
-    def sending(self, production: bool) -> bool:  # noqa: FBT001
+    def sending(self, *, production: bool) -> bool:
         return production if self.senders_off is None else True
 
 
@@ -2504,8 +2539,140 @@ class DistributionSettings(BaseSettings):
         validation_alias="OFM_DISTRIBUTION_SCHEDULED",
     )
 
-    def scheduled(self, production: bool) -> bool:  # noqa: FBT001
+    def scheduled(self, *, production: bool) -> bool:
         return production if self.scheduled_pins is None else self.scheduled_pins
+
+
+def _is_dns_name(name: str) -> bool:
+    return re.fullmatch(r"([a-z0-9-]+\.)+[a-z][a-z0-9-]*", name.lower()) is not None
+
+
+class FarmSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    host: str = Field(default="", validation_alias="OFM_FARM_HOST")
+    internal_token: SecretStr | None = Field(
+        default=None,
+        validation_alias="OFM_FARM_INTERNAL_TOKEN",
+        repr=False,
+    )
+    key_secret: SecretStr | None = Field(
+        default=None,
+        validation_alias="OFM_FARM_KEY_SECRET",
+        repr=False,
+    )
+    wg_server_public_key: str = Field(
+        default="",
+        validation_alias="OFM_FARM_WG_SERVER_PUBLIC_KEY",
+    )
+    wg_endpoint: str = Field(default="", validation_alias="OFM_FARM_WG_ENDPOINT")
+    wg_subnet_prefix: str = Field(
+        default="10.77.0",
+        validation_alias="OFM_FARM_WG_SUBNET_PREFIX",
+    )
+    wg_keepalive_s: int = Field(
+        default=25,
+        ge=5,
+        validation_alias="OFM_FARM_WG_KEEPALIVE_S",
+    )
+    mac_port: int = Field(default=8789, ge=1, validation_alias="OFM_FARM_MAC_PORT")
+    enrol_ttl_s: int = Field(
+        default=3600,
+        ge=60,
+        validation_alias="OFM_FARM_ENROL_TTL_S",
+    )
+    enrol_per_minute: int = Field(
+        default=10,
+        ge=1,
+        validation_alias="OFM_FARM_ENROL_PER_MINUTE",
+    )
+    handoff_ttl_s: int = Field(
+        default=30,
+        ge=5,
+        validation_alias="OFM_FARM_HANDOFF_TTL_S",
+    )
+    session_idle_s: int = Field(
+        default=7200,
+        ge=60,
+        validation_alias="OFM_FARM_SESSION_IDLE_S",
+    )
+    session_absolute_s: int = Field(
+        default=43200,
+        ge=60,
+        validation_alias="OFM_FARM_SESSION_ABSOLUTE_S",
+    )
+    session_touch_s: int = Field(
+        default=60,
+        ge=1,
+        validation_alias="OFM_FARM_SESSION_TOUCH_S",
+    )
+    gate_cache_s: float = Field(
+        default=5.0,
+        ge=0,
+        le=15,
+        validation_alias="OFM_FARM_GATE_CACHE_S",
+    )
+    ticket_ttl_s: int = Field(
+        default=60,
+        ge=5,
+        le=120,
+        validation_alias="OFM_FARM_TICKET_TTL_S",
+    )
+    health_interval_s: float = Field(
+        default=30.0,
+        ge=5,
+        validation_alias="OFM_FARM_HEALTH_INTERVAL_S",
+    )
+    health_timeout_s: float = Field(
+        default=5.0,
+        gt=0,
+        validation_alias="OFM_FARM_HEALTH_TIMEOUT_S",
+    )
+    online_within_s: int = Field(
+        default=75,
+        ge=10,
+        validation_alias="OFM_FARM_ONLINE_WITHIN_S",
+    )
+    audit_keep_days: int = Field(
+        default=90,
+        ge=1,
+        validation_alias="OFM_FARM_AUDIT_KEEP_DAYS",
+    )
+    cleanup_sweep_s: float = Field(
+        default=3600.0,
+        ge=60,
+        validation_alias="OFM_FARM_CLEANUP_SWEEP_S",
+    )
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.host)
+
+    @model_validator(mode="after")
+    def _complete_when_on(self) -> FarmSettings:
+        if not self.host:
+            return self
+        missing: list[str] = []
+        if self.key_secret is None:
+            missing.append("OFM_FARM_KEY_SECRET")
+        if self.internal_token is None:
+            missing.append("OFM_FARM_INTERNAL_TOKEN")
+        if not self.wg_server_public_key:
+            missing.append("OFM_FARM_WG_SERVER_PUBLIC_KEY")
+        if not self.wg_endpoint:
+            missing.append("OFM_FARM_WG_ENDPOINT")
+        if missing:
+            msg = f"OFM_FARM_HOST is set, so these are required: {', '.join(missing)}"
+            raise ValueError(msg)
+        name, _, port = self.wg_endpoint.rpartition(":")
+        port_max = config_constants().port_max
+        if not port.isdigit() or not 1 <= int(port) <= port_max:
+            msg = "OFM_FARM_WG_ENDPOINT must end in a port between 1 and 65535"
+            raise ValueError(msg)
+        if not _is_dns_name(name):
+            msg = "OFM_FARM_WG_ENDPOINT must be <dns-name>:<port>, not an IP address"
+            raise ValueError(msg)
+        return self
 
 
 class IdempotencySettings(BaseSettings):

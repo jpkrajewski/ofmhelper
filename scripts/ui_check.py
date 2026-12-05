@@ -973,7 +973,7 @@ def guarded(name: str, run: Callable[[], Step]) -> Step:
     return step
 
 
-def run_all(check: Check, real: bool) -> list[Step]:  # noqa: FBT001
+def run_all(check: Check, *, real: bool) -> list[Step]:
     planned: dict[str, Callable[[], Step]] = {"load": check.load}
     if check.form.can_submit:
         planned |= {
@@ -1100,7 +1100,10 @@ def checked(args: Args, form: PageForm, base_url: str, out: Path) -> list[Step]:
         state = signed_in(browser, base_url, password, Path(scratch))
         out.mkdir(parents=True, exist_ok=True)
         media = make_media(Path(scratch)) if form.can_submit and form.picks else None
-        steps = run_all(Check(browser, base_url, state, form, out, media), args.real)
+        steps = run_all(
+            Check(browser, base_url, state, form, out, media),
+            real=args.real,
+        )
         browser.close()
     return steps
 

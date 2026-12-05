@@ -16,9 +16,11 @@ from PIL import Image
 from signin import sign_in, sign_in_agency
 
 import ofmhelpers.media.exports as exports_module
-from ofmhelpers.db.jobs.schema import Job, JobPreview, ResultFile
+from ofmhelpers.db.documents.jobs import JobPreview
+from ofmhelpers.db.jobs.schema import Job, ResultFile
 from ofmhelpers.db.jobs.store import get_job, list_jobs
 from ofmhelpers.features.assets import store as task_helper_uploads
+from ofmhelpers.features.clone import export as clone_export
 from ofmhelpers.features.clone import run as clone_run
 from ofmhelpers.features.clone import service as clone_service
 from ofmhelpers.integrations.ai_providers.apiyi.client import ApiyiClient
@@ -51,11 +53,11 @@ def client(tmp_path, monkeypatch):
 @pytest.fixture
 def fake_runs(monkeypatch):
     monkeypatch.setattr(
-        clone,
+        clone_service,
         "duration_s",
         lambda path, _t: "abcdefghijklmnopqrstuvwxyz".index(Path(path).name[-5]) + 2.6,
     )
-    monkeypatch.setattr(clone_run, "run_ai", lambda *_a, **_k: [])
+    monkeypatch.setattr(clone_run, "generate_ai", lambda *_a, **_k: [])
 
 
 def _png(value: int = 0) -> bytes:
@@ -269,7 +271,7 @@ def test_one_unreadable_video_queues_nothing(client, monkeypatch):
             raise ValueError
         return 5.0
 
-    monkeypatch.setattr(clone, "duration_s", probe)
+    monkeypatch.setattr(clone_service, "duration_s", probe)
     before = len(list_jobs())
     r = _post(client, ["a.mp4", "bad.mp4"])
     assert r.status_code == 400
@@ -625,7 +627,7 @@ def _run_clone(assets_root, **choice):
 
 
 def _generated(monkeypatch, result):
-    monkeypatch.setattr(clone_run, "run_ai", lambda *_a, **_k: result)
+    monkeypatch.setattr(clone_run, "generate_ai", lambda *_a, **_k: result)
 
 
 def test_export_is_one_dropdown_with_capcut_selected(client):
@@ -757,7 +759,7 @@ def test_jobs_from_before_export_keep_their_capcut_choice(monkeypatch):
     _generated(monkeypatch, result)
     seen = []
     monkeypatch.setattr(
-        clone_run,
+        clone_export,
         "exported_file",
         lambda r, export, _o, _root: seen.append(export) or r,
     )
