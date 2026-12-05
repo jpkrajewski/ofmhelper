@@ -545,14 +545,14 @@ wheels = [
 
 [[package]]
 name = "gallery-dl"
-version = "1.32.21"
+version = "1.32.22"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/37/a1/bffb3ccddd5d829ac1e444d0f8be640461e2031cf0f779efbf50c47629dc/gallery_dl-1.32.21.tar.gz", hash = "sha256:4a1f71cc9a95dae9098d63e79049fbdccfec44386ba9ca49c7248eb8b3b821c0", size = 772750, upload-time = "2026-11-21T09:56:30.771Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e7/07/970c6fef0a3cd27957932d68eb86dffcd32367068d0de1d4cb5fa8865604/gallery_dl-1.32.22.tar.gz", hash = "sha256:4f5aa4ce08a192783bae93c97107faf93541a39b5780a979ea6a2e4793f4bc91", size = 778770, upload-time = "2026-12-04T17:39:17.932Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/80/e3/889fb3ac6dabd28ff432763e0414ddb7d0d6a3b38df88d6e602e185548c8/gallery_dl-1.32.21-py3-none-any.whl", hash = "sha256:f3f3e62bf3863cae6e1635045748c50fc51d52c111ca64b068d618e9334e8811", size = 957131, upload-time = "2026-11-21T09:56:26.88Z" },
+    { url = "https://files.pythonhosted.org/packages/9a/17/a923cb2070245a450d306b17918d5e6ba8d152c3edb7a2855d34cae9e5d3/gallery_dl-1.32.22-py3-none-any.whl", hash = "sha256:f174599733cb80aa579efc14304850de9b1704f217b220b52bbd34f9d5187655", size = 963745, upload-time = "2026-12-04T17:39:13.98Z" },
 ]
 
 [[package]]
@@ -1271,7 +1271,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "dropbox", specifier = ">=12.2.4" },
     { name = "fastapi", specifier = ">=0.143.3" },
-    { name = "gallery-dl", specifier = "==1.32.21" },
+    { name = "gallery-dl", specifier = "==1.32.22" },
     { name = "google-api-python-client", specifier = ">=2.201.0" },
     { name = "google-auth", specifier = ">=2.40.0" },
     { name = "google-genai", specifier = ">=2.29.0" },
@@ -1296,7 +1296,7 @@ requires-dist = [
     { name = "sentry-sdk", specifier = "==2.74.0" },
     { name = "sqlalchemy", specifier = ">=2.0.52,<2.1" },
     { name = "uvicorn", specifier = ">=0.54.0" },
-    { name = "yt-dlp", extras = ["curl-cffi"], specifier = ">=2026.11.24.232653.dev0" },
+    { name = "yt-dlp", extras = ["curl-cffi"], specifier = ">=2026.12.4.232701.dev0" },
     { name = "yt-dlp-ejs", specifier = "==0.8.0" },
 ]
 
@@ -2623,11 +2623,11 @@ wheels = [
 
 [[package]]
 name = "yt-dlp"
-version = "2026.11.24.232653.dev0"
+version = "2026.12.4.232701.dev0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/88/19/c412e9a947a64f40d09bdbbbd10448026466af2093dc445450fb9a6d89d3/yt_dlp-2026.11.24.232653.dev0.tar.gz", hash = "sha256:adf0414b54844070275a24feff1240c00e77c953b4ebf5fc5ce22f4aaf4cc7f8", size = 3052115, upload-time = "2026-11-24T23:33:03.345Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7d/28/306f41c595d1590e4c47d406be79e206a7ec4577013ec4261b568328c391/yt_dlp-2026.12.4.232701.dev0.tar.gz", hash = "sha256:d604271ad1c7b2d0e4b67d83b67818fb016c1500bc1cec2aabc5cf0452a731ed", size = 3056872, upload-time = "2026-12-04T23:31:56.08Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/99/70/b68285a2d10619cdf0202afbf50c3c12d8ebb8805478993027b7206975ce/yt_dlp-2026.11.24.232653.dev0-py3-none-any.whl", hash = "sha256:d9efc48001599179033cf97b9cb2c268be52eea10d068cb7a54e19f70aed7bf8", size = 3186866, upload-time = "2026-11-24T23:33:00.663Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/68/a6ef94fa3f6d53635dc1730f125af4fd2595171b00969340129873b872a8/yt_dlp-2026.12.4.232701.dev0-py3-none-any.whl", hash = "sha256:3288d8dba02c6b681c1c60c64fd9b47beacb249f646a498a1f43086c45d54acc", size = 3189626, upload-time = "2026-12-04T23:31:54.217Z" },
 ]
 
 [package.optional-dependencies]
