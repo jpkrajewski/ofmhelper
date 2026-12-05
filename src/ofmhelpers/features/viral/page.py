@@ -2,7 +2,6 @@
 
 import zipfile
 from pathlib import Path
-lazy from collections.abc import Callable
 
 from pydantic import BaseModel, ValidationError
 
@@ -59,13 +58,19 @@ def page_view(actor: str, job_id: str | None, files_prefix: str) -> PageView:
     )
 
 
-def start(profile: str, actor: str, run: Callable[..., list[ViralFile]]) -> JobQueued:
+def start(profile: str, actor: str) -> JobQueued:
     try:
         handle = ProfileHandle(username=profile).username
     except ValidationError as exc:
         msg = "Paste an Instagram profile: @name or its link"
         raise RefusedError(msg) from exc
-    job_id = start_job(TASK, {"profile": handle}, run, {"profile": handle}, actor=actor)
+    job_id = start_job(
+        TASK,
+        {"profile": handle},
+        run_viral,
+        {"profile": handle},
+        actor=actor,
+    )
     return JobQueued(job_id=job_id)
 
 

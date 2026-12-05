@@ -5,15 +5,11 @@ from types import MappingProxyType
 lazy from contextlib import AbstractContextManager
 
 from ofmhelpers.db.devices.store import list_devices, phoneless_logins
+from ofmhelpers.db.documents.drive_folders import AccountScan
 from ofmhelpers.db.drive_folders.constants import drive_folders_constants
 from ofmhelpers.db.drive_folders.models import DriveTarget
 from ofmhelpers.db.drive_folders.repository import DriveFolderRepository
-from ofmhelpers.db.drive_folders.schema import (
-    AccountScan,
-    StoredFolder,
-    StoredFolders,
-    VaFolder,
-)
+from ofmhelpers.db.drive_folders.schema import StoredFolder, StoredFolders, VaFolder
 from ofmhelpers.db.users.store import list_users
 lazy from ofmhelpers.db.drive_folders.schema import PostedSeen
 lazy from ofmhelpers.db.users.schema import User
@@ -137,14 +133,8 @@ def record_posted(seen: list[PostedSeen], seen_at: float) -> int | None:
     return _repository().record_posted(seen, seen_at)
 
 
-def save_scans(scans: dict[int, AccountScan], at: float) -> None:
-    mapping = {}
-    for k, v in scans.items():
-        mapping[k] = v.model_dump(mode="json", by_alias=True)
-    _repository().save_scans(
-        mapping,
-        at,
-    )
+def save_scans(scans: dict[int, AccountScan], scanned_at: float) -> None:
+    _repository().save_scans(scans, scanned_at)
 
 
 def sync_lock() -> AbstractContextManager[bool]:

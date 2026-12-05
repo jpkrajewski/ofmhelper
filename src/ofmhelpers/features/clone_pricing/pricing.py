@@ -1,18 +1,18 @@
 # Copyright (C) 2026 jpkrajewski
 
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
 from ofmhelpers.config import settings
 from ofmhelpers.features.clone_pricing.errors import UnpricedError
-from ofmhelpers.features.clone_pricing.targets import (
-    CloneTarget,
-    PriceRate,
-    clone_targets,
-)
+from ofmhelpers.features.clone_pricing.loaders import clone_targets
 lazy from ofmhelpers.config.settings import WebSettings
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec
+
+if TYPE_CHECKING:
+    from ofmhelpers.features.clone_pricing.targets import CloneTarget, PriceRate
 
 
 class ClonePrice(BaseModel):

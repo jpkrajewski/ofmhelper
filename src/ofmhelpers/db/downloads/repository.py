@@ -8,6 +8,7 @@ from sqlalchemy.orm import aliased
 
 from ofmhelpers.db.cached_repository import CachedRepository
 from ofmhelpers.db.downloads.schema import Download, DownloadedFile, RemovedFile
+from ofmhelpers.db.jobs.schema import JobStatus
 from ofmhelpers.db.models import DownloadRow, JobRow
 from ofmhelpers.db.session import session_scope
 
@@ -193,7 +194,7 @@ class DownloadRepository(CachedRepository):
     def idle(self, before: datetime, after_id: int, limit: int) -> list[Download]:
         running = exists().where(
             JobRow.id == DownloadRow.job_id,
-            JobRow.status == "running",
+            JobRow.status == JobStatus.RUNNING,
         )
         with session_scope() as s:
             rows = s.execute(

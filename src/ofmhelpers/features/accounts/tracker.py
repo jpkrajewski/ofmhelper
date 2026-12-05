@@ -3,6 +3,7 @@
 import logging
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from typing import override
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict
@@ -21,6 +22,7 @@ from ofmhelpers.db.tracked_accounts.store import (
     track,
 )
 from ofmhelpers.integrations.socials import (
+    AccountRead,
     AccountStats,
     ScanTarget,
     get_platform,
@@ -98,6 +100,12 @@ def _save(account_id: int, stats: AccountStats) -> None:
         logger.exception("saving the scan of account %d failed", account_id)
 
 
+class _ScanSaving(AccountRead):
+    @override
+    def read(self, key: str, stats: AccountStats) -> None:
+        _save(int(key), stats)
+
+
 def _save_failure(account_id: int, error: str) -> None:
     try:
         record_scan(account_id, stats=None, error=error)
@@ -115,7 +123,7 @@ def scan_accounts(platform_key: str, account_ids: list[int], start: int = 0) -> 
     answers = scan_through(
         platform.sources(start),
         _targets(accounts),
-        lambda key, stats: _save(int(key), stats),
+        _ScanSaving(),
     )
     for account in accounts:
         if str(account.id) in answers.stats:

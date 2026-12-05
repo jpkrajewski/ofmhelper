@@ -48,7 +48,7 @@ class DropboxConstants(BaseModel):
     root_alias: str = "root"
     ref_prefixes: tuple[str, ...] = ("id:", "/")
     authorize_url: str = "https://www.dropbox.com/oauth2/authorize"
-    token_url: str = "https://api.dropboxapi.com/oauth2/token"  # noqa: S105
+    oauth_exchange_endpoint: str = "https://api.dropboxapi.com/oauth2/token"
     not_found_marker: str = "not_found"
     no_space_marker: str = "insufficient_space"
     conflict_marker: str = "conflict"

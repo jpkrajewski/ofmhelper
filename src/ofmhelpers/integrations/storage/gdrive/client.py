@@ -25,7 +25,7 @@ lazy from googleapiclient.errors import HttpError
 lazy from googleapiclient.http import HttpRequest, MediaFileUpload, MediaIoBaseUpload
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.drive_folders.constants import drive_folders_constants
+from ofmhelpers.db.documents.constants import documents_constants
 from ofmhelpers.integrations.storage.base import StorageClient
 from ofmhelpers.integrations.storage.errors import (
     DriveAuthError,
@@ -52,7 +52,7 @@ from ofmhelpers.integrations.storage.models import (
     DriveThumb,
     FolderItems,
 )
-lazy from ofmhelpers.db.drive_folders.schema import DriveFile
+lazy from ofmhelpers.db.documents.drive_folders import DriveFile
 lazy from ofmhelpers.integrations.storage.gdrive.fake import (
     fake_drive,
     fake_person,
@@ -219,7 +219,7 @@ class Drive(StorageClient):
             f"Folder {folder_id}",
             DriveRow,
         )
-        if found.trashed or found.mime_type != drive_folders_constants().folder_mime:
+        if found.trashed or found.mime_type != documents_constants().folder_mime:
             msg = f"Folder {folder_id} is trashed or not a folder"
             raise FolderTrashedError(msg)
         return DriveFolder(id=found.id, name=found.name, parents=found.parents)
@@ -255,7 +255,7 @@ class Drive(StorageClient):
     ) -> list[DriveFile]:
         query = f"'{_quoted(parent_id)}' in parents and trashed = false"
         if folders_only:
-            query += f" and mimeType = '{drive_folders_constants().folder_mime}'"
+            query += f" and mimeType = '{documents_constants().folder_mime}'"
         rows = self._list(
             query,
             gdrive_constants().file_fields,
@@ -295,7 +295,7 @@ class Drive(StorageClient):
     def find_folder(self, parent_id: str, name: str) -> DriveFolder | None:
         query = (
             f"'{_quoted(parent_id)}' in parents and name = '{_quoted(name)}'"
-            f" and mimeType = '{drive_folders_constants().folder_mime}' and trashed = "
+            f" and mimeType = '{documents_constants().folder_mime}' and trashed = "
             "false"
         )
         rows = self._list(query, "id, name, createdTime", f"Finding {name!r}")
@@ -308,7 +308,7 @@ class Drive(StorageClient):
     def create_folder(self, parent_id: str, name: str) -> DriveFolder:
         body = {
             "name": name,
-            "mimeType": drive_folders_constants().folder_mime,
+            "mimeType": documents_constants().folder_mime,
             "parents": [parent_id],
         }
         made = self._run(
@@ -360,7 +360,7 @@ class Drive(StorageClient):
     def find_file(self, parent_id: str, name: str) -> DriveFile | None:
         query = (
             f"'{_quoted(parent_id)}' in parents and name = '{_quoted(name)}'"
-            f" and mimeType != '{drive_folders_constants().folder_mime}' and trashed "
+            f" and mimeType != '{documents_constants().folder_mime}' and trashed "
             "= false"
         )
         rows = self._list(query, gdrive_constants().file_fields, f"Finding {name!r}")

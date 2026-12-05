@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException
 
-from ofmhelpers.db.jobs.schema import Job
+from ofmhelpers.db.jobs.schema import Job, JobStatus
 from ofmhelpers.features.assets.cards import asset_card, job_assets
 from ofmhelpers.features.assets.store import strip_asset_hash_prefix
 from ofmhelpers.features.jobs.models import (
@@ -78,6 +78,6 @@ def job_status_payload(job: Job | None, files_prefix: str) -> JobStatusPayload:
         error=job.error,
         result=found.assets,
         failed_sources=found.failed_sources,
-        preview=job.preview if job.status == "running" else None,
+        preview=job.preview if job.status is JobStatus.RUNNING else None,
         stage=stage_of(job),
     )

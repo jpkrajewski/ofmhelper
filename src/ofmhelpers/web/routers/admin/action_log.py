@@ -1,5 +1,7 @@
 # Copyright (C) 2026 jpkrajewski
 
+from typing import override
+
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
 
@@ -17,12 +19,14 @@ router = APIRouter(
 )
 
 
-def _status_url(job: Job) -> str | None:
-    tool = TOOLS.get(job.task)
-    return f"{tool.prefix}/jobs/{job.id}" if tool else None
+class ToolStatusLinks(audit.StatusLinks):
+    @override
+    def of(self, job: Job) -> str | None:
+        tool = TOOLS.get(job.task)
+        return f"{tool.prefix}/jobs/{job.id}" if tool else None
 
 
 @router.get("", response_class=HTMLResponse)
 def dashboard(request: Request, actor: Actor) -> Response:
-    view = audit.view(actor, _status_url)
+    view = audit.view(actor, ToolStatusLinks())
     return render(request, "action_log.html", dict(view))

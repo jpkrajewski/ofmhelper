@@ -144,6 +144,9 @@ enable_error_code = [
     "possibly-undefined",
     "explicit-override",
 ]
+# Pydantic's @computed_field sits on a @property: mypy rejects the pair
+# (python/mypy#14461, a documented limitation in the Pydantic mypy docs).
+disable_error_code = ["prop-decorator"]
 # The code runs only on Linux (Docker, the server); the pre-commit hook may
 # run mypy on a Windows host, where Linux-only modules (fcntl) do not exist.
 platform = "linux"
@@ -242,6 +245,15 @@ ignore-variadic-names = true
 "src/ofmhelpers/media/**" = ["S311"]
 # The one ffmpeg/ffprobe runner: argv is a fixed binary plus our own paths.
 "src/ofmhelpers/media/ffmpeg.py" = ["S603"]
+# The same for the two other fixed-argv runners: a fixed binary plus our own paths.
+"src/ofmhelpers/integrations/ai_providers/fake/provider.py" = ["S603"]
+"src/ofmhelpers/integrations/downloaders/images.py" = ["S603"]
+# yt-dlp has no public API for the KVS real-url helper.
+"src/ofmhelpers/integrations/downloaders/kvs.py" = ["SLF001"]
+# The Higgsfield fake replaces the SDK's own httpx clients, which it names privately.
+"src/ofmhelpers/integrations/ai_providers/higgsfield/fake.py" = ["SLF001"]
+# A fake's request handler is a router: one return per route it answers.
+"src/ofmhelpers/integrations/**/*fake*.py" = ["PLR0911"]
 "src/ofmhelpers/web/dependencies.py" = ["TC001", "TC002"]
 "src/ofmhelpers/web/forms.py" = ["TC001", "TC002"]
 # Same: a once-per-process "already configured" flag.

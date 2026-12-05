@@ -10,13 +10,13 @@ from ofmhelpers.db.jobs.store import get_job
 from ofmhelpers.db.video_jobs import store
 from ofmhelpers.db.video_jobs.schema import StoredVideoJob, StoredVideoPiece
 from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
+from ofmhelpers.features.clone_long.domain.loaders import transitions
 from ofmhelpers.features.clone_long.domain.models import (
     JobRecord,
     PieceRecord,
     VideoPlan,
     VideoRequest,
 )
-from ofmhelpers.features.clone_long.domain.transitions import transitions
 from ofmhelpers.features.clone_long.errors import (
     LeaseLostError,
     TransitionError,

@@ -82,7 +82,7 @@ class Application(ApplicationFields):
     id: str
     created_at: float
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def created_at_display(self) -> str:
         return datetime.fromtimestamp(self.created_at, UTC).strftime(

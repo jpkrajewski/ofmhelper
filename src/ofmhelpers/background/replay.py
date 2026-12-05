@@ -14,7 +14,7 @@ from ofmhelpers.features.assets.store import assets_root_for_actor
 from ofmhelpers.features.clone_links.constants import CloneLinksTask
 from ofmhelpers.features.clone_long.constants import CloneLongTask
 from ofmhelpers.features.fakes import install_fakes
-from ofmhelpers.features.generate.legacy import legacy_tools
+from ofmhelpers.features.generate.loaders import legacy_tools
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.trials import folder as trials
 from ofmhelpers.integrations.ai_providers.apiyi import fake as apiyi_fake

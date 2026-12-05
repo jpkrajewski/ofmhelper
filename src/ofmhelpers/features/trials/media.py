@@ -1,7 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-from functools import lru_cache
 lazy from pathlib import Path
 
 from ofmhelpers.config import settings
@@ -21,7 +20,6 @@ from ofmhelpers.media.video_probe import duration_s
 logger = logging.getLogger(__name__)
 
 
-@lru_cache(maxsize=1)
 def _to_sdr() -> str:
     recorder = load_device(trials_constants().sdr_device).recorder
     if recorder is None:

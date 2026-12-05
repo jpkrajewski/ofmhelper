@@ -17,6 +17,11 @@ class LinkStatus(StrEnum):
     DELETING = "deleting"
 
 
+class DomainStatus(StrEnum):
+    ACTIVE = "active"
+    INACTIVE = "inactive"
+
+
 class LinkHitKind(StrEnum):
     VIEW = "view"
     CLICK = "click"

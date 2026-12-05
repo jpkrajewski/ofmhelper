@@ -121,7 +121,7 @@ def fake_higgsfield() -> FakeHiggsfield:
 
 def install(client: SyncClient) -> None:
     transport = fake_higgsfield().transport()
-    client._client = httpx.Client(  # noqa: SLF001
+    client._client = httpx.Client(
         transport=transport,
         base_url=client.base_url,
         timeout=client.timeout,
@@ -130,7 +130,7 @@ def install(client: SyncClient) -> None:
             "Content-Type": "application/json",
         },
     )
-    client._upload_client = httpx.Client(  # noqa: SLF001
+    client._upload_client = httpx.Client(
         transport=transport,
         timeout=client.timeout,
     )

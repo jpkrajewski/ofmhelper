@@ -11,11 +11,10 @@ lazy from pathlib import Path
 from ofmhelpers.cache import enqueue
 from ofmhelpers.config import settings
 from ofmhelpers.db.devices import store as devices
+from ofmhelpers.db.documents.drive_folders import AccountScan, DriveFile
 from ofmhelpers.db.drive_folders import store
 from ofmhelpers.db.drive_folders.models import DriveBoard, DriveCard, DriveTarget
 from ofmhelpers.db.drive_folders.schema import (
-    AccountScan,
-    DriveFile,
     PostedSeen,
     StoredFolder,
     SyncReport,

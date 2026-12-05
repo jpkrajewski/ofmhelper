@@ -8,7 +8,7 @@ import pytest
 import requests
 from dropbox.files import FileMetadata, FolderMetadata
 
-from ofmhelpers.db.drive_folders.schema import DriveFile
+from ofmhelpers.db.documents.drive_folders import DriveFile
 from ofmhelpers.integrations.storage.dropbox import client as dropbox_client
 from ofmhelpers.integrations.storage.dropbox import oauth
 from ofmhelpers.integrations.storage.errors import (

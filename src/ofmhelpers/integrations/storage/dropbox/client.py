@@ -24,7 +24,7 @@ from dropbox.files import (
 )
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.drive_folders.schema import DriveFile
+from ofmhelpers.db.documents.drive_folders import DriveFile
 from ofmhelpers.integrations import outbound
 from ofmhelpers.integrations.storage.base import StorageClient
 from ofmhelpers.integrations.storage.dropbox.constants import (

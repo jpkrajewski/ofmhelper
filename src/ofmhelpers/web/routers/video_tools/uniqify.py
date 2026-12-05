@@ -20,6 +20,8 @@ from ofmhelpers.web.routers.task_helpers import (
 )
 from ofmhelpers.web.templates_config import render
 
+__all__ = ["_run_uniqify", "router"]
+
 router = APIRouter(
     prefix="/uniqify",
     tags=["uniqify"],
@@ -44,7 +46,7 @@ def form(request: Request, actor: Actor) -> Response:
 
 @router.post("/run", status_code=202)
 def run(form: Annotated[UniqifySubmission, Form()], actor: Actor) -> JobQueued:
-    return service.start(form, actor, _upload_root(), _run_uniqify)
+    return service.start(form, actor, _upload_root())
 
 
 add_job_routes(

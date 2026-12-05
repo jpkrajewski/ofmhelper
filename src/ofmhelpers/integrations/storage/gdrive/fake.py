@@ -14,8 +14,8 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from ofmhelpers.config import settings
-from ofmhelpers.db.drive_folders.constants import drive_folders_constants
-from ofmhelpers.db.drive_folders.schema import DriveFile
+from ofmhelpers.db.documents.constants import documents_constants
+from ofmhelpers.db.documents.drive_folders import DriveFile
 from ofmhelpers.integrations.storage.base import StorageClient
 from ofmhelpers.integrations.storage.errors import (
     DriveAuthError,
@@ -41,7 +41,7 @@ from ofmhelpers.integrations.storage.models import (
 class FakeItem(BaseModel):
     id: str
     name: str
-    mime_type: str = drive_folders_constants().folder_mime
+    mime_type: str = documents_constants().folder_mime
     parents: list[str] = Field(default_factory=list)
     owner: str = gdrive_constants().default_owner
     created: int = 0
@@ -108,7 +108,7 @@ class FakeDrive(StorageClient):
         name: str,
         parents: list[str],
         owner: str,
-        mime_type: str = drive_folders_constants().folder_mime,
+        mime_type: str = documents_constants().folder_mime,
         *,
         has_thumbnail: bool = False,
         created_time: datetime | None = None,
@@ -186,7 +186,7 @@ class FakeDrive(StorageClient):
                 msg = f"Folder {folder_id}: not found, or not shared with the bot"
                 raise FolderGoneError(msg)
             item = state.items[folder_id]
-            if item.trashed or item.mime_type != drive_folders_constants().folder_mime:
+            if item.trashed or item.mime_type != documents_constants().folder_mime:
                 msg = f"Folder {folder_id} is trashed or not a folder"
                 raise FolderTrashedError(msg)
             return DriveFolder(id=item.id, name=item.name, parents=list(item.parents))
@@ -214,7 +214,7 @@ class FakeDrive(StorageClient):
                     and not item.trashed
                     and (
                         not folders_only
-                        or item.mime_type == drive_folders_constants().folder_mime
+                        or item.mime_type == documents_constants().folder_mime
                     )
                 ):
                     found.append(item)
@@ -256,7 +256,7 @@ class FakeDrive(StorageClient):
                 if (
                     parent_id in item.parents
                     and item.name == name
-                    and item.mime_type == drive_folders_constants().folder_mime
+                    and item.mime_type == documents_constants().folder_mime
                     and not item.trashed
                 ):
                     found.append(item)
@@ -306,7 +306,7 @@ class FakeDrive(StorageClient):
                 if (
                     parent_id in item.parents
                     and item.name == name
-                    and item.mime_type != drive_folders_constants().folder_mime
+                    and item.mime_type != documents_constants().folder_mime
                     and not item.trashed
                 ):
                     found.append(item)
@@ -399,7 +399,7 @@ class FakeDrive(StorageClient):
                 raise DriveFullError(msg)
             state.storage_used += size
             parent = self._live(state, parent_id, f"Uploading {name!r}")
-            if parent.mime_type != drive_folders_constants().folder_mime:
+            if parent.mime_type != documents_constants().folder_mime:
                 msg = f"Uploading {name!r}: {parent_id} is not a folder"
                 raise DriveError(msg)
             made = self._new(

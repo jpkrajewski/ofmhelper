@@ -2,8 +2,8 @@
 
 import pytest
 
+from ofmhelpers.db.documents.drive_folders import DriveFile
 from ofmhelpers.db.drive_folders.constants import drive_folders_constants
-from ofmhelpers.db.drive_folders.schema import DriveFile
 from ofmhelpers.integrations.storage import (
     DriveListing,
     FolderItems,

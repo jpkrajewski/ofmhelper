@@ -27,7 +27,7 @@ class ModelTotal(BaseModel):
     link_views: int = 0
     link_clicks: int = 0
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def views_per_linked_pin(self) -> float:
         linked = self.pins - self.ig_pins

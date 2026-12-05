@@ -70,7 +70,7 @@ class AccountStats(BaseModel):
     source: str = ""
     scanned_at: float
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def views_scanned(self) -> int:
         return sum(p.views for p in self.posts)
@@ -192,7 +192,7 @@ class TrackedAccount(BaseModel):
     covered_since: float | None = None
     posts: list[PostStat] = Field(default_factory=list)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def status(self) -> AccountStatus:
         if self.error:

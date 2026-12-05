@@ -8,7 +8,7 @@ lazy from pathlib import Path
 from ofmhelpers.integrations.storage.base import StorageClient
 from ofmhelpers.integrations.storage.constants import client_constants
 from ofmhelpers.integrations.storage.errors import DriveError
-lazy from ofmhelpers.db.drive_folders.schema import DriveFile
+lazy from ofmhelpers.db.documents.drive_folders import DriveFile
 lazy from ofmhelpers.integrations.storage.models import (
     DriveDownload,
     DriveFolder,

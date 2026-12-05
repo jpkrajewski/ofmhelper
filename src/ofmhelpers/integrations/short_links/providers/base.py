@@ -120,10 +120,6 @@ class LinkProvider(ABC):
     def default_key(cls) -> str | None:
         return settings.links.admin_key(cls.key)
 
-    @classmethod
-    def local_key(cls, user_id: int) -> str | None:  # noqa: ARG003
-        return None
-
     @abstractmethod
     def _headers(self) -> RequestHeaders: ...
 
@@ -247,3 +243,15 @@ class LinkProvider(ABC):
 
     @abstractmethod
     def usage(self) -> Usage: ...
+
+
+class LocalKeyProvider(LinkProvider):
+    @classmethod
+    @abstractmethod
+    def local_key(cls, user_id: int) -> str | None: ...
+
+
+def local_key_for(cls: type[LinkProvider], user_id: int) -> str | None:
+    if issubclass(cls, LocalKeyProvider):
+        return cls.local_key(user_id)
+    return None

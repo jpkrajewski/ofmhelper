@@ -3,7 +3,6 @@
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
-from ofmhelpers.features.accounts.tracker import rescan_limited
 from ofmhelpers.features.assets.models import FileUpload
 from ofmhelpers.features.cookies import service
 from ofmhelpers.features.refusals import RefusedError
@@ -41,7 +40,7 @@ def form(request: Request, owner_id: OwnerId, note: str | None = None) -> Respon
 @router.post("")
 def upload_cookies(request: Request, owner_id: OwnerId, file: FileUpload) -> Response:
     try:
-        service.upload(owner_id, file.file, file.filename, file.size, rescan_limited)
+        service.upload(owner_id, file.file, file.filename, file.size)
     except RefusedError as exc:  # silent: shown on the page
         return _page(request, owner_id, error=str(exc), status_code=400)
     return see_other("/cookies?note=uploaded")

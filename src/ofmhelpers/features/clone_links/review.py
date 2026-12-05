@@ -33,7 +33,7 @@ from ofmhelpers.integrations.storage import (
     DriveError,
 )
 lazy from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink
-lazy from ofmhelpers.db.drive_folders.schema import DriveFile
+lazy from ofmhelpers.db.documents.drive_folders import DriveFile
 lazy from ofmhelpers.features.clone_links.ai_check import CloneAiCheck
 lazy from ofmhelpers.features.storage.service import StorageService
 lazy from ofmhelpers.integrations.storage import StorageClient

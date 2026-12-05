@@ -29,6 +29,7 @@ from ofmhelpers.db.short_links.models import LinkSync, SelfLink, ShortLink
 from ofmhelpers.db.short_links.schema import (
     BridgeTarget,
     CreatedLink,
+    DomainStatus,
     LinkAddress,
     LinkStatus,
     LinkSyncKey,
@@ -158,7 +159,7 @@ class ShortLinkRepository(CachedRepository):
                     link.domain == host,
                     link.slug == slug,
                     link.status == LinkStatus.ACTIVE,
-                    dom.status == "active",
+                    dom.status == DomainStatus.ACTIVE,
                     or_(dom.owner_id.is_(None), dom.owner_id == link.user_id),
                 )
                 .order_by(link.id)

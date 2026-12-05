@@ -9,6 +9,7 @@ from ofmhelpers.integrations.short_links.providers import (
     get_link_provider,
     link_providers,
 )
+from ofmhelpers.integrations.short_links.providers.base import local_key_for
 lazy from ofmhelpers.db.short_links.models import ProviderState
 lazy from ofmhelpers.integrations.short_links.providers import LinkProvider
 
@@ -21,7 +22,7 @@ class KeyedProvider(BaseModel):
 
 
 def api_key(user_id: int, provider: str) -> str | None:
-    local = get_link_provider(provider).local_key(user_id)
+    local = local_key_for(get_link_provider(provider), user_id)
     if local is not None:
         return local
     saved = users.api_keys(user_id).get(provider)

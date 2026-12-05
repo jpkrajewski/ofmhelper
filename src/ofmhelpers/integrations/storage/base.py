@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 lazy from pathlib import Path
 
-lazy from ofmhelpers.db.drive_folders.schema import DriveFile
+lazy from ofmhelpers.db.documents.drive_folders import DriveFile
 lazy from ofmhelpers.integrations.storage.models import (
     DriveDownload,
     DriveFolder,

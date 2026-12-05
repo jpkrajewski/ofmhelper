@@ -7,7 +7,7 @@ lazy from collections.abc import Mapping
 import httpx
 
 from ofmhelpers.integrations.llm.constants import llm_constants
-from ofmhelpers.integrations.llm.fakes import example
+from ofmhelpers.integrations.llm.fakes import ChatRequest, example, read_timeout
 
 
 def _error(
@@ -26,7 +26,7 @@ def _error(
     return httpx.Response(code, json={"error": error}, headers=headers)
 
 
-def _not_strict(node: Mapping[str, Any] | list[Any]) -> str | None:  # noqa: PLR0911
+def _not_strict(node: Mapping[str, Any] | list[Any]) -> str | None:
     if isinstance(node, list):
         return next((r for r in map(_not_strict, node) if r), None)
     if not isinstance(node, dict):
@@ -107,41 +107,32 @@ class FakeChatCompletions:
         body = json.loads(request.content or b"{}")
         with self._lock:
             self.requests.append(body)
-            self.timeouts.append(request.extensions.get("timeout", {}).get("read"))
+            self.timeouts.append(read_timeout(request))
             queued = self._replies.pop(0) if self._replies else None
         if isinstance(queued, httpx.Response):
             return queued
-        refused = self._refused(body)
+        parsed = ChatRequest.model_validate(body)
+        refused = self._refused(parsed)
         if refused is not None:
             return refused
         if queued is None:
-            schema = body["response_format"]["json_schema"]["schema"]
-            queued = json.dumps(example(schema))
+            queued = json.dumps(example(parsed.schema_sent() or {}))
         return self._completion(queued, "stop")
 
-    def _refused(self, body: dict[str, Any]) -> httpx.Response | None:
-        model = body.get("model")
+    def _refused(self, body: ChatRequest) -> httpx.Response | None:
+        model = body.model
         if model not in self.models:
             return _error(
                 404,
                 f"The model `{model}` does not exist or you do not have access to it.",
             )
-        images = sum(
-            1
-            for m in body.get("messages", [])
-            if isinstance(m.get("content"), list)
-            for part in m["content"]
-            if part.get("type") == "image_url"
-        )
-        if images > self.max_images:
+        if body.image_count() > self.max_images:
             return _error(
                 400,
                 f"Too many images provided. This model "
                 f"supports up to {self.max_images} images",
             )
-        why = _not_strict(
-            body.get("response_format", {}).get("json_schema", {}).get("schema"),
-        )
+        why = _not_strict(body.schema_sent() or {})
         if why:
             return _error(400, f"Invalid JSON schema for strict mode: {why}")
         return None

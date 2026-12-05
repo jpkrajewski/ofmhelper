@@ -14,7 +14,7 @@ from redis.exceptions import LockError, RedisError
 
 from ofmhelpers.cache.redis import get_redis
 from ofmhelpers.config import settings
-from ofmhelpers.db.drive_folders.schema import folder_url
+from ofmhelpers.db.documents.drive_folders import folder_url
 from ofmhelpers.features.trials.constants import trials_constants
 
 if TYPE_CHECKING:

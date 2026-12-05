@@ -3,8 +3,6 @@
 import heapq
 import logging
 import os
-import threading
-from functools import lru_cache
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -40,11 +38,6 @@ class StoredFile(BaseModel):
 
 def thumbs_dir() -> Path:
     return store.assets_root() / ".thumbs"
-
-
-@lru_cache(maxsize=1024)
-def _making(thumb: Path) -> threading.Lock:  # noqa: ARG001
-    return threading.Lock()
 
 
 def _entry(file: StoredFile, used_at: float | None = None) -> RefEntry:
@@ -203,6 +196,5 @@ def thumb(assets_root: Path, path: str, size: int) -> Path:
     digest = file_path.name.split("__", 1)[0]
     thumb_path = thumbs_dir() / f"{digest}__{size}.webp"
     if not thumb_path.is_file():
-        with _making(thumb_path):
-            _make_thumb(file_path, thumb_path, kind, size)
+        _make_thumb(file_path, thumb_path, kind, size)
     return thumb_path

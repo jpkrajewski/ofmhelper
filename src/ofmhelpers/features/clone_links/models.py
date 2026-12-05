@@ -62,7 +62,7 @@ class LinkPreview(BaseModel):
     usd: float = 0.0
     error: str | None = None
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def ready(self) -> bool:
         return self.error is None and self.seconds is not None and not self.too_long

@@ -21,8 +21,8 @@ from ofmhelpers.db.tracked_accounts.schema import (
     TopPosts,
     TrackedAccount,
 )
+from ofmhelpers.features.accounts.saved_cookies import saved
 from ofmhelpers.features.accounts.tracker import queue_due_scans
-from ofmhelpers.features.cookies import jar as cookie_jar
 from ofmhelpers.features.refusals import NotFoundError, RefusedError
 from ofmhelpers.integrations.socials import platforms
 from ofmhelpers.integrations.socials.platforms.base import Platform
@@ -76,7 +76,7 @@ def _periods() -> list[Period]:
 
 
 def _ask_for_cookies(user_id: int, *, limited: bool) -> bool:
-    return limited and cookie_jar.saved(user_id) is None
+    return limited and saved(user_id) is None
 
 
 def list_view(query: AccountQuery, scope: int) -> ListView:

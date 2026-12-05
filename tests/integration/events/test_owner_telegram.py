@@ -49,6 +49,7 @@ def _sent_to() -> list[tuple[str, str]]:
 
 
 def test_a_person_links_their_chat_from_account_and_is_told_there():
+    reader = asks.AskReader()
     client = TestClient(app)
     owner = sign_in(client, OWNER)
     page = client.get("/account").text
@@ -56,7 +57,7 @@ def test_a_person_links_their_chat_from_account_and_is_told_there():
 
     token = _connect(client)
     fake_telegram().wrote(555, text=f"/start {token}")
-    asks.answer_asks()
+    reader.answer_asks()
 
     assert event_targets.of(owner.id, "telegram") == "555"
     assert _sent_to() == [("555", "Connected")]
@@ -67,19 +68,21 @@ def test_a_person_links_their_chat_from_account_and_is_told_there():
 
 
 def test_a_link_works_once():
+    reader = asks.AskReader()
     client = TestClient(app)
     owner = sign_in(client, OWNER)
     token = _connect(client)
     fake_telegram().wrote(555, text=f"/start {token}")
     fake_telegram().wrote(777, text=f"/start {token}")
 
-    asks.answer_asks()
+    reader.answer_asks()
 
     assert event_targets.of(owner.id, "telegram") == "555"
     assert _sent_to() == [("555", "Connected"), ("777", "This link is used or too old")]
 
 
 def test_a_link_of_a_person_deleted_since_is_refused_and_read_once():
+    reader = asks.AskReader()
     get_redis().set(
         "telegram:link:gone-person",
         PendingLink(
@@ -90,8 +93,8 @@ def test_a_link_of_a_person_deleted_since_is_refused_and_read_once():
     )
     fake_telegram().wrote(555, text="/start gone-person")
 
-    asks.answer_asks()
-    asks.answer_asks()
+    reader.answer_asks()
+    reader.answer_asks()
 
     assert event_targets.of(987_654_321, "telegram") is None
     assert _sent_to() == [("555", "This link is used or too old")]

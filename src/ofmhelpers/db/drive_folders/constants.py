@@ -14,7 +14,6 @@ class DriveFoldersConstants(BaseModel):
         "drive_posted_files_login_id_fkey",
     )
     va_fk: tuple[str, ...] = ("drive_va_folders_user_id_fkey",)
-    folder_mime: str = "application/vnd.google-apps.folder"
     service: str = "instagram"
 
 

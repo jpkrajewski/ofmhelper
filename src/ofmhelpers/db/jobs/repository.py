@@ -242,7 +242,7 @@ class JobRepository(CachedRepository):
         with session_scope() as s:
             found = s.execute(
                 update(JobRow)
-                .where(JobRow.id == job_id, JobRow.status != "running")
+                .where(JobRow.id == job_id, JobRow.status != JobStatus.RUNNING)
                 .values(status="running", error=None, finished_at=None)
                 .returning(JobRow.id),
             )
@@ -301,7 +301,7 @@ class JobRepository(CachedRepository):
                 Job,
                 s.scalars(
                     select(JobRow)
-                    .where(JobRow.status == "running")
+                    .where(JobRow.status == JobStatus.RUNNING)
                     .order_by(JobRow.created_at),
                 ).all(),
             )
@@ -331,7 +331,7 @@ class JobRepository(CachedRepository):
                         cast(JobRow.params, Text).contains(fragment, autoescape=True),
                         or_(
                             JobRow.task.not_in(while_running),
-                            JobRow.status == "running",
+                            JobRow.status == JobStatus.RUNNING,
                         ),
                     ),
                 )
@@ -370,7 +370,7 @@ class JobRepository(CachedRepository):
                 fragment,
                 func.max(as_text.c.created_at).filter(in_params),
                 func.coalesce(
-                    func.bool_or(as_text.c.status == "running").filter(in_params),
+                    func.bool_or(as_text.c.status == JobStatus.RUNNING).filter(in_params),
                     False,
                 ),
                 func.bool_or(in_result),
@@ -408,7 +408,7 @@ class JobRepository(CachedRepository):
                 .where(
                     JobRow.task.in_(tasks),
                     JobRow.user_id.is_not(None),
-                    JobRow.status == "done",
+                    JobRow.status == JobStatus.DONE,
                 )
                 .group_by(JobRow.user_id, JobRow.task),
             ).all()
@@ -486,7 +486,7 @@ class JobRepository(CachedRepository):
             select(DriveUploadRow.id)
             .where(
                 DriveUploadRow.job_id == JobRow.id,
-                DriveUploadRow.status == "done",
+                DriveUploadRow.status == UploadStatus.DONE,
             )
             .correlate(JobRow)
             .exists()
@@ -551,7 +551,7 @@ class JobRepository(CachedRepository):
                     .where(
                         JobRow.task.in_(tasks),
                         JobRow.user_id == user_id,
-                        JobRow.status == "running",
+                        JobRow.status == JobStatus.RUNNING,
                         JobRow.params["urls"].has_any(array(links)),
                     )
                     .order_by(JobRow.created_at),
@@ -629,7 +629,7 @@ class JobRepository(CachedRepository):
                 func.max(created_at_item).filter(JobRow.task == "idle_logout"),
                 func.count().filter(
                     JobRow.task.in_(reel_tasks),
-                    JobRow.status == "done",
+                    JobRow.status == JobStatus.DONE,
                 ),
                 func.sum(JobRow.cost_usd),
             )

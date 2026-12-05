@@ -8,8 +8,8 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError
 from ofmhelpers.db.documents.jobs import GenerationRecord, TaskStatus
 from ofmhelpers.db.jobs.schema import JobCost
 from ofmhelpers.features.clone_pricing.errors import UnpricedError
+from ofmhelpers.features.clone_pricing.loaders import clone_targets
 from ofmhelpers.features.clone_pricing.pricing import clone_price
-from ofmhelpers.features.clone_pricing.targets import clone_targets
 
 _CENT_PARTS = Decimal("0.0001")
 

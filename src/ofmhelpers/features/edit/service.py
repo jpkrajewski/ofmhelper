@@ -11,7 +11,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
-lazy from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict
 from redis.exceptions import RedisError
@@ -165,7 +164,6 @@ def upload(
     file: VideoUpload,
     assets_root: Path,
     actor: str,
-    run: Callable[..., Any],
 ) -> EditVideo:
     cap_mb = settings.web.edit_max_upload_mb
     if file.size is not None and file.size > cap_mb * 1024 * 1024:
@@ -174,7 +172,7 @@ def upload(
     path = _stored_video(save_asset(file, staging(assets_root)), assets_root)
     _touch(path)
     opened = _opened(path)
-    _queue_prepare_quietly(path, assets_root, actor, run)
+    _queue_prepare_quietly(path, assets_root, actor)
     return opened
 
 
@@ -271,7 +269,6 @@ def queue_prepare(
     path: Path,
     assets_root: Path,
     actor: str,
-    run: Callable[..., Any],
 ) -> Prepared:
     ready = _ready(path)
     if ready is not None:
@@ -286,7 +283,7 @@ def queue_prepare(
     job_id = start_job(
         PREPARE_TASK,
         params,
-        run,
+        run_prepare,
         {**params, "assets_root": str(assets_root)},
         actor=actor,
         queue=QueueName.EDIT,
@@ -299,10 +296,9 @@ def _queue_prepare_quietly(
     path: Path,
     assets_root: Path,
     actor: str,
-    run: Callable[..., Any],
 ) -> Prepared:
     try:
-        return queue_prepare(path, assets_root, actor, run)
+        return queue_prepare(path, assets_root, actor)
     except RedisError:
         logger.warning("could not queue the light copy of %s", path, exc_info=True)
         return Prepared(status=JobStatus.FAILED)
@@ -314,7 +310,7 @@ class Asked(BaseModel):
     assets_root: Path
     actor: str
 
-    def page(self, run: Callable[..., Any]) -> EditPage:
+    def page(self) -> EditPage:
         if not self.video:
             return EditPage()
         try:
@@ -322,12 +318,12 @@ class Asked(BaseModel):
         except EditRefusedError as exc:  # silent: shown on the page
             return EditPage(problem=str(exc))
         path = Path(opened.path)
-        prepared = _queue_prepare_quietly(path, self.assets_root, self.actor, run)
+        prepared = _queue_prepare_quietly(path, self.assets_root, self.actor)
         return EditPage(video=opened, prepared=prepared)
 
-    def add(self, run: Callable[..., Any]) -> EditVideo:
+    def add(self) -> EditVideo:
         opened = open_video(self.video, self.assets_root)
-        _queue_prepare_quietly(Path(opened.path), self.assets_root, self.actor, run)
+        _queue_prepare_quietly(Path(opened.path), self.assets_root, self.actor)
         return opened
 
     def prepared(self) -> Prepared:
@@ -466,13 +462,12 @@ def _grab(path: Path, at: float, framing: Framing) -> FrameGrab:
     return FrameGrab(data=data, name=_frame_name(path, at))
 
 
-def queue_cut(  # noqa: PLR0913, PLR0917
+def queue_cut(
     clips: list[Clip],
     framing: Framing,
     speed: float,
     assets_root: Path,
     actor: str,
-    run: Callable[..., Any],
 ) -> str:
     paths = []
     for each_clip in clips:
@@ -509,7 +504,7 @@ def queue_cut(  # noqa: PLR0913, PLR0917
     return start_job(
         TASK,
         params,
-        run,
+        run_cut,
         {**params, "assets_root": str(assets_root)},
         actor=actor,
         queue=QueueName.EDIT,

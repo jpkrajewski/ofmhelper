@@ -1,7 +1,6 @@
 # Copyright (C) 2026 jpkrajewski
 
 import logging
-from functools import lru_cache
 lazy from collections.abc import Callable
 
 from redis.exceptions import RedisError
@@ -27,46 +26,38 @@ ASKS: dict[str, Callable[[], list[Event]]] = {
 TASK = "report_ask"
 
 
-class _Reading:
+class AskReader:
     def __init__(self) -> None:
         self.failed = False
 
+    def pause_s(self) -> float:
+        return (
+            reports_constants().after_failure_s
+            if self.failed
+            else reports_constants().next_read_s
+        )
 
-@lru_cache(maxsize=1)
-def _reading() -> _Reading:
-    return _Reading()
-
-
-def pause_s() -> float:
-    return (
-        reports_constants().after_failure_s
-        if _reading().failed
-        else reports_constants().next_read_s
-    )
-
-
-def answer_asks() -> None:
-    token = settings.telegram.bot_token
-    if token is None:
-        return
-    state = _reading()
-    try:
-        secret = token.get_secret_value()
-        found = inbox.read(telegram_client(secret), set(ASKS), bot_name(secret))
-        for ask in found.asks:
-            _start(ask.chat_id, ask.word)
-            logger.info("telegram: %r asked", ask.word)
-        for start in found.starts:
-            telegram_link.link(start)
-        inbox.confirm(found)
-    except TelegramError, RedisError:
-        state.failed = True
-        logger.warning("telegram asks not read", exc_info=True)
-        return
-    except Exception:
-        state.failed = True
-        raise
-    state.failed = False
+    def answer_asks(self) -> None:
+        token = settings.telegram.bot_token
+        if token is None:
+            return
+        try:
+            secret = token.get_secret_value()
+            found = inbox.read(telegram_client(secret), set(ASKS), bot_name(secret))
+            for ask in found.asks:
+                _start(ask.chat_id, ask.word)
+                logger.info("telegram: %r asked", ask.word)
+            for start in found.starts:
+                telegram_link.link(start)
+            inbox.confirm(found)
+        except TelegramError, RedisError:
+            self.failed = True
+            logger.warning("telegram asks not read", exc_info=True)
+            return
+        except Exception:
+            self.failed = True
+            raise
+        self.failed = False
 
 
 def _start(chat_id: str, word: str) -> None:

@@ -17,7 +17,7 @@ from ofmhelpers.integrations.storage import (
     DriveError,
     StorageClient,
 )
-lazy from ofmhelpers.db.drive_folders.schema import DriveFile
+lazy from ofmhelpers.db.documents.drive_folders import DriveFile
 lazy from ofmhelpers.features.storage.constants import StorageConstants
 lazy from ofmhelpers.features.storage.folders import StorageServiceFolders
 

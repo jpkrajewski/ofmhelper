@@ -47,12 +47,8 @@ from ofmhelpers.features.clone_links.preview import (
 from ofmhelpers.features.clone_links.stop import stop_batch
 from ofmhelpers.features.clone_pricing.constants import clone_pricing_constants
 from ofmhelpers.features.clone_pricing.errors import UnpricedError
+from ofmhelpers.features.clone_pricing.loaders import clone_targets, offered_resolutions
 from ofmhelpers.features.clone_pricing.pricing import clone_price
-from ofmhelpers.features.clone_pricing.targets import (
-    CloneTarget,
-    clone_targets,
-    offered_resolutions,
-)
 from ofmhelpers.features.jobs.models import CloneLinksCard
 from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.kinds import FileKind
@@ -64,6 +60,7 @@ from ofmhelpers.features.refusals import (
 from ofmhelpers.integrations.ai_providers import tasks
 from ofmhelpers.media.exports import exports
 lazy from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink
+lazy from ofmhelpers.features.clone_pricing.targets import CloneTarget
 lazy from ofmhelpers.features.forms import PaidForm
 
 logger = logging.getLogger(__name__)

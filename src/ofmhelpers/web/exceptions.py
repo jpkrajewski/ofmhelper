@@ -27,7 +27,7 @@ from ofmhelpers.features.refusals import (
     UnavailableError,
 )
 from ofmhelpers.features.refusals import NotFoundError as MissingError
-from ofmhelpers.features.trials.folder import NotFoundError
+from ofmhelpers.features.trials.errors import NotFoundError
 from ofmhelpers.web.constants import web_constants
 from ofmhelpers.web.middleware import AuthMiddleware
 from ofmhelpers.web.middleware.constants import middleware_constants

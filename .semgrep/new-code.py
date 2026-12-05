@@ -53,6 +53,16 @@ def signed_in(cookies: dict[str, str] | None) -> Answer:
     return Answer()
 
 
+# ok: dict-bag-parameter
+def through(url: str, proxies: Mapping[str, str], query: Mapping[str, str]) -> Answer:
+    return Answer()
+
+
+# ruleid: dict-bag-parameter
+def fill(values: Mapping[str, str]) -> Answer:
+    return Answer()
+
+
 # ruleid: dict-bag-parameter
 def post(url: str, headers: dict[str, Any]) -> Answer:
     return Answer()

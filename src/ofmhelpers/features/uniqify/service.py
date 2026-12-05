@@ -3,7 +3,6 @@
 import shutil
 import zipfile
 from pathlib import Path
-lazy from collections.abc import Callable
 
 from pydantic import BaseModel
 
@@ -57,7 +56,6 @@ def start(
     form: UniqifySubmission,
     actor: str,
     upload_root: Path,
-    run: Callable[..., list[ResultFile]],
 ) -> JobQueued:
     source = form.file.filename or ""
     stem = Path(safe_filename(form.output_name or source)).stem
@@ -80,7 +78,7 @@ def start(
         "metadata": form.metadata.value,
     }
     job_id = create_job(TASK, {"dir": str(job_dir), **params}, actor=actor)
-    enqueue(run_job, (job_id, run, {"job_dir": str(job_dir), **params}))
+    enqueue(run_job, (job_id, run_uniqify, {"job_dir": str(job_dir), **params}))
     return JobQueued(job_id=job_id)
 
 

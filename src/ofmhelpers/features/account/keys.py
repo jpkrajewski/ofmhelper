@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, SavedKeys
 from ofmhelpers.features.account.constants import account_constants
+from ofmhelpers.integrations.ai_providers.base import key_slot_for, slot_of_key_for
 from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 lazy from ofmhelpers.integrations.ai_providers.base import Provider
 lazy from ofmhelpers.integrations.ai_providers.tasks import ProviderTask
@@ -74,10 +75,10 @@ class Keys(BaseModel):
         known = [*self._own(cls), *self._env(cls)]
         if typed and typed not in known:
             return typed
-        wanted = cls.key_slot(_model_id(model))
+        wanted = key_slot_for(cls, _model_id(model))
         first = [self.saved.get(wanted), self.saved.get(cls.key_slots()[0].id)]
         ordered = list(dict.fromkeys(key for key in [*first, *known] if key))
-        fitting = (key for key in ordered if cls.slot_of_key(key) == wanted)
+        fitting = (key for key in ordered if slot_of_key_for(cls, key) == wanted)
         return next(fitting, next(iter(ordered), ""))
 
 
@@ -88,7 +89,7 @@ def keep_used(user_id: int, made: list[ProviderTask]) -> None:
     saved = users.api_keys(user_id)
     for task in made:
         cls = ProviderFactory().provider_class(task.provider)
-        slot = cls.key_slot(_model_id(task.model))
+        slot = key_slot_for(cls, _model_id(task.model))
         if not cls.needs_key or not task.api_key or task.api_key in cls.env_keys():
             continue
         if saved.get(slot):

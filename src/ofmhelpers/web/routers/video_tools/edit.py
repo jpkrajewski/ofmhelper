@@ -9,7 +9,7 @@ from pydantic import Field, model_validator
 
 from ofmhelpers.config import settings
 from ofmhelpers.features.assets.models import VideoUpload
-from ofmhelpers.features.clone_pricing.targets import clone_targets
+from ofmhelpers.features.clone_pricing.loaders import clone_targets
 from ofmhelpers.features.edit import service
 from ofmhelpers.features.edit.clips import Clip
 from ofmhelpers.features.edit.constants import edit_constants
@@ -27,6 +27,8 @@ from ofmhelpers.web.access import Area
 from ofmhelpers.web.dependencies import Access, Actor, AssetsRoot
 from ofmhelpers.web.routers.video_tools.constants import video_tools_constants
 from ofmhelpers.web.templates_config import render
+
+__all__ = ["router", "run_cut", "run_prepare"]
 
 router = APIRouter(prefix=PREFIX, tags=["edit"], dependencies=[Access(Area.EDIT)])
 
@@ -70,7 +72,7 @@ def page(
                 video=video or "",
                 assets_root=assets_root,
                 actor=actor,
-            ).page(run_prepare),
+            ).page(),
             "limit_s": _limit_s(),
             "min_s": settings.web.edit_min_s,
             "max_part_s": settings.web.edit_max_part_s,
@@ -89,7 +91,7 @@ def upload(
     actor: Actor,
     file: Annotated[VideoUpload, File(media_type="video/*")],
 ) -> EditVideo:
-    return service.upload(file, assets_root, actor, run_prepare)
+    return service.upload(file, assets_root, actor)
 
 
 @router.get("/video")
@@ -98,9 +100,7 @@ def video_to_add(
     actor: Actor,
     video: Annotated[str, Query()],
 ) -> EditVideo:
-    return service.Asked(video=video, assets_root=assets_root, actor=actor).add(
-        run_prepare,
-    )
+    return service.Asked(video=video, assets_root=assets_root, actor=actor).add()
 
 
 @router.get("/prepared")
@@ -170,7 +170,6 @@ def cut(assets_root: AssetsRoot, actor: Actor, body: CutRequest) -> JobQueued:
             body.speed,
             assets_root,
             actor,
-            run_cut,
         ),
     )
 

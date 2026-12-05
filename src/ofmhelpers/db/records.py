@@ -6,8 +6,12 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, SecretStr
 from pydantic.types import JsonValue
 
+from ofmhelpers.db.documents.audit_log import AuditCell
 from ofmhelpers.db.documents.clone_ai_checks import Glitch
+from ofmhelpers.db.documents.distribution import ModelPreset
+from ofmhelpers.db.documents.drive_folders import AccountScan
 from ofmhelpers.db.documents.jobs import JobMeta, JobPreview
+from ofmhelpers.db.documents.phone_revisions import PhoneSnapshot
 from ofmhelpers.db.documents.report_runs import ReportMarks
 from ofmhelpers.db.documents.short_links import Usage
 from ofmhelpers.db.documents.tracked_accounts import AccountMetrics, AccountProfile
@@ -62,7 +66,7 @@ class AuditLogRecord(BaseModel):
     ref: str
     trace_id: str | None
     txid: int
-    changes: dict[str, JsonValue]
+    changes: dict[str, AuditCell]
 
 
 class ChatAccountRecord(BaseModel):
@@ -337,7 +341,7 @@ class DistributionPresetRecord(BaseModel):
     id: int
     user_id: int
     key: str
-    data: dict[str, JsonValue]
+    data: ModelPreset
     link_id: int | None
     created_at: datetime
     updated_at: datetime
@@ -375,7 +379,7 @@ class DriveAccountFolderRecord(BaseModel):
     updated_at: float
     root_folder_id: str | None
     posted_folder_id: str | None
-    scan: dict[str, JsonValue] | None
+    scan: AccountScan | None
     scanned_at: float | None
 
 
@@ -518,7 +522,7 @@ class PhoneRevisionRecord(BaseModel):
     created_at: datetime
     txid: int
     change: str
-    snapshot: dict[str, JsonValue]
+    snapshot: PhoneSnapshot
 
 
 class PicturePresetRecord(BaseModel):

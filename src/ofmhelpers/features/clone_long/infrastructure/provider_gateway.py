@@ -27,17 +27,14 @@ from ofmhelpers.features.clone_long.errors import (
     ProviderNotOfferedError,
     SubmitMaybeMadeError,
 )
-from ofmhelpers.features.clone_pricing.targets import (
-    CloneTarget,
-    CloneValues,
-    clone_targets,
-    offered_resolutions,
-)
+from ofmhelpers.features.clone_pricing.loaders import clone_targets, offered_resolutions
+from ofmhelpers.features.clone_pricing.targets import CloneTarget, CloneValues
 from ofmhelpers.features.jobs.schema import error_reason
 from ofmhelpers.integrations.ai_providers import runner, self_heal, tasks
 from ofmhelpers.integrations.ai_providers.base import (
     Provider,
     TaskState,
+    callback_url_for,
     uploader,
 )
 from ofmhelpers.integrations.ai_providers.errors import (
@@ -272,7 +269,9 @@ class WanGenerationGateway(GenerationGateway):
 
     def _finds_lost_submit(self, idempotency_slot: int) -> bool:
         key = self_heal.job_key(self.job_id, idempotency_slot)
-        return self.provider.idempotent_submit or bool(self.provider.callback_url(key))
+        return self.provider.idempotent_submit or bool(
+            callback_url_for(self.provider, key),
+        )
 
     @override
     def track(self, task: GenerationTask, idempotency_slot: int) -> None:

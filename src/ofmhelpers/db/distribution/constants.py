@@ -9,7 +9,6 @@ class DistributionConstants(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     final: int = 1_000_000
-    description_max: int = 500
 
 
 @lru_cache(maxsize=1)

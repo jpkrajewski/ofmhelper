@@ -179,11 +179,11 @@ def run(
     owner_id: OwnerId,
     assets_root: AssetsRoot,
 ) -> JobsQueued:
-    return service.start(form, run_picture, actor, owner_id, assets_root)
+    return service.start(form, actor, owner_id, assets_root)
 
 
 def describe(job: Job) -> str:
-    return service.describe_preset(job.params)
+    return service.describe_preset(job)
 
 
 add_job_routes(

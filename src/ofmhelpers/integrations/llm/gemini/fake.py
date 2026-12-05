@@ -9,7 +9,7 @@ from urllib.parse import parse_qs
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from ofmhelpers.integrations.llm.fakes import example, field
+from ofmhelpers.integrations.llm.fakes import example, field, read_timeout
 from ofmhelpers.integrations.llm.gemini.constants import gemini_constants
 from ofmhelpers.utils.sequence import IdSequence
 
@@ -101,7 +101,7 @@ class FakeGemini:
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._answer)
 
-    def _answer(self, request: httpx.Request) -> httpx.Response:  # noqa: PLR0911
+    def _answer(self, request: httpx.Request) -> httpx.Response:
         url = request.url
         if url.host != gemini_constants().host:
             return _error(404, "NOT_FOUND", f"Unknown host {url.host}")
@@ -121,7 +121,7 @@ class FakeGemini:
                     " not supported for generateContent.",
                 )
             with self._lock:
-                self.timeouts.append(request.extensions.get("timeout", {}).get("read"))
+                self.timeouts.append(read_timeout(request))
                 self.keys.append(key)
             return self._generate(model, json.loads(request.content or b"{}"))
         if path.startswith("/upload/") and request.method == "POST":

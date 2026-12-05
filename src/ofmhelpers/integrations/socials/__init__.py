@@ -15,9 +15,11 @@ from ofmhelpers.integrations.socials.models import (
 )
 from ofmhelpers.integrations.socials.platforms import Platform, get_platform, platforms
 from ofmhelpers.integrations.socials.sources import (
+    AccountRead,
     AccountSource,
     Answers,
     Refusal,
+    SavingSource,
     ScanTarget,
     scan_through,
 )
@@ -25,6 +27,7 @@ from ofmhelpers.integrations.socials.sources import (
 __all__ = [
     "AccountMetrics",
     "AccountProfile",
+    "AccountRead",
     "AccountSource",
     "AccountStats",
     "Answers",
@@ -34,6 +37,7 @@ __all__ = [
     "RateLimitedError",
     "Refusal",
     "RetryableError",
+    "SavingSource",
     "ScanTarget",
     "SocialError",
     "ViewWindow",

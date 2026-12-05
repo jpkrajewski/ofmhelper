@@ -23,19 +23,15 @@ from ofmhelpers.features.clone.service import (
     cards_of,
     drive_picker,
     upload_states,
-    video_seconds,
 )
 from ofmhelpers.features.clone.service import card as _card
+from ofmhelpers.features.clone_pricing.loaders import clone_targets
 from ofmhelpers.features.clone_pricing.pricing import clip_duration
-from ofmhelpers.features.clone_pricing.targets import (
-    CloneTarget,
-    clone_targets,
-)
+from ofmhelpers.features.clone_pricing.targets import CloneTarget
 from ofmhelpers.features.clone_pricing.targets import clone_values as _clone_values
 from ofmhelpers.features.jobs.schema import CloneQueued
 from ofmhelpers.features.redirect import Redirect
 from ofmhelpers.features.storage.service import StorageServiceUploads
-from ofmhelpers.media.video_probe import duration_s
 from ofmhelpers.web.access import Action, Area
 from ofmhelpers.web.dependencies import (
     Access,
@@ -98,16 +94,10 @@ def _clone_submit(actor: Actor, owner: OwnerId, assets_root: AssetsRoot) -> Subm
         actor=actor,
         owner=owner,
         assets_root=assets_root,
-        run=_run_clone,
-        probe=_video_seconds,
     )
 
 
 CloneSubmit = Annotated[Submit, Depends(_clone_submit)]
-
-
-def _video_seconds(path: str) -> float:
-    return video_seconds(path, duration_s)
 
 
 def _rendered_cards(

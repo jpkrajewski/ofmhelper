@@ -12,7 +12,7 @@ from ofmhelpers.background import registry, replay
 from ofmhelpers.background.errors import NotReplayableError
 from ofmhelpers.db.jobs.store import create_job, get_job
 from ofmhelpers.features.assets import store as asset_store
-from ofmhelpers.features.generate.legacy import legacy_tools
+from ofmhelpers.features.generate.loaders import legacy_tools
 from ofmhelpers.features.trials import folder as trials
 from ofmhelpers.features.trials.constants import TrialsPhase
 from ofmhelpers.integrations.ai_providers.kie.fake import FAKE_KEY as KIE_KEY

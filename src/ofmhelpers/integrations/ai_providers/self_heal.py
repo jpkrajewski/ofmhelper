@@ -16,7 +16,11 @@ from ofmhelpers.integrations.ai_providers.errors import (
     ProviderUnavailableError,
 )
 from ofmhelpers.integrations.ai_providers.schema import OutputKind
-lazy from ofmhelpers.integrations.ai_providers.base import Provider
+lazy from ofmhelpers.integrations.ai_providers.base import (
+    Provider,
+    callback_task_id_for,
+    callback_url_for,
+)
 lazy from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 
@@ -119,7 +123,7 @@ def _submit_noted(
     part: int,
 ) -> str:
     key = job_key(job_id, part)
-    if not provider.callback_url(key):
+    if not callback_url_for(provider, key):
         return _submit(provider, spec, body, key)
     noted = tasks.ProviderTask(
         job_id=job_id,
@@ -231,7 +235,7 @@ def heard(provider: str, key: str, raw: bytes, headers: Mapping[str, str]) -> He
     cls = ProviderFactory().classes().get(provider)
     if cls is None:
         return Heard.UNKNOWN
-    task_id = cls.callback_task_id(raw, headers)
+    task_id = callback_task_id_for(cls, raw, headers)
     if task_id is None:
         return Heard.REFUSED
     match = ai_providers_constants().job_key.match(key)

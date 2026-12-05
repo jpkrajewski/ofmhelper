@@ -221,7 +221,7 @@ class FakeApify:
             )
         return fake_reel_items
 
-    def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
+    def handle(self, request: requests.PreparedRequest) -> FakeReply:
         url = urlsplit(request.url or "")
         path = url.path
         with self._lock:

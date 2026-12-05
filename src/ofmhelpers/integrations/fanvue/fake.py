@@ -114,7 +114,7 @@ class FakeFanvue:
                 return _invalid_grant("The refresh chain is broken")
             return FakeReply.json_body(self.new_tokens().model_dump())
 
-    def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
+    def handle(self, request: requests.PreparedRequest) -> FakeReply:
         url = urlsplit(request.url or "")
         query = {}
         for k, v in parse_qs(url.query).items():
@@ -180,7 +180,8 @@ class FakeFanvue:
         )
 
     def _messages(self, creator: str, fan: str, query: Mapping[str, str]) -> FakeReply:
-        messages = self._chats.get(creator, {}).get(fan)
+        fans = self._chats.get(creator)
+        messages = fans.get(fan) if fans else None
         if messages is None:
             return FakeReply.json_body(
                 {"error": "Invalid user UUID"},

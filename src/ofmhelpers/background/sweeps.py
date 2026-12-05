@@ -89,6 +89,7 @@ def _chat_histories() -> list[ChatHistorySweep]:
 
 
 def sweeps() -> list[Sweep]:
+    ask_reader = report_asks.AskReader()
     return [
         Sweep(
             name="recovery",
@@ -169,8 +170,8 @@ def sweeps() -> list[Sweep]:
         ),
         Sweep(
             name="telegram asks",
-            run=report_asks.answer_asks,
-            interval_s=report_asks.pause_s,
+            run=ask_reader.answer_asks,
+            interval_s=ask_reader.pause_s,
             enabled=telegram_link.enabled,
         ),
         Sweep(

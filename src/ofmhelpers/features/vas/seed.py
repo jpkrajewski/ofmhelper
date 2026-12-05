@@ -18,8 +18,8 @@ from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role, User
 from ofmhelpers.features.clone_pricing.cost import cost_of
 from ofmhelpers.features.clone_pricing.errors import UnpricedError
+from ofmhelpers.features.clone_pricing.loaders import clone_targets
 from ofmhelpers.features.clone_pricing.pricing import clone_pricing
-from ofmhelpers.features.clone_pricing.targets import clone_targets
 from ofmhelpers.features.previews.render import previews_dir
 from ofmhelpers.features.refusals import NotFoundError, RefusedError
 from ofmhelpers.features.vas.constants import vas_constants

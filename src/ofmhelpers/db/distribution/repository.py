@@ -11,7 +11,6 @@ from ofmhelpers.db.distribution.schema import (
     Channel,
     Failing,
     ModelLink,
-    ModelPreset,
     NewPost,
     PinDay,
     Post,
@@ -20,6 +19,7 @@ from ofmhelpers.db.distribution.schema import (
     PostSource,
     PostStatus,
 )
+from ofmhelpers.db.documents.distribution import ModelPreset
 from ofmhelpers.db.models import (
     DistributionChannelRow,
     DistributionPostRow,
@@ -183,28 +183,24 @@ class DistributionRepository:
 
     def presets_of(self, user_id: int) -> list[ModelPreset]:
         with session_scope() as s:
-            rows = s.scalars(
-                select(_M.data).where(_M.user_id == user_id).order_by(_M.key),
+            return list(
+                s.scalars(
+                    select(_M.data).where(_M.user_id == user_id).order_by(_M.key),
+                ),
             )
-            model_validate_results: list[ModelPreset] = []
-            for row_item in rows:
-                model_validate_results.append(ModelPreset.model_validate(row_item))
-            return model_validate_results
 
     def preset_of(self, user_id: int, key: str) -> ModelPreset | None:
         with session_scope() as s:
-            data = s.scalar(select(_M.data).where(_M.user_id == user_id, _M.key == key))
-            return ModelPreset.model_validate(data) if data is not None else None
+            return s.scalar(select(_M.data).where(_M.user_id == user_id, _M.key == key))
 
     def save_preset(self, user_id: int, preset: ModelPreset) -> None:
-        data = preset.model_dump(mode="json")
         with session_scope() as s:
             s.execute(
                 insert(_M)
-                .values(user_id=user_id, key=preset.key, data=data)
+                .values(user_id=user_id, key=preset.key, data=preset)
                 .on_conflict_do_update(
                     constraint="uq_distribution_presets_owner_key",
-                    set_={"data": data},
+                    set_={"data": preset},
                 ),
             )
 

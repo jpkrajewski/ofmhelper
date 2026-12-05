@@ -17,9 +17,24 @@ from ofmhelpers.integrations.apify import (
     DatasetItem,
     RunStatus,
 )
-from ofmhelpers.integrations.socials import ScanTarget, get_platform, scan_through
+from ofmhelpers.integrations.socials import (
+    AccountRead,
+    ScanTarget,
+    get_platform,
+    scan_through,
+)
 from ofmhelpers.integrations.socials.platforms import x_apify
 from ofmhelpers.integrations.socials.platforms.x_apify import ApifyXSource
+
+
+class _Recorded(AccountRead):
+    def __init__(self, keys: list[str]) -> None:
+        self.keys = keys
+
+    def read(self, key, stats):
+        del stats
+        self.keys.append(key)
+
 
 AUTHOR = {
     "userName": "DaneWalkerJ",
@@ -262,7 +277,7 @@ def test_a_crash_mid_batch_keeps_the_reads_already_paid(keyed):
     ]
 
     with pytest.raises(SystemExit):
-        scan_through([ApifyXSource()], targets, lambda key, _stats: saved.append(key))
+        scan_through([ApifyXSource()], targets, _Recorded(saved))
 
     assert saved == ["1"]
 

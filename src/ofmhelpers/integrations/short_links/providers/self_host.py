@@ -10,13 +10,13 @@ from ofmhelpers.db.short_links.catalog.schema import RemoteListing
 from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.integrations.short_links import RemoteLink, Usage
 from ofmhelpers.integrations.short_links.providers.base import (
-    LinkProvider,
+    LocalKeyProvider,
     RequestHeaders,
 )
 lazy from ofmhelpers.integrations.short_links import LinkDays, LinkHours, NewLink
 
 
-class SelfProvider(LinkProvider):
+class SelfProvider(LocalKeyProvider):
     key = LinkProviderKey.SELF
 
     def __init__(self, api_key: str) -> None:

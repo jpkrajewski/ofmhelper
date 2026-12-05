@@ -5,6 +5,7 @@ import random
 import pytest
 
 from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
+from ofmhelpers.features.clone_long.domain.loaders import transitions
 from ofmhelpers.features.clone_long.domain.models import (
     ProviderCapabilities,
     Shape,
@@ -13,7 +14,6 @@ from ofmhelpers.features.clone_long.domain.models import (
 )
 from ofmhelpers.features.clone_long.domain.planner import VideoPlanner
 from ofmhelpers.features.clone_long.domain.retry_policy import RetryDecider, RetryPolicy
-from ofmhelpers.features.clone_long.domain.transitions import transitions
 from ofmhelpers.features.clone_long.errors import (
     GenerationTimeoutError,
     PermanentGenerationError,

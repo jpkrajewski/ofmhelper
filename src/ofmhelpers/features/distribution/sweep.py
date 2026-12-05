@@ -17,7 +17,8 @@ from ofmhelpers.features.distribution.sources import Sources
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.refusals import RefusedError
 from ofmhelpers.features.storage.client import storage_of
-lazy from ofmhelpers.db.distribution.schema import Channel, ModelPreset
+lazy from ofmhelpers.db.distribution.schema import Channel
+lazy from ofmhelpers.db.documents.distribution import ModelPreset
 lazy from ofmhelpers.features.storage.service import StorageService
 
 logger = logging.getLogger(__name__)

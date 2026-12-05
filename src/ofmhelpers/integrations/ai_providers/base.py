@@ -55,21 +55,6 @@ class Provider(ABC):
     def send_lighter(self) -> bool:
         return False
 
-    def callback_url(self, job_key: str) -> str:  # noqa: ARG002
-        return ""
-
-    @classmethod
-    def callback_task_id(
-        cls,
-        raw: bytes,  # noqa: ARG003
-        headers: Mapping[str, str],  # noqa: ARG003
-    ) -> str | None:
-        return None
-
-    @classmethod
-    def callback_signed(cls) -> bool:
-        return False
-
     @classmethod
     def catalog_path(cls) -> Path:
         return Path(inspect.getfile(cls)).with_name("catalog.json")
@@ -86,14 +71,6 @@ class Provider(ABC):
     @classmethod
     def key_slots(cls) -> list[KeySlot]:
         return [KeySlot(id=cls.name, label=cls.label)]
-
-    @classmethod
-    def key_slot(cls, model_id: str) -> str:  # noqa: ARG003
-        return cls.name
-
-    @classmethod
-    def slot_of_key(cls, api_key: str) -> str | None:  # noqa: ARG003
-        return None
 
     @abstractmethod
     def upload(self, path: Path, max_bytes: int | None = None) -> str: ...
@@ -124,6 +101,57 @@ class Provider(ABC):
             msg = f"{self.label}: could not download {url}"
             raise ProviderUnavailableError(msg) from exc
         return dest
+
+
+class CallbackProvider(Provider):
+    @abstractmethod
+    def callback_url(self, job_key: str) -> str: ...
+
+    @classmethod
+    @abstractmethod
+    def callback_task_id(cls, raw: bytes, headers: Mapping[str, str]) -> str | None: ...
+
+    @classmethod
+    @abstractmethod
+    def callback_signed(cls) -> bool: ...
+
+
+class SlottedKeysProvider(Provider):
+    @classmethod
+    @abstractmethod
+    def key_slot(cls, model_id: str) -> str: ...
+
+    @classmethod
+    @abstractmethod
+    def slot_of_key(cls, api_key: str) -> str | None: ...
+
+
+def callback_url_for(provider: Provider, job_key: str) -> str:
+    if isinstance(provider, CallbackProvider):
+        return provider.callback_url(job_key)
+    return ""
+
+
+def callback_task_id_for(
+    cls: type[Provider],
+    raw: bytes,
+    headers: Mapping[str, str],
+) -> str | None:
+    if issubclass(cls, CallbackProvider):
+        return cls.callback_task_id(raw, headers)
+    return None
+
+
+def key_slot_for(cls: type[Provider], model_id: str) -> str:
+    if issubclass(cls, SlottedKeysProvider):
+        return cls.key_slot(model_id)
+    return cls.name
+
+
+def slot_of_key_for(cls: type[Provider], api_key: str) -> str | None:
+    if issubclass(cls, SlottedKeysProvider):
+        return cls.slot_of_key(api_key)
+    return None
 
 
 def uploader(provider: Provider, spec: ModelSpec) -> Callable[[Path], str]:

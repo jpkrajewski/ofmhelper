@@ -79,7 +79,7 @@ def _tries(kind: str, name: str) -> int:
 
 def _ffmpeg(command: list[str]) -> None:
     try:
-        subprocess.run(command, capture_output=True, check=True)  # noqa: S603
+        subprocess.run(command, capture_output=True, check=True)
     except FileNotFoundError as exc:
         msg = "Fake AI: ffmpeg isn't installed/on PATH, can't fake a video"
         raise ProviderInputError(msg) from exc

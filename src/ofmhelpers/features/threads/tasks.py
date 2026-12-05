@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from ofmhelpers.config import settings
 from ofmhelpers.config.types import AccountFolder
-from ofmhelpers.db.drive_folders.schema import folder_url
+from ofmhelpers.db.documents.drive_folders import folder_url
 from ofmhelpers.db.jobs.store import merge_params
 from ofmhelpers.features.storage.client import storage_of
 from ofmhelpers.integrations.storage import FolderGoneError

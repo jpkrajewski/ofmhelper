@@ -12,7 +12,8 @@ from ofmhelpers.config import settings
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.devices.models import DeviceFields, LoginFields
 from ofmhelpers.db.distribution import store
-from ofmhelpers.db.distribution.schema import ModelPreset, PostStatus
+from ofmhelpers.db.distribution.schema import PostStatus
+from ofmhelpers.db.documents.distribution import ModelPreset
 from ofmhelpers.db.self_links import store as self_links
 from ofmhelpers.db.short_links.schema import SelfClick
 from ofmhelpers.db.tracked_accounts import store as tracked_accounts

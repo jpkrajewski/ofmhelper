@@ -444,7 +444,7 @@ def _removed(jobs: list[Job]) -> list[RemovedFile]:
 
 
 def _without_missing(job: Job, removed: list[RemovedFile]) -> Job | None:
-    if job.status != "done" or not (job.result_files() or job.is_grouped):
+    if job.status is not JobStatus.DONE or not (job.result_files() or job.is_grouped):
         return job
     kept = _live_entries(job, removed)
     if kept == job.result:

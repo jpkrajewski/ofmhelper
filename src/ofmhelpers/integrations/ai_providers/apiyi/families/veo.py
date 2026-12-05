@@ -15,7 +15,7 @@ from ofmhelpers.integrations.ai_providers.apiyi.client import (
     refused_read,
 )
 from ofmhelpers.integrations.ai_providers.apiyi.constants import apiyi_constants
-from ofmhelpers.integrations.ai_providers.apiyi.families import Family
+from ofmhelpers.integrations.ai_providers.apiyi.families import DownloadingFamily
 from ofmhelpers.integrations.ai_providers.apiyi.families.constants import (
     families_constants,
 )
@@ -96,7 +96,7 @@ def fields(spec: ModelSpec, payload: Payload) -> Body:
     )
 
 
-class Veo(Family):
+class Veo(DownloadingFamily):
     tag = "veo"
     prefixes = ("veo",)
 

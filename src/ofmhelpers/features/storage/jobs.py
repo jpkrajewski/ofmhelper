@@ -5,7 +5,7 @@ from collections import defaultdict
 
 from ofmhelpers.db.devices import store as devices
 from ofmhelpers.db.drive_folders import store as drive_folders
-from ofmhelpers.db.drive_folders.schema import SyncReport
+from ofmhelpers.db.drive_folders.schema import SyncReport, UploadStatus
 from ofmhelpers.db.drive_uploads import store as uploads
 from ofmhelpers.db.users import store as users
 from ofmhelpers.db.users.schema import Role
@@ -129,7 +129,7 @@ def upload_files(upload_ids: list[int]) -> None:
     folders = drive_folders.account_folders()
     for upload_id in upload_ids:
         found = uploads.get(upload_id)
-        if found is None or found.status != "queued":
+        if found is None or found.status != UploadStatus.QUEUED:
             continue
         upload = found
         uploader = uploads.uploader(upload_id)

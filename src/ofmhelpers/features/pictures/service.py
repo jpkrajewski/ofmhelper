@@ -2,8 +2,6 @@
 
 import logging
 from pathlib import Path
-from typing import Any
-lazy from collections.abc import Callable
 
 from pydantic import BaseModel
 
@@ -36,7 +34,7 @@ from ofmhelpers.features.refusals import (
     input_refused,
 )
 from ofmhelpers.integrations.ai_providers.schema import ProviderChoice
-lazy from ofmhelpers.db.jobs.schema import ResultFile
+lazy from ofmhelpers.db.jobs.schema import Job, ResultFile
 lazy from ofmhelpers.features.assets.models import ImageUpload
 lazy from ofmhelpers.features.forms import PaidForm
 lazy from ofmhelpers.features.pictures.models import (
@@ -275,7 +273,6 @@ def _runs(
 
 def start(
     form: PictureRunForm,
-    run: Callable[..., Any],
     actor: str,
     owner_id: int,
     assets_root: Path,
@@ -294,12 +291,12 @@ def start(
             "assets_root": str(assets_root),
             **job_params,
         }
-        job_ids.append(start_job(TASK, job_params, run, kwargs, actor=actor))
+        job_ids.append(start_job(TASK, job_params, run_picture, kwargs, actor=actor))
     return JobsQueued(job_ids=job_ids)
 
 
-def describe_preset(params: dict[str, Any]) -> str:
-    name = params.get("preset_name")
+def describe_preset(job: Job) -> str:
+    name = job.params.get("preset_name")
     return f"{LABEL} · {name}" if name else LABEL
 
 

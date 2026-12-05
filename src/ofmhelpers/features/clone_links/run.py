@@ -32,12 +32,9 @@ from ofmhelpers.features.clone_links.errors import (
 )
 from ofmhelpers.features.clone_links.review import start_reviews
 from ofmhelpers.features.clone_links.stop import stopped
+from ofmhelpers.features.clone_pricing.loaders import clone_targets
 from ofmhelpers.features.clone_pricing.pricing import clip_duration
-from ofmhelpers.features.clone_pricing.targets import (
-    CloneTarget,
-    clone_targets,
-    clone_values,
-)
+from ofmhelpers.features.clone_pricing.targets import CloneTarget, clone_values
 from ofmhelpers.features.kinds import FileKind
 from ofmhelpers.integrations.ai_providers import tasks
 from ofmhelpers.integrations.ai_providers.errors import (

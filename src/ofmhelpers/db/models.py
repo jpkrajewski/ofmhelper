@@ -26,8 +26,12 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, column_property, mapped_column
 
+from ofmhelpers.db.documents.audit_log import AuditCell
 from ofmhelpers.db.documents.clone_ai_checks import Glitch
+from ofmhelpers.db.documents.distribution import ModelPreset
+from ofmhelpers.db.documents.drive_folders import AccountScan
 from ofmhelpers.db.documents.jobs import JobMeta, JobPreview
+from ofmhelpers.db.documents.phone_revisions import PhoneSnapshot
 from ofmhelpers.db.documents.report_runs import ReportMarks
 from ofmhelpers.db.documents.short_links import Usage
 from ofmhelpers.db.documents.tracked_accounts import AccountMetrics, AccountProfile
@@ -710,8 +714,8 @@ class DriveAccountFolderRow(Base):
     updated_at: Mapped[float] = mapped_column(Float, nullable=False)
     root_folder_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     posted_folder_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    scan: Mapped[dict[str, JsonValue] | None] = mapped_column(
-        PydanticJSONB(dict[str, JsonValue]),
+    scan: Mapped[AccountScan | None] = mapped_column(
+        PydanticJSONB(AccountScan),
         nullable=True,
     )
     scanned_at: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -1165,8 +1169,8 @@ class PhoneRevisionRow(Base):
     )
     txid: Mapped[int] = mapped_column(BigInteger, nullable=False)
     change: Mapped[str] = mapped_column(Text, nullable=False)
-    snapshot: Mapped[dict[str, JsonValue]] = mapped_column(
-        PydanticJSONB(dict[str, JsonValue]),
+    snapshot: Mapped[PhoneSnapshot] = mapped_column(
+        PydanticJSONB(PhoneSnapshot),
         nullable=False,
     )
 
@@ -1204,8 +1208,8 @@ class AuditLogRow(Base):
         nullable=False,
         server_default=text("txid_current()"),
     )
-    changes: Mapped[dict[str, JsonValue]] = mapped_column(
-        PydanticJSONB(dict[str, JsonValue]),
+    changes: Mapped[dict[str, AuditCell]] = mapped_column(
+        PydanticJSONB(dict[str, AuditCell]),
         nullable=False,
     )
 
@@ -1282,8 +1286,8 @@ class DistributionPresetRow(Timestamps, Authored, Base):
         nullable=False,
     )
     key: Mapped[str] = mapped_column(Text, nullable=False)
-    data: Mapped[dict[str, JsonValue]] = mapped_column(
-        PydanticJSONB(dict[str, JsonValue]),
+    data: Mapped[ModelPreset] = mapped_column(
+        PydanticJSONB(ModelPreset),
         nullable=False,
     )
     link_id: Mapped[int | None] = mapped_column(

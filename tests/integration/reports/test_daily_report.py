@@ -377,9 +377,10 @@ def live(agency, monkeypatch) -> None:
 @pytest.mark.parametrize("typed", ["money", "Money ", "/money", "/money@ofm_fake_bot"])
 @pytest.mark.usefixtures("live")
 def test_money_typed_in_the_group_is_answered_with_the_last_24_hours(typed):
+    reader = asks.AskReader()
     fake_telegram().wrote(111, text=typed)
 
-    asks.answer_asks()
+    reader.answer_asks()
 
     assert [(m.chat_id, m.text) for m in fake_telegram().sent] == [("111", _MONEY)]
     assert report_runs.last_run(daily.NAME) is None
@@ -387,40 +388,44 @@ def test_money_typed_in_the_group_is_answered_with_the_last_24_hours(typed):
 
 @pytest.mark.usefixtures("live")
 def test_an_ask_leaves_a_job_row_with_the_word_and_never_the_chat():
+    reader = asks.AskReader()
     fake_telegram().wrote(111, text="money")
 
-    asks.answer_asks()
+    reader.answer_asks()
 
     [row] = [job for job in history() if job.task == "report_ask"]
     assert (row.status, row.params) == ("done", {"word": "money"})
 
 
 def test_an_answered_ask_is_logged_without_its_chat(agency, caplog):
+    reader = asks.AskReader()
     fake_telegram().wrote(111, text="money")
     with caplog.at_level(logging.INFO, logger=asks.__name__):
-        asks.answer_asks()
+        reader.answer_asks()
 
     lines = [r.getMessage() for r in caplog.records if r.name == asks.__name__]
     assert lines == ["telegram: 'money' asked"]
 
 
 def test_money_from_a_chat_not_listed_or_typed_long_ago_is_not_answered(agency):
+    reader = asks.AskReader()
     daily.run(T0)
     fake_telegram().wrote(999, text="money")
     fake_telegram().wrote(111, text="money", sent_at=time.time() - 3600)
     fake_telegram().wrote(111, text="how much money")
 
-    asks.answer_asks()
+    reader.answer_asks()
 
     assert fake_telegram().sent == []
 
 
 def test_an_ask_is_answered_once(agency):
+    reader = asks.AskReader()
     daily.run(T0)
     fake_telegram().wrote(111, text="money")
 
-    asks.answer_asks()
-    asks.answer_asks()
+    reader.answer_asks()
+    reader.answer_asks()
 
     assert len(fake_telegram().sent) == 1
     assert fake_telegram().sent[0].text.startswith("Clicks / Rev (Last 24H):")
@@ -428,40 +433,44 @@ def test_an_ask_is_answered_once(agency):
 
 @pytest.mark.usefixtures("live")
 def test_money_needs_no_report_before_it():
+    reader = asks.AskReader()
     fake_telegram().wrote(111, text="money")
 
-    asks.answer_asks()
+    reader.answer_asks()
 
     assert [m.text for m in fake_telegram().sent] == [_MONEY]
 
 
 def test_a_command_for_another_bot_is_not_answered(agency):
+    reader = asks.AskReader()
     daily.run(T0)
     fake_telegram().wrote(111, text="/money@some_other_bot")
 
-    asks.answer_asks()
+    reader.answer_asks()
 
     assert fake_telegram().sent == []
 
 
 def test_an_unreadable_update_is_skipped_and_the_next_ask_answered(agency):
+    reader = asks.AskReader()
     daily.run(T0)
     fake_telegram().odd_update()
     fake_telegram().wrote(111, text="money")
 
-    asks.answer_asks()
-    asks.answer_asks()
+    reader.answer_asks()
+    reader.answer_asks()
 
     assert len(fake_telegram().sent) == 1
 
 
 @pytest.mark.usefixtures("live")
 def test_money_asks_the_providers_and_syncs_nothing(monkeypatch):
+    reader = asks.AskReader()
     synced: list[int] = []
     monkeypatch.setattr(daily, "sync_links", lambda user, _p: synced.append(user))
     for _ in range(2):
         fake_telegram().wrote(111, text="money")
-        asks.answer_asks()
+        reader.answer_asks()
 
     assert [m.text for m in fake_telegram().sent] == [_MONEY] * 2
     assert synced == []
@@ -469,10 +478,11 @@ def test_money_asks_the_providers_and_syncs_nothing(monkeypatch):
 
 @pytest.mark.usefixtures("live")
 def test_a_provider_that_cannot_tell_now_is_named(monkeypatch):
+    reader = asks.AskReader()
     monkeypatch.setenv("OOPSIE_API_KEY_ADMIN", "gmp_live_wrong")
     fake_telegram().wrote(111, text="money")
 
-    asks.answer_asks()
+    reader.answer_asks()
 
     text = fake_telegram().sent[0].text
     assert text.endswith("Oopsie: clicks could not be read right now")
@@ -480,13 +490,14 @@ def test_a_provider_that_cannot_tell_now_is_named(monkeypatch):
 
 
 def test_a_failed_read_waits_before_the_next(monkeypatch):
+    reader = asks.AskReader()
     fake_telegram().fail_next.append(error(HTTPStatus.BAD_GATEWAY, "Bad Gateway"))
 
-    asks.answer_asks()
-    assert asks.pause_s() == 20
+    reader.answer_asks()
+    assert reader.pause_s() == 20
 
-    asks.answer_asks()
-    assert asks.pause_s() == 1
+    reader.answer_asks()
+    assert reader.pause_s() == 1
 
 
 def test_a_report_block_in_parts_keeps_each_part_in_its_own_place():

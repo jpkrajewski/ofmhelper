@@ -53,7 +53,7 @@ def client(tmp_path, monkeypatch):
 @pytest.fixture
 def fake_runs(monkeypatch):
     monkeypatch.setattr(
-        clone,
+        clone_service,
         "duration_s",
         lambda path, _t: "abcdefghijklmnopqrstuvwxyz".index(Path(path).name[-5]) + 2.6,
     )
@@ -271,7 +271,7 @@ def test_one_unreadable_video_queues_nothing(client, monkeypatch):
             raise ValueError
         return 5.0
 
-    monkeypatch.setattr(clone, "duration_s", probe)
+    monkeypatch.setattr(clone_service, "duration_s", probe)
     before = len(list_jobs())
     r = _post(client, ["a.mp4", "bad.mp4"])
     assert r.status_code == 400

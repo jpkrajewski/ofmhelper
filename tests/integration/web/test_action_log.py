@@ -8,7 +8,7 @@ from ofmhelpers.db.jobs.schema import Job
 from ofmhelpers.db.jobs.store import create_job
 from ofmhelpers.db.users import store as users
 from ofmhelpers.web.main import app
-from ofmhelpers.web.routers.admin.action_log import _status_url
+from ofmhelpers.web.routers.admin.action_log import ToolStatusLinks
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -25,12 +25,12 @@ def admin_client():
 
 
 def test_status_url_points_at_the_tool_router():
-    assert _status_url(_job("seedance")) == "/seedance/jobs/abc123"
+    assert ToolStatusLinks().of(_job("seedance")) == "/seedance/jobs/abc123"
 
 
 @pytest.mark.parametrize("task", ["replicate", "replicate_intake"])
 def test_removed_replicate_jobs_get_no_view_link(task):
-    assert _status_url(_job(task)) is None
+    assert ToolStatusLinks().of(_job(task)) is None
 
 
 def test_dashboard_still_renders_with_a_leftover_replicate_job(admin_client):

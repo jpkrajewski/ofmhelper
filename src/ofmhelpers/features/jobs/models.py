@@ -66,17 +66,17 @@ class JobStatusPayload(BaseModel):
     preview: JobPreview | None = None
     stage: str | None = None
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def error_reason(self) -> str:
         return error_reason(self.error)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def error_line(self) -> str:
         return error_line(self.error)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def error_text(self) -> ErrorText:
         return error_text(self.error)
@@ -94,22 +94,22 @@ class JobCard(BaseModel):
     hidden: bool = False
     made_by: str | None = None
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def params_json(self) -> str:
         return json.dumps(self.params)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def error_reason(self) -> str:
         return error_reason(self.error)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def error_line(self) -> str:
         return error_line(self.error)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def error_text(self) -> ErrorText:
         return error_text(self.error)

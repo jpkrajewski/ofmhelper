@@ -7,7 +7,7 @@ lazy from pathlib import Path
 from ofmhelpers.config import settings
 from ofmhelpers.db.documents.jobs import TaskStatus
 from ofmhelpers.integrations.ai_providers import self_heal
-from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
+from ofmhelpers.integrations.ai_providers.base import CallbackProvider, TaskState
 from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import ProviderUnavailableError
 from ofmhelpers.integrations.ai_providers.kie import callback
@@ -16,7 +16,7 @@ from ofmhelpers.integrations.ai_providers.kie.models import FAIL, SUCCESS, KieRe
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 
 
-class KieProvider(Provider):
+class KieProvider(CallbackProvider):
     name = ProviderType.KIE
     label = "kie.ai"
 

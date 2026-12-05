@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 lazy from collections.abc import Mapping
 
 import requests
+from pydantic import BaseModel, Field, JsonValue
 
 from ofmhelpers.integrations.ai_providers.apiyi.constants import apiyi_constants
 from ofmhelpers.integrations.ai_providers.apiyi.fake_families import FakeFamilies
@@ -29,20 +30,39 @@ def _said(code: str, message: str) -> str:
     return f"[{code}] {message}"
 
 
-def _problem(body: dict[str, Any]) -> str | None:
-    media = body.get("input", {}).get("media") or []
+class MediaItem(BaseModel):
+    type: str | None = None
+    url: JsonValue = ""
+
+
+class VideoInput(BaseModel):
+    media: list[MediaItem] | None = None
+
+
+class VideoParameters(BaseModel):
+    duration: JsonValue = 5
+    resolution: JsonValue = "1080P"
+
+
+class CreateBody(BaseModel):
+    input: VideoInput = Field(default_factory=VideoInput)
+    parameters: VideoParameters = Field(default_factory=VideoParameters)
+
+
+def _problem(body: CreateBody) -> str | None:
+    media = body.input.media or []
     types = set()
     for media_item in media:
-        types.add(media_item.get("type"))
+        types.add(media_item.type)
     if types & apiyi_constants().frames and types & apiyi_constants().references:
         return _said("InvalidParameter", "first_frame cannot be mixed with reference_*")
     for item in media:
-        if not str(item.get("url", "")).startswith("https://"):
-            return _said("InvalidURL", f"url not reachable: {item.get('url')}")
-    parameters = body.get("parameters", {})
-    if not isinstance(parameters.get("duration", 5), int):
+        if not str(item.url).startswith("https://"):
+            return _said("InvalidURL", f"url not reachable: {item.url}")
+    parameters = body.parameters
+    if not isinstance(parameters.duration, int):
         return _said("InvalidParameter", "duration must be an integer")
-    if parameters.get("resolution", "1080P") not in apiyi_constants().resolutions:
+    if parameters.resolution not in apiyi_constants().resolutions:
         return _said("InvalidParameter", "resolution must be 480P, 720P or 1080P")
     return None
 
@@ -62,7 +82,7 @@ class FakeApiyi:
         self._ids = IdSequence()
         self._lock = threading.Lock()
 
-    def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
+    def handle(self, request: requests.PreparedRequest) -> FakeReply:
         key = str(request.headers.get("Authorization", "")).removeprefix("Bearer ")
         if key != FAKE_KEY and key not in self.key_models:
             return error(401, "invalid_api_key", "无效的令牌 (invalid token)")
@@ -107,7 +127,9 @@ class FakeApiyi:
             failure, self.fail_next = self.fail_next, None
             self.tasks[task_id] = {
                 "polls": 0,
-                "failure": _said(*failure) if failure else _problem(body),
+                "failure": _said(*failure)
+                if failure
+                else _problem(CreateBody.model_validate(body)),
             }
             lost, self.lose_next = self.lose_next, False
         if lost:

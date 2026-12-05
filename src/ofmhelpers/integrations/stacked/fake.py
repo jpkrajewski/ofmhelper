@@ -3,6 +3,7 @@
 import json
 import threading
 from datetime import datetime
+from enum import StrEnum
 from functools import lru_cache
 from http import HTTPStatus
 from typing import Any, override
@@ -26,7 +27,17 @@ class FakeCreator(BaseModel):
     access_types: list[str] = Field(serialization_alias="accessTypes")
 
 
-def _creator(user_id: str, access: str) -> FakeCreator:
+class AccessType(StrEnum):
+    OWNER = "owner"
+    AGENCY = "agency"
+
+
+class AccountType(StrEnum):
+    CREATOR = "creator"
+    AGENCY = "agency"
+
+
+def _creator(user_id: str, access: AccessType) -> FakeCreator:
     return FakeCreator(
         user_id=user_id,
         username=user_id.removeprefix("user_"),
@@ -132,7 +143,7 @@ class FakeStacked:
     def subscribed(self, creator: str, at: float) -> None:
         self.subscribers.setdefault(creator, []).append((at, 1))
 
-    def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: C901, PLR0911
+    def handle(self, request: requests.PreparedRequest) -> FakeReply:
         url = urlsplit(request.url or "")
         with self._lock:
             self.calls.append((request.method or "", url.path))
@@ -145,20 +156,28 @@ class FakeStacked:
             return _error(HTTPStatus.UNAUTHORIZED, "invalid API key")
         query = dict(parse_qsl(url.query))
         parts = url.path.removeprefix(stacked_constants().prefix).split("/")
+        if parts in (["me"], ["creators"]):
+            return self._account(parts, token, reachable)
+        return self._for_creator(request, parts, query, reachable)
+
+    def _account(self, parts: list[str], token: str, reachable: list[str]) -> FakeReply:
         if parts == ["me"]:
             return FakeReply.json_body(_me(token).model_dump())
-        if parts == ["creators"]:
-            access = "owner" if token == CREATOR_KEY else "agency"
-            model_dump_results = []
-            for reachable_item in reachable:
-                model_dump_results.append(
-                    _creator(reachable_item, access).model_dump(by_alias=True),
-                )
-            return FakeReply.json_body(
-                {
-                    "creators": model_dump_results,
-                },
+        access = AccessType.OWNER if token == CREATOR_KEY else AccessType.AGENCY
+        model_dump_results = []
+        for reachable_item in reachable:
+            model_dump_results.append(
+                _creator(reachable_item, access).model_dump(by_alias=True),
             )
+        return FakeReply.json_body({"creators": model_dump_results})
+
+    def _for_creator(
+        self,
+        request: requests.PreparedRequest,
+        parts: list[str],
+        query: Mapping[str, str],
+        reachable: list[str],
+    ) -> FakeReply:
         creator = query.get("creatorUserId")
         if not creator:
             return _error(
@@ -179,8 +198,11 @@ class FakeStacked:
             return self._subscribers(creator, query)
         if parts[0] == "webhooks":
             return self._webhooks(request, creator, parts)
-        if len(parts) == 3 and parts[0] == "chats" and parts[2] == "messages":  # noqa: PLR2004
-            return self._chat_messages(creator, unquote(parts[1]), query)
+        match parts:
+            case ["chats", channel, "messages"]:
+                return self._chat_messages(creator, unquote(channel), query)
+            case _:
+                pass
         return _error(HTTPStatus.NOT_FOUND, "not found")
 
     def _in_window(
@@ -253,11 +275,14 @@ class FakeStacked:
         return FakeReply.json_body({**made, "secret": f"whsec_{self._last_id}"})
 
     def _chats(self, creator: str, query: Mapping[str, str]) -> FakeReply:
-        chats = sorted(
-            self.chats.get(creator, []),
-            key=lambda c: c.get("lastMessage", {}).get("createdAt", 0),
-            reverse=True,
-        )
+        stored = self.chats.get(creator, [])
+        ranked = []
+        for index, chat in enumerate(stored):
+            ranked.append((ChatActivity.model_validate(chat).created(), -index))
+        ranked.sort(reverse=True)
+        chats = []
+        for _created, negative_index in ranked:
+            chats.append(stored[-negative_index])
         start = int(query.get("cursor", 0))
         end = start + min(
             int(query.get("limit", stacked_constants().default_page)),
@@ -297,12 +322,23 @@ _REACHABLE = {
 }
 
 
+class LastMessage(BaseModel):
+    created_at: float = Field(default=0, alias="createdAt")
+
+
+class ChatActivity(BaseModel):
+    last_message: LastMessage | None = Field(default=None, alias="lastMessage")
+
+    def created(self) -> float:
+        return self.last_message.created_at if self.last_message else 0
+
+
 def _seconds(rfc3339: str) -> float:
     return datetime.fromisoformat(rfc3339).timestamp()
 
 
 class FakeAccount(BaseModel):
-    type: str
+    type: AccountType
     id: str
 
 
@@ -314,9 +350,9 @@ class FakeMe(BaseModel):
 
 def _me(token: str) -> FakeMe:
     account = (
-        FakeAccount(type="creator", id=CREATOR)
+        FakeAccount(type=AccountType.CREATOR, id=CREATOR)
         if token == CREATOR_KEY
-        else FakeAccount(type="agency", id=stacked_constants().agency)
+        else FakeAccount(type=AccountType.AGENCY, id=stacked_constants().agency)
     )
     return FakeMe(account=account)
 

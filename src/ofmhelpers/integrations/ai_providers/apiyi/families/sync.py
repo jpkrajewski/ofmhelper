@@ -13,7 +13,7 @@ from ofmhelpers.config import settings
 from ofmhelpers.db.documents.jobs import TaskStatus
 from ofmhelpers.integrations.ai_providers.apiyi.client import ApiyiClient, local_path
 from ofmhelpers.integrations.ai_providers.apiyi.constants import apiyi_constants
-from ofmhelpers.integrations.ai_providers.apiyi.families import Family
+from ofmhelpers.integrations.ai_providers.apiyi.families import DownloadingFamily
 from ofmhelpers.integrations.ai_providers.apiyi.families.constants import (
     families_constants,
 )
@@ -41,7 +41,7 @@ def _strip_data_url(data: str) -> str:
     return data.split(",", 1)[1] if data.startswith("data:") else data
 
 
-class SyncImages(Family):
+class SyncImages(DownloadingFamily):
     tag = "img"
 
     @abstractmethod

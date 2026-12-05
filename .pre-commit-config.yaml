@@ -63,6 +63,12 @@ repos:
         entry: docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps -T tests uv run --frozen python scripts/check_no_comments.py
         language: system
         types_or: [python, javascript, css, html]
+      - id: no-new-constants
+        name: no new uppercase module constants under src (staged lines, in Docker)
+        entry: bash -c 'git diff --cached -U0 -- src | docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps -T tests uv run --frozen python scripts/check_new_constants.py'
+        language: system
+        pass_filenames: false
+        types: [python]
       # getattr is banned (owner 2026-11-22): only the staged files here;
       # tests/unit/architecture/test_no_getattr.py checks the whole repo in CI.
       - id: no-getattr

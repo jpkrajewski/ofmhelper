@@ -71,7 +71,7 @@ def download(
     cmd = config.gallery_dl_cmd(url, cookiefile)
 
     try:
-        result = subprocess.run(  # noqa: S603
+        result = subprocess.run(
             cmd,
             capture_output=True,
             text=True,

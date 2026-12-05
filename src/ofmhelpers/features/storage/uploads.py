@@ -227,7 +227,7 @@ class StorageServiceUploads:
         readers = readers if readers is not None else self.actor
         uploads = self._queued(job_ids, login_ids, readers, va_ids or [])
         return UploadsQueued(
-            queued=sum(1 for u in uploads if u.status == "queued"),
+            queued=sum(1 for u in uploads if u.status == UploadStatus.QUEUED),
             uploads=uploads,
         )
 
@@ -241,7 +241,7 @@ class StorageServiceUploads:
         ):
             msg = self.constants.no_such_upload
             raise RefusedError(msg)
-        if found.status != "done":
+        if found.status != UploadStatus.DONE:
             msg = self.constants.only_done_removable
             raise RefusedError(msg)
         file_id = store.file_id(upload_id)

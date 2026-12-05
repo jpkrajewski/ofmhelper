@@ -54,25 +54,32 @@ rules:
               - pattern: "def $F(..., $P: dict[str, $T], ...): ..."
               - pattern: "def $F(..., $P: dict[str, $T] | None, ...): ..."
               - pattern: "def $F(..., $P: Mapping[str, $T], ...): ..."
+              - pattern: "def $F(..., $P: Mapping[str, $T] | None, ...): ..."
               - pattern: "def $F(..., $P: list[dict[str, $T]], ...): ..."
               - pattern: "def $F(..., $P: Sequence[dict[str, $T]], ...): ..."
               - pattern: "def $F(..., $P: Iterable[dict[str, $T]], ...): ..."
           - pattern-not: |
               @override
               def $F(...): ...
-          - focus-metavariable: $P
-          - pattern-not-inside: "def $G(..., $P: dict[str, str], ...): ..."
-          - pattern-not-inside: "def $G(..., $P: dict[str, str] | None, ...): ..."
-      - patterns:
-          - pattern-either:
-              - pattern: "def $F(..., $P: dict[str, str], ...): ..."
-              - pattern: "def $F(..., $P: dict[str, str] | None, ...): ..."
           - metavariable-regex:
               metavariable: $P
-              regex: ^(?!(headers|params|cookies)$)
+              regex: ^(?!(headers|params|query|proxies|cookies)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: "def $F(..., $P: dict[str, $T], ...): ..."
+              - pattern: "def $F(..., $P: dict[str, $T] | None, ...): ..."
+              - pattern: "def $F(..., $P: Mapping[str, $T], ...): ..."
+              - pattern: "def $F(..., $P: Mapping[str, $T] | None, ...): ..."
+              - pattern: "def $F(..., $P: list[dict[str, $T]], ...): ..."
+              - pattern: "def $F(..., $P: Sequence[dict[str, $T]], ...): ..."
+              - pattern: "def $F(..., $P: Iterable[dict[str, $T]], ...): ..."
           - pattern-not: |
               @override
               def $F(...): ...
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!str$)
           - focus-metavariable: $P
       - patterns:
           - pattern: "def $F(...) -> list[dict[str, $T]]: ..."
@@ -230,13 +237,13 @@ rules:
     languages: [python]
     paths:
       include: ["src/**/*.py"]
-      exclude: ["**/constants.py"]
+      exclude: ["**/constants.py", "**/loaders.py"]
     severity: ERROR
     message: |
       A zero-argument @lru_cache/@cache function hands out one shared object: a service locator. Code reaches for it from anywhere, the dependency is invisible in signatures and tests must clear the cache to swap it (2026-12-01: emptying a shared cache leaked real Drive and Postgres clients).
       Why: Mark Seemann "Service Locator is an Anti-Pattern"; Effective Java Item 5; code-rules DI through __init__ only.
       Typed-language standard: constructor injection from one composition root (ASP.NET Core / Spring container builds the graph once).
-      Do instead: build it once in the composition root (web/dependencies.py for routes, the job entry for jobs) and pass it through __init__. Static data loaders in constants.py stay.
+      Do instead: build it once in the composition root (web/dependencies.py for routes, the job entry for jobs) and pass it through __init__. Static data loaders stay in constants.py, or in loaders.py when they need a model of their own package.
       Bad:  @lru_cache(maxsize=1)  def drive_client() -> DriveClient: ...   then  drive_client().upload(...)
       Good: class Uploader: def __init__(self, drive: DriveClient) -> None: self._drive = drive
     metadata:

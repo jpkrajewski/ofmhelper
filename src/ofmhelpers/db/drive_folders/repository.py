@@ -2,7 +2,6 @@
 
 import time
 from contextlib import contextmanager
-from typing import Any
 lazy from collections.abc import Iterator
 
 from sqlalchemy import case, delete, func, select, update
@@ -10,13 +9,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
 from ofmhelpers.db.cached_repository import CachedRepository, cached, invalidates_cache
+from ofmhelpers.db.documents.drive_folders import AccountScan
 from ofmhelpers.db.drive_folders.constants import drive_folders_constants
-from ofmhelpers.db.drive_folders.schema import (
-    AccountScan,
-    PostedSeen,
-    StoredFolder,
-    VaFolder,
-)
+from ofmhelpers.db.drive_folders.schema import PostedSeen, StoredFolder, VaFolder
 from ofmhelpers.db.models import (
     DriveAccountFolderRow,
     DrivePostedFileRow,
@@ -37,7 +32,7 @@ def _stored(row: DriveAccountFolderRow) -> StoredFolder:
         name=row.name,
         root_folder_id=row.root_folder_id or "",
         posted_folder_id=row.posted_folder_id,
-        scan=None if row.scan is None else AccountScan.model_validate(row.scan),
+        scan=row.scan,
         scanned_at=row.scanned_at,
     )
 
@@ -161,14 +156,16 @@ class DriveFolderRepository(CachedRepository):
         return True
 
     @invalidates_cache
-    def save_scans(self, scans: dict[int, dict[str, Any]], at: float) -> None:
+    def save_scans(self, scans: dict[int, AccountScan], scanned_at: float) -> None:
         if not scans:
             return
-        with session_scope() as s:
+        with session_scope() as session:
             items = []
             for login_id, scan in scans.items():
-                items.append({"login_id": login_id, "scan": scan, "scanned_at": at})
-            s.execute(
+                items.append(
+                    {"login_id": login_id, "scan": scan, "scanned_at": scanned_at},
+                )
+            session.execute(
                 update(DriveAccountFolderRow),
                 items,
             )

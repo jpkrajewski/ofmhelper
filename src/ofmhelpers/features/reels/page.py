@@ -75,11 +75,27 @@ class Filters(BaseModel):
             and (not self.ratio or item.reel.ratio >= self.ratio)
         )
 
-    def url(self, path: str, changes: dict[str, str | int | None] | None = None) -> str:
-        values = self.model_dump()
-        values.update(changes or {})
+    def in_group(self, group: str) -> Filters:
+        return Filters(group=group, rank=self.rank, ratio=self.ratio)
+
+    def any_group(self) -> Filters:
+        return Filters(rank=self.rank, ratio=self.ratio)
+
+    def of_rank(self, rank: str) -> Filters:
+        return Filters(group=self.group, rank=rank, ratio=self.ratio)
+
+    def any_rank(self) -> Filters:
+        return Filters(group=self.group, ratio=self.ratio)
+
+    def of_ratio(self, ratio: int) -> Filters:
+        return Filters(group=self.group, rank=self.rank, ratio=ratio)
+
+    def any_ratio(self) -> Filters:
+        return Filters(group=self.group, rank=self.rank)
+
+    def url(self, path: str) -> str:
         query = {}
-        for k, v in values.items():
+        for k, v in self.model_dump().items():
             if v:
                 query[k] = v
         return path + (f"?{urlencode(query)}" if query else "")
@@ -137,14 +153,14 @@ def _group_links(filters: Filters, owner: int | None) -> list[FilterLink]:
         filter_links.append(
             FilterLink(
                 label=group,
-                href=filters.url("/reels", {"group": group}),
+                href=filters.in_group(group).url("/reels"),
                 current=group == filters.group,
             ),
         )
     return [
         FilterLink(
             label="All",
-            href=filters.url("/reels", {"group": None}),
+            href=filters.any_group().url("/reels"),
             current=not filters.group,
         ),
         *filter_links,
@@ -172,14 +188,14 @@ def _rank_links(filters: Filters) -> list[FilterLink]:
                 if ceiling is None
                 else f"{name} {_short(ceiling)}\N{EN DASH}{_short(each_floor_2)}",
                 tier=name,
-                href=filters.url("/reels", {"rank": name}),
+                href=filters.of_rank(name).url("/reels"),
                 current=name == filters.rank,
             ),
         )
     return [
         FilterLink(
             label="All",
-            href=filters.url("/reels", {"rank": None}),
+            href=filters.any_rank().url("/reels"),
             current=not filters.rank,
         ),
         *filter_links,
@@ -192,14 +208,14 @@ def _ratio_links(filters: Filters) -> list[FilterLink]:
         filter_links.append(
             FilterLink(
                 label=f"\N{MULTIPLICATION SIGN}{ratio_step}+",
-                href=filters.url("/reels", {"ratio": ratio_step}),
+                href=filters.of_ratio(ratio_step).url("/reels"),
                 current=ratio_step == filters.ratio,
             ),
         )
     return [
         FilterLink(
             label="Any",
-            href=filters.url("/reels", {"ratio": None}),
+            href=filters.any_ratio().url("/reels"),
             current=not filters.ratio,
         ),
         *filter_links,

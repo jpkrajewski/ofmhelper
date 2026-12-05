@@ -7,9 +7,9 @@ from ofmhelpers.config.types import AccountFolder
 from ofmhelpers.db.distribution.schema import NewPost, PostKind, PostSource
 from ofmhelpers.db.tracked_accounts.store import list_accounts
 from ofmhelpers.features.distribution.constants import distribution_constants
-lazy from ofmhelpers.db.distribution.schema import ModelPreset
+lazy from ofmhelpers.db.documents.distribution import ModelPreset
+lazy from ofmhelpers.db.documents.drive_folders import DriveFile
 lazy from ofmhelpers.db.drive_folders.models import DriveCard
-lazy from ofmhelpers.db.drive_folders.schema import DriveFile
 lazy from ofmhelpers.features.storage.models import ReviewPlace
 lazy from ofmhelpers.features.storage.service import (
     StorageServiceFolders,

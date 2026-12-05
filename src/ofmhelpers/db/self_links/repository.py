@@ -17,6 +17,7 @@ from ofmhelpers.db.short_links.catalog import DayStat, HourStat
 from ofmhelpers.db.short_links.constants import LinkProviderKey
 from ofmhelpers.db.short_links.models import SelfLinkDays, SelfLinkHours
 from ofmhelpers.db.short_links.schema import (
+    DomainStatus,
     LinkHitKind,
     LinkStatus,
     SelfBreakdownRow,
@@ -41,7 +42,7 @@ class SelfLinkRepository(CachedRepository):
     @cached
     def active_hosts(self, owner: int | None = None) -> list[str]:
         dom = SelfLinkDomainRow
-        where = [dom.status == "active"]
+        where = [dom.status == DomainStatus.ACTIVE]
         if owner is not None:
             where.append((dom.owner_id == owner) | (dom.owner_id.is_(None)))
         with session_scope() as s:

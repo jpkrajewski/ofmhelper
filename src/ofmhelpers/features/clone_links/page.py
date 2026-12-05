@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from ofmhelpers.config import settings
 from ofmhelpers.db.users.store import refresh_token
 from ofmhelpers.features.clone_pricing.constants import clone_pricing_constants
-from ofmhelpers.features.clone_pricing.targets import clone_targets, offered_resolutions
+from ofmhelpers.features.clone_pricing.loaders import clone_targets, offered_resolutions
 from ofmhelpers.features.generate.choices import provider_choices
 from ofmhelpers.features.generate.constants import generate_constants
 from ofmhelpers.features.generate.providers import start_provider

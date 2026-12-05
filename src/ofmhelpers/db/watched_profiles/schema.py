@@ -90,17 +90,17 @@ class Reel(BaseModel):
             )
         return str(media_id)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def ratio(self) -> float:
         return self.views / max(self.followers, 1)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def tier(self) -> str | None:
         return next((name for floor, name in VIEW_TIERS if self.views >= floor), None)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def url(self) -> str:
         return f"https://www.instagram.com/reel/{self.code}/"
@@ -119,22 +119,22 @@ class ProfileReels(BaseModel):
     window_days: float = 0
     recent: list[ReelStat] = Field(default_factory=list)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def views_total(self) -> int:
         return sum(r.views for r in self.recent)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def views_max(self) -> int:
         return max((r.views for r in self.recent), default=0)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def views_median(self) -> int:
         return int(median(r.views for r in self.recent)) if self.recent else 0
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def eligible(self) -> int:
         return len(self.reels)

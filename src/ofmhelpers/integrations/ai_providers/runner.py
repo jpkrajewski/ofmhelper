@@ -2,11 +2,13 @@
 
 import logging
 import time
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
 
 import logfire
+from pydantic import BaseModel, ConfigDict
 
 from ofmhelpers.config import settings
 from ofmhelpers.db.documents.jobs import TaskStatus
@@ -22,8 +24,6 @@ lazy from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
 lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 
 logger = logging.getLogger(__name__)
-
-OnResultUrls = Callable[[list[str]], None]
 
 _DEFAULT_EXT: dict[OutputKind, str] = {OutputKind.IMAGE: "png", OutputKind.VIDEO: "mp4"}
 
@@ -84,30 +84,44 @@ def wait(provider: Provider, task_id: str, kind: OutputKind) -> TaskState:
     raise ProviderTimeoutError(msg)
 
 
-def _result_path(  # noqa: PLR0913, PLR0917
-    task_id: str,
-    provider: str,
-    url: str,
-    index: int,
-    count: int,
-    kind: OutputKind,
-) -> Path:
-    ext = Path(urlparse(url).path).suffix.lstrip(".") or _DEFAULT_EXT[kind]
-    suffix = f"_{index}" if count > 1 else ""
-    safe_id = "".join(c if c.isalnum() or c in "-_" else "_" for c in task_id)
-    out_dir = Path(settings.aigen.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    return out_dir / f"{provider}_{safe_id}{suffix}.{ext}"
+class ResultSink(ABC):
+    @abstractmethod
+    def urls(self, urls: list[str]) -> None: ...
 
 
-def generate(  # noqa: PLR0913, PLR0917
+class GenerationRun(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    part: int = 0
+    sink: ResultSink | None = None
+
+
+class ResultNames(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    task_id: str
+    provider: str
+    count: int
+    kind: OutputKind
+
+    def path(self, url: str, index: int) -> Path:
+        ext = Path(urlparse(url).path).suffix.lstrip(".") or _DEFAULT_EXT[self.kind]
+        suffix = f"_{index}" if self.count > 1 else ""
+        safe_id = "".join(c if c.isalnum() or c in "-_" else "_" for c in self.task_id)
+        out_dir = Path(settings.aigen.out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return out_dir / f"{self.provider}_{safe_id}{suffix}.{ext}"
+
+
+def generate(
     provider: Provider,
     spec: ModelSpec,
     payload: Payload | Callable[[], Payload],
     job_id: str,
-    on_result_urls: OnResultUrls | None = None,
-    part: int = 0,
+    run: GenerationRun | None = None,
 ) -> list[Path]:
+    run = run or GenerationRun()
+    part = run.part
     with logfire.span(
         "generation {provider} {model}",
         provider=provider.name,
@@ -154,16 +168,17 @@ def generate(  # noqa: PLR0913, PLR0917
             if state.no_credits:
                 raise ProviderNoCreditsError(msg, provider=provider.label)
             raise ProviderGenerationError(msg)
-        if on_result_urls is not None:
-            on_result_urls(state.urls)
-        count = len(state.urls)
+        if run.sink is not None:
+            run.sink.urls(state.urls)
+        names = ResultNames(
+            task_id=task_id,
+            provider=provider.name,
+            count=len(state.urls),
+            kind=spec.kind,
+        )
         download_results: list[Path] = []
         for i, url in enumerate(state.urls):
             download_results.append(
-                self_heal.download(
-                    provider,
-                    url,
-                    _result_path(task_id, provider.name, url, i, count, spec.kind),
-                ),
+                self_heal.download(provider, url, names.path(url, i)),
             )
         return download_results

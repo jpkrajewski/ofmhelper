@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, SkipValidation
 
 from ofmhelpers.cache import JobQueue, QueueName
 from ofmhelpers.config.types import AccountFolder
-from ofmhelpers.db.drive_folders.schema import DriveFile
+from ofmhelpers.db.documents.drive_folders import DriveFile
 from ofmhelpers.features.jobs.runner import Requeued
 from ofmhelpers.features.previews.render import PREVIEW_ERRORS
 from ofmhelpers.features.storage.client import storage_of

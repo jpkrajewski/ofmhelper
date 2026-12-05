@@ -9,7 +9,8 @@ from ofmhelpers.features.clone.export import (
     export_choice,
     export_results,
 )
-from ofmhelpers.features.clone_pricing.targets import CloneValues, clone_targets
+from ofmhelpers.features.clone_pricing.loaders import clone_targets
+from ofmhelpers.features.clone_pricing.targets import CloneValues
 from ofmhelpers.features.generate.service import AiCall, generate_ai
 from ofmhelpers.media.exports import ExportOptions
 lazy from ofmhelpers.db.jobs.schema import ResultFile

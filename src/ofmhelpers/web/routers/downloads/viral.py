@@ -20,6 +20,8 @@ from ofmhelpers.web.routers.task_helpers import (
 )
 from ofmhelpers.web.templates_config import render
 
+__all__ = ["TASK", "router", "run_viral"]
+
 TASK = viral_page.TASK
 LABEL = "Viral"
 
@@ -38,7 +40,7 @@ def page(request: Request, actor: Actor, job: JobQuery = None) -> Response:
 
 @router.post("/run", status_code=202)
 def run(actor: Actor, profile: Annotated[str, Form()] = "") -> JobQueued:
-    return viral_page.start(profile, actor, run_viral)
+    return viral_page.start(profile, actor)
 
 
 @router.get("/zip/{job_id}")

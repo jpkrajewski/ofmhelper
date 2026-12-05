@@ -9,6 +9,7 @@ from ofmhelpers.db.cookies import store as cookies
 from ofmhelpers.db.devices import store
 from ofmhelpers.db.devices.models import DeviceFields, LoginFields
 from ofmhelpers.db.users import store as users
+from ofmhelpers.features.accounts import saved_cookies
 from ofmhelpers.features.cookies import jar as cookie_jar
 from ofmhelpers.web.main import app
 
@@ -98,7 +99,7 @@ def test_what_cannot_be_read_counts_as_not_saved(client):
     assert users.refresh_token(user.id) == ""
     assert users.api_keys(user.id).keys == []
     assert cookies.for_user(user.id) is None
-    assert cookie_jar.saved(user.id) is None
+    assert saved_cookies.saved(user.id) is None
 
 
 @pytest.mark.usefixtures("_key_gone")

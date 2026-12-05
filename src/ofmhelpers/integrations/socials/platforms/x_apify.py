@@ -3,7 +3,6 @@
 import logging
 import time
 from typing import override
-lazy from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict
 
@@ -31,17 +30,42 @@ from ofmhelpers.integrations.socials.platforms.instagram_apify import (
     parsed_items,
 )
 from ofmhelpers.integrations.socials.sources import (
-    AccountSource,
+    AccountRead,
     Answers,
-    Landed,
+    SavingSource,
     ScanTarget,
 )
 
 logger = logging.getLogger(__name__)
 
 
-def _not_saved(_key: str, _stats: AccountStats) -> None:
-    return None
+class _Unsaved(AccountRead):
+    @override
+    def read(self, key: str, stats: AccountStats) -> None:
+        return None
+
+
+class _Landing(AccountRead):
+    def __init__(
+        self,
+        targets: list[ScanTarget],
+        answers: Answers,
+        landed: AccountRead,
+    ) -> None:
+        self._owners: dict[str, list[str]] = {}
+        for target in targets:
+            self._owners.setdefault(target.handle, []).append(target.key)
+        self._answers = answers
+        self._landed = landed
+
+    def handles(self) -> list[str]:
+        return list(self._owners)
+
+    @override
+    def read(self, key: str, stats: AccountStats) -> None:
+        for owner in self._owners[key]:
+            self._answers.stats[owner] = stats
+            self._landed.read(owner, stats)
 
 
 def tweet_input(handle: str, since: float) -> TweetSearchInput:
@@ -102,38 +126,31 @@ def _stats(
     )
 
 
-class ApifyXSource(AccountSource):
+class ApifyXSource(SavingSource):
     key = "apify"
 
     @override
     def scan(self, targets: list[ScanTarget]) -> Answers:
-        return self.scan_saving(targets, _not_saved)
+        return self.scan_saving(targets, _Unsaved())
 
     @override
-    def scan_saving(self, targets: list[ScanTarget], landed: Landed) -> Answers:
+    def scan_saving(self, targets: list[ScanTarget], landed: AccountRead) -> Answers:
         answers = Answers()
         keys = settings.viral.api_keys
         if not targets or not keys:
             return answers
-        owners: dict[str, list[str]] = {}
-        for target in targets:
-            owners.setdefault(target.handle, []).append(target.key)
-
-        def keep(handle: str, stats: AccountStats) -> None:
-            for key in owners[handle]:
-                answers.stats[key] = stats
-                landed(key, stats)
-
-        with one_apify_batch(len(owners)) as held:
+        landing = _Landing(targets, answers, landed)
+        handles = landing.handles()
+        with one_apify_batch(len(handles)) as held:
             if held:
-                self._through_keys(keys, list(owners), keep)
+                self._through_keys(keys, handles, landing)
         return answers
 
     def _through_keys(
         self,
         keys: list[str],
         handles: list[str],
-        keep: Callable[[str, AccountStats], None],
+        keep: AccountRead,
     ) -> None:
         per_run = settings.accounts.apify_x_usd_per_run
         left = list(handles)
@@ -161,7 +178,7 @@ class ApifyXSource(AccountSource):
                     )
                     continue
                 if found is not None:
-                    keep(handle, found)
+                    keep.read(handle, found)
             if not left:
                 break
 

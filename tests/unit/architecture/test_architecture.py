@@ -660,6 +660,23 @@ def test_constants_and_schemas_import_nothing_from_the_project():
     assert sorted(known - found) == [], "fixed: delete these lines from baseline.json"
 
 
+def test_loaders_import_only_their_own_package_and_documents():
+    found = {
+        name
+        for name, tree in trees().items()
+        if Path(name).name == "loaders.py"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and is_project(node.module or "")
+        and not is_root_module(node.module or "")
+        and not (node.module or "").startswith(
+            "ofmhelpers." + ".".join(Path(name).parent.parts),
+        )
+    }
+
+    assert sorted(found) == [], "a loader reads only its own package's models"
+
+
 def test_the_root_check_sees_a_project_import():
     lines = (
         "from ofmhelpers.config import settings",

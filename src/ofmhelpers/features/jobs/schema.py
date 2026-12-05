@@ -225,7 +225,7 @@ class FailedSource(BaseModel):
     source: str
     error: str
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def link(self) -> str:
         parts = urlsplit(self.source)
@@ -234,7 +234,7 @@ class FailedSource(BaseModel):
         host = parts.netloc.removeprefix("www.")
         return f"{host}{parts.path.rstrip('/')}"
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def reason(self) -> str:
         return download_reason(self.error)
@@ -247,7 +247,7 @@ class JobQueued(BaseModel):
 class JobsQueued(BaseModel):
     job_ids: list[str]
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def job_id(self) -> str:
         return self.job_ids[0]

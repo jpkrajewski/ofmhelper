@@ -3,7 +3,6 @@
 import logging
 from pathlib import Path
 from typing import Any
-lazy from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict, JsonValue, SkipValidation, ValidationError
 from starlette.datastructures import FormData
@@ -135,7 +134,6 @@ def start_runs(
     assets_root: Path,
     user_id: int,
     actor: str,
-    worker: Callable[..., list[ResultFile]],
 ) -> JobsQueued:
     run = prepare_run(form, assets_root, user_id)
     job_ids: list[str] = []
@@ -145,7 +143,7 @@ def start_runs(
             run_job,
             (
                 job_id,
-                worker,
+                run_ai,
                 {
                     "job_id": job_id,
                     "api_key": run.api_key,
@@ -198,6 +196,22 @@ def _saved_results(
     return result_files
 
 
+class _RemotePreview(ResultSink):
+    def __init__(self, job_id: str, kind: OutputKind) -> None:
+        self.remote: list[str] = []
+        self._job_id = job_id
+        self._kind = kind
+
+    @override
+    def urls(self, urls: list[str]) -> None:
+        self.remote.extend(_hosted(urls))
+        if self.remote:
+            set_job_preview(
+                self._job_id,
+                JobPreview(remote_url=self.remote[0], kind=self._kind),
+            )
+
+
 class AiCall(BaseModel):
     model_config = ConfigDict(frozen=True)
     provider: str
@@ -228,13 +242,8 @@ def generate_ai(
     spec = get_spec(call.model)
     client = ProviderFactory().create(call.provider, api_key)
     values = call.values
-    part = call.part
-    remote: list[str] = []
-
-    def on_result_urls(urls: list[str]) -> None:
-        remote.extend(_hosted(urls))
-        if remote:
-            set_job_preview(job_id, JobPreview(remote_url=remote[0], kind=spec.kind))
+    sink = _RemotePreview(job_id, spec.kind)
+    remote = sink.remote
 
     try:
         paths = runner.generate(
@@ -242,8 +251,7 @@ def generate_ai(
             spec,
             lambda: spec.request(values, uploader(client, spec)).model_dump(),
             job_id,
-            on_result_urls,
-            part=part,
+            runner.GenerationRun(part=call.part, sink=sink),
         )
     except Exception:
         if not remote:

@@ -226,7 +226,7 @@ class FakeOopsie(_Fake):
         with self._state() as state:
             state.links[slug] = self._page(slug, theme).model_dump(mode="json")
 
-    def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
+    def handle(self, request: requests.PreparedRequest) -> FakeReply:
         if request.headers.get("x-api-key") != short_links_constants().oopsie_fake_key:
             return self._no("Unauthorized", 401)
         method, path = request.method or "GET", _path(request)
@@ -384,7 +384,7 @@ class FakeBouncy(_Fake):
         with self._state() as state:
             return self._new(state, slug, destination, domain).id
 
-    def handle(self, request: requests.PreparedRequest) -> FakeReply:  # noqa: PLR0911
+    def handle(self, request: requests.PreparedRequest) -> FakeReply:
         if (
             request.headers.get("Authorization")
             != f"Bearer {short_links_constants().bouncy_fake_key}"

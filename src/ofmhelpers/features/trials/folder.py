@@ -24,6 +24,7 @@ from ofmhelpers.features.jobs.runner import run_job
 from ofmhelpers.features.previews.render import PREVIEW_ERRORS
 from ofmhelpers.features.trials import media, tasks
 from ofmhelpers.features.trials.constants import TrialsPhase, trials_constants
+from ofmhelpers.features.trials.errors import NotFoundError
 from ofmhelpers.features.trials.state import (
     FolderState,
     ReelState,
@@ -50,9 +51,6 @@ RUNS: frozendict[str, Callable[..., object]] = frozendict(
 )
 
 NO_FOLDER = "No such account folder"
-
-
-class NotFoundError(LookupError): ...
 
 
 class Started(BaseModel):

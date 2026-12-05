@@ -41,7 +41,7 @@ def _token_call(grant: CodeExchange) -> requests.Response:
     secret = settings.dropbox.app_secret
     session = outbound.mount(requests.Session())
     return session.post(
-        dropbox_constants().token_url,
+        dropbox_constants().oauth_exchange_endpoint,
         data=grant.model_dump(),
         auth=(settings.dropbox.app_key, secret.get_secret_value() if secret else ""),
         timeout=settings.dropbox.interactive_timeout_s,

@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from ofmhelpers.cache import delete_text, get_text, set_text
 from ofmhelpers.config import settings
-from ofmhelpers.db.drive_folders.schema import folder_url
+from ofmhelpers.db.documents.drive_folders import folder_url
 from ofmhelpers.db.users import store as users
 from ofmhelpers.features.storage.models import _Read
 from ofmhelpers.features.storage.schema import DriveSpace

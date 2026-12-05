@@ -7,8 +7,8 @@ from pathlib import Path
 from ofmhelpers.db.jobs.schema import ResultFile
 from ofmhelpers.features.clone_long.constants import clone_long_constants
 from ofmhelpers.features.clone_long.domain.enums import JobState, PieceState
+from ofmhelpers.features.clone_long.domain.loaders import transitions
 from ofmhelpers.features.clone_long.domain.models import JobRecord, PieceRecord
-from ofmhelpers.features.clone_long.domain.transitions import transitions
 from ofmhelpers.features.clone_long.errors import (
     GenerationError,
     GenerationRefusedError,

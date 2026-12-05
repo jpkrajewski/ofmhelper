@@ -2,7 +2,6 @@
 
 import logging
 from pathlib import Path
-from typing import cast
 from urllib.parse import urlparse
 
 import requests
@@ -55,9 +54,8 @@ class KvsPage(BaseModel):
         source = max(self.sources, key=lambda source_item: source_item.height)
         if not source.url.startswith("function/"):
             return source.url
-        return cast(
-            "str",
-            GenericIE._kvs_get_real_url(source.url, self.license_code),  # noqa: SLF001
+        return str(
+            GenericIE._kvs_get_real_url(source.url, self.license_code),
         )
 
 

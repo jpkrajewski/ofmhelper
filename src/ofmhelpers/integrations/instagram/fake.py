@@ -425,7 +425,7 @@ class FakeInstagram:
             return FakeReply.text(instagram_constants().slow_down, 429)
         return None
 
-    def handle(  # noqa: PLR0911
+    def handle(
         self,
         request: requests.PreparedRequest,
         proxies: Mapping[str, str],

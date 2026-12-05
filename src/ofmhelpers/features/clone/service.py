@@ -1,11 +1,10 @@
 # Copyright (C) 2026 jpkrajewski
 
 import subprocess
-from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
 from urllib.parse import quote
+lazy from collections.abc import Sequence
 
 from pydantic import BaseModel, ConfigDict
 
@@ -19,12 +18,10 @@ from ofmhelpers.features.assets.manifests import build_ordered_paths, keep_files
 from ofmhelpers.features.assets.store import strip_asset_hash_prefix
 from ofmhelpers.features.clone.constants import clone_constants
 from ofmhelpers.features.clone.export import export_choice
+from ofmhelpers.features.clone.run import run_clone
+from ofmhelpers.features.clone_pricing.loaders import clone_targets
 from ofmhelpers.features.clone_pricing.pricing import clip_duration
-from ofmhelpers.features.clone_pricing.targets import (
-    CloneTarget,
-    clone_targets,
-    clone_values,
-)
+from ofmhelpers.features.clone_pricing.targets import CloneTarget, clone_values
 from ofmhelpers.features.jobs.models import CloneCard
 from ofmhelpers.features.jobs.runner import start_job
 from ofmhelpers.features.jobs.schema import CloneSource
@@ -33,6 +30,7 @@ from ofmhelpers.features.refusals import CloneRefusedError
 from ofmhelpers.integrations.ai_providers.errors import InvalidInputError
 from ofmhelpers.integrations.ai_providers.registry import ProviderFactory
 from ofmhelpers.media.exports import exports
+from ofmhelpers.media.video_probe import duration_s
 from ofmhelpers.monitoring.telemetry import in_this_trace
 lazy from ofmhelpers.db.drive_folders.schema import DriveUpload
 lazy from ofmhelpers.db.jobs.schema import Job
@@ -108,9 +106,9 @@ def check_choices(
     )
 
 
-def video_seconds(path: str, probe: Callable[[Path, int], float]) -> float:
+def video_seconds(path: str) -> float:
     try:
-        return probe(Path(path), settings.web.ffmpeg_timeout_s)
+        return duration_s(Path(path), settings.web.ffmpeg_timeout_s)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         msg = f"Could not read the length of {_shown_name(path)}"
         raise CloneRefusedError(msg) from exc
@@ -204,8 +202,6 @@ class Submit(BaseModel):
     actor: str
     owner: int
     assets_root: Path
-    run: Callable[..., Any]
-    probe: Callable[[str], float]
 
     def _picked(self, manifest: str, files: Sequence[MediaUpload]) -> list[str]:
         return build_ordered_paths(
@@ -220,7 +216,7 @@ class Submit(BaseModel):
         return start_job(
             TASK,
             params,
-            self.run,
+            run_clone,
             {"api_key": api_key, "assets_root": str(self.assets_root), **params},
             actor=self.actor,
         )
@@ -252,7 +248,7 @@ class Submit(BaseModel):
 
     def _seconds(self, videos: list[str]) -> list[float]:
         with ThreadPoolExecutor(settings.web.clone_probe_workers) as pool:
-            return list(pool.map(in_this_trace(self.probe), videos))
+            return list(pool.map(in_this_trace(video_seconds), videos))
 
 
 def export_label(job: Job) -> str:

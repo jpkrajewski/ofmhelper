@@ -9,6 +9,7 @@ from ofmhelpers.config import settings
 from ofmhelpers.integrations.ai_providers.apiyi.client import ApiyiClient
 from ofmhelpers.integrations.ai_providers.apiyi.constants import apiyi_constants
 from ofmhelpers.integrations.ai_providers.apiyi.families import (
+    DownloadingFamily,
     families,
     family_for,
     split,
@@ -21,7 +22,7 @@ from ofmhelpers.integrations.ai_providers.apiyi.keys import (
     slot_listing,
     slot_of,
 )
-from ofmhelpers.integrations.ai_providers.base import Provider, TaskState
+from ofmhelpers.integrations.ai_providers.base import SlottedKeysProvider, TaskState
 from ofmhelpers.integrations.ai_providers.constants import ProviderType
 from ofmhelpers.integrations.ai_providers.errors import ProviderError
 lazy from ofmhelpers.integrations.ai_providers.schema import KeySlot
@@ -30,7 +31,7 @@ lazy from ofmhelpers.integrations.ai_providers.spec import ModelSpec, Payload
 logger = logging.getLogger(__name__)
 
 
-class ApiyiProvider(Provider):
+class ApiyiProvider(SlottedKeysProvider):
     name = ProviderType.APIYI
     label = apiyi_constants().provider
 
@@ -105,6 +106,8 @@ class ApiyiProvider(Provider):
     @override
     def download(self, url: str, dest: Path) -> Path:
         for family in families():
+            if not isinstance(family, DownloadingFamily):
+                continue
             saved = family.download(self.client, url, dest)
             if saved is not None:
                 return saved

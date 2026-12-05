@@ -81,7 +81,7 @@ def run(
     owner_id: OwnerId,
     actor: Actor,
 ) -> JobsQueued:
-    return start_runs(form, assets_root, owner_id, actor, run_ai)
+    return start_runs(form, assets_root, owner_id, actor)
 
 
 class AiPending(PendingText):

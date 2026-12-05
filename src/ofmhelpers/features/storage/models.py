@@ -6,13 +6,9 @@ lazy from datetime import date
 from pydantic import BaseModel, ConfigDict, Field, SkipValidation
 
 from ofmhelpers.config.types import AccountFolder
+from ofmhelpers.db.documents.drive_folders import AccountScan, DriveFile
 from ofmhelpers.db.drive_folders.models import DriveBoard, DriveTarget
-from ofmhelpers.db.drive_folders.schema import (
-    AccountScan,
-    DriveFile,
-    UploadPick,
-    VaFolder,
-)
+from ofmhelpers.db.drive_folders.schema import UploadPick, VaFolder
 from ofmhelpers.features.storage.constants import StorageConstants
 from ofmhelpers.integrations.downloaders.errors import NotALinkError
 from ofmhelpers.integrations.downloaders.urls import read_links
