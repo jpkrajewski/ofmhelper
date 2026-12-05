@@ -101,14 +101,8 @@ class ConfiguredWorker(Worker):
     def perform_job(self, job: Job, queue: Queue, execution: Execution) -> bool:
         taken = QueueJob.taken(job, queue)
         try:
-            with logfire.span(
-                "rq {func}",
-                func=taken.func,
-                rq_job_id=taken.rq_job_id,
-                queue=str(taken.queue),
-                waited_s=taken.waited_s,
-                waiting=taken.waiting,
-            ) as span:
+            with logfire.span("rq {func}", func=taken.func) as span:
+                span.set_attributes(taken.model_dump(mode="json"))
                 performed = super().perform_job(job, queue, execution)
                 if not performed:
                     span.set_level("error")

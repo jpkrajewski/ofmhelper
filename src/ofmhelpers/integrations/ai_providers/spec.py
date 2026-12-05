@@ -191,17 +191,18 @@ class ModelSpec(BaseModel):
             kind = field.base_type
             if name in media or kind is None or kind not in ScalarType or field.is_uri:
                 continue
+            bounds = field.model_dump(
+                include={"enum", "default", "minimum", "maximum", "description"},
+            )
             fields.append(
-                FormField(
-                    name=name,
-                    label=_label(name, field),
-                    type=ScalarType(kind),
-                    required=name in self.required,
-                    enum=field.enum,
-                    default=field.default,
-                    minimum=field.minimum,
-                    maximum=field.maximum,
-                    description=field.description,
+                FormField.model_validate(
+                    bounds
+                    | {
+                        "name": name,
+                        "label": _label(name, field),
+                        "type": ScalarType(kind),
+                        "required": name in self.required,
+                    },
                 ),
             )
         return fields

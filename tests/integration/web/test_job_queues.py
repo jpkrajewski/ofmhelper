@@ -176,3 +176,4 @@ def test_a_run_says_its_queue_how_long_it_waited_and_who_still_waits(
     assert [(r["queue"], r["waiting"]) for r in runs] == [("media", 1), ("media", 0)]
     assert [r["rq_job_id"] for r in runs] == [first.id, second.id]
     assert all(r["waited_s"] >= 0 for r in runs)
+    assert all("note_down" in r["func"] for r in runs)
