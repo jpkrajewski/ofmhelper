@@ -4,10 +4,12 @@ import re
 import sys
 from functools import lru_cache
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
-class Found(BaseModel, frozen=True):
+class Found(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     path: str
     line: int
     name: str
