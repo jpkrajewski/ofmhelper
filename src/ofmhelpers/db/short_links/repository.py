@@ -233,25 +233,23 @@ class ShortLinkRepository(CachedRepository):
                             CreatorRow.name == link.creator,
                         ),
                     ).scalar_one_or_none()
-                row = ShortLinkRow(
-                    user_id=user_id,
-                    provider=provider,
-                    slug=link.slug,
-                    domain=link.domain,
-                    url="",
-                    destination=link.destination,
-                    target=link.target,
-                    account_id=link.account_id,
-                    creator_id=creator_id,
-                    status=LinkStatus.CREATING,
+                planned = (
+                    insert(ShortLinkRow)
+                    .values(link.model_dump(include=PlannedLink.row_fields()))
+                    .values(
+                        user_id=user_id,
+                        provider=provider,
+                        url="",
+                        creator_id=creator_id,
+                        status=LinkStatus.CREATING,
+                    )
+                    .returning(ShortLinkRow.id)
                 )
-                s.add(row)
                 try:
-                    s.flush()
+                    ids.append(s.execute(planned).scalar_one())
                 except IntegrityError as exc:
                     _taken(exc)
                     raise
-                ids.append(row.id)
             return ids
 
     def created(self, link_id: int, remote: RemoteLink) -> None:

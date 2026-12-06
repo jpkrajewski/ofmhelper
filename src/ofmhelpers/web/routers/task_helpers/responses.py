@@ -71,14 +71,14 @@ def job_status_payload(job: Job | None, files_prefix: str) -> JobStatusPayload:
         raise HTTPException(status_code=404, detail="Job not found")
 
     found = job_assets(job, files_prefix)
-    return JobStatusPayload(
-        job_id=job.id,
-        task=job.task,
-        params=job.params,
-        status=job.status,
-        error=job.error,
-        result=found.assets,
-        failed_sources=found.failed_sources,
-        preview=job.preview if job.status is JobStatus.RUNNING else None,
-        stage=stage_of(job),
+    return JobStatusPayload.model_validate(
+        job.model_dump(include={"task", "status", "error"})
+        | {
+            "job_id": job.id,
+            "params": job.params,
+            "result": found.assets,
+            "failed_sources": found.failed_sources,
+            "preview": job.preview if job.status is JobStatus.RUNNING else None,
+            "stage": stage_of(job),
+        },
     )

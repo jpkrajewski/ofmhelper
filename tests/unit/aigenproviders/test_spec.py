@@ -68,6 +68,15 @@ def test_form_fields_are_the_scalars_only():
     }
 
 
+def test_form_fields_keep_their_bounds_default_and_choices():
+    fields = {f.name: f for f in SPEC.form_fields}
+
+    duration = fields["duration"]
+    assert (duration.minimum, duration.maximum, duration.default) == (4, 15, 5)
+    assert fields["resolution"].enum == ["480p", "720p"]
+    assert fields["resolution"].default == "720p"
+
+
 def test_parse_form_types_the_strings_and_drops_blanks():
     parsed = SPEC.parse_form(
         {"prompt": "hi", "duration": "7", "cfg": "0.5", "sound": "false", "seed": ""},

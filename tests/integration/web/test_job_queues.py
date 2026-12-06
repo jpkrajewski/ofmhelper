@@ -1,10 +1,14 @@
 # Copyright (C) 2026 jpkrajewski
 
 import json
+import threading
+lazy from collections.abc import Iterator
 
+import logfire
 import pytest
 import worker_tasks
-from logfire.testing import CaptureLogfire
+from logfire.testing import CaptureLogfire, TestExporter
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from rq import SimpleWorker, Worker
 
 from ofmhelpers.background.worker import ConfiguredWorker
@@ -21,6 +25,7 @@ from ofmhelpers.config import settings
 from ofmhelpers.config.settings import QueuePriority
 from ofmhelpers.db.jobs.store import create_job
 from ofmhelpers.features.jobs.runner import run_job
+from ofmhelpers.monitoring import telemetry
 
 
 @pytest.fixture(autouse=True)
@@ -176,3 +181,42 @@ def test_a_run_says_its_queue_how_long_it_waited_and_who_still_waits(
     assert [(r["queue"], r["waiting"]) for r in runs] == [("media", 1), ("media", 0)]
     assert [r["rq_job_id"] for r in runs] == [first.id, second.id]
     assert all(r["waited_s"] >= 0 for r in runs)
+    assert all("note_down" in r["func"] for r in runs)
+    chosen = {name for name in runs[0] if not name.startswith(("logfire.", "code."))}
+    assert chosen == {"func", "rq_job_id", "queue", "waited_s", "waiting"}
+
+
+@pytest.fixture
+def production_processors(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestExporter]:
+    configure = logfire.configure
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(telemetry.logfire, "configure", lambda **kw: seen.update(kw))
+    for name in ("instrument_sqlalchemy", "instrument_requests", "instrument_httpx"):
+        monkeypatch.setattr(telemetry.logfire, name, lambda: None)
+    monkeypatch.setattr(telemetry, "_configured", threading.Event())
+    telemetry.configure_telemetry("ascend-test")
+    exporter = TestExporter()
+    production = seen["additional_span_processors"]
+    assert isinstance(production, list)
+    configure(
+        send_to_logfire=False,
+        console=False,
+        additional_span_processors=[*production, SimpleSpanProcessor(exporter)],
+    )
+    yield exporter
+    configure(send_to_logfire=False, console=False)
+
+
+def test_a_secret_in_a_jobs_arguments_never_reaches_its_run_span(
+    production_processors: TestExporter,
+):
+    exporter = production_processors
+    secret = "sk-" + "a1" * 20
+    JobQueue(name=QueueName.MEDIA).put(worker_tasks.note_down, (secret,))
+
+    _drain_media()
+
+    spans = exporter.exported_spans_as_dict()
+    [run] = [s["attributes"] for s in spans if s["name"] == "rq {func}"]
+    assert "note_down" in run["func"]
+    assert secret not in json.dumps(spans, default=str)

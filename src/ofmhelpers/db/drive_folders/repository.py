@@ -26,15 +26,7 @@ def _parent_gone(exc: IntegrityError, constraints: tuple[str, ...]) -> bool:
 
 
 def _stored(row: DriveAccountFolderRow) -> StoredFolder:
-    return StoredFolder(
-        login_id=row.login_id,
-        folder_id=row.folder_id,
-        name=row.name,
-        root_folder_id=row.root_folder_id or "",
-        posted_folder_id=row.posted_folder_id,
-        scan=row.scan,
-        scanned_at=row.scanned_at,
-    )
+    return StoredFolder.model_validate(row, from_attributes=True)
 
 
 class DriveFolderRepository(CachedRepository):
