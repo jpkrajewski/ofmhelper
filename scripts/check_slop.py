@@ -23,6 +23,23 @@ HAND_MAPPED = (
     "Good: return Device.model_validate(row, from_attributes=True)"
 )
 NOT_PARSED = "{spot}: does not parse, so it was not checked"
+TELEMETRY_CALLS = frozenset(
+    (
+        "logfire.span",
+        "logfire.info",
+        "logfire.warn",
+        "logfire.error",
+        "logfire.exception",
+    ),
+)
+TELEMETRY_METHODS = frozenset(("set_attribute", "set_attributes"))
+
+
+def is_telemetry(call: ast.Call) -> bool:
+    match call.func:
+        case ast.Attribute(attr=method) if method in TELEMETRY_METHODS:
+            return True
+    return ast.unparse(call.func) in TELEMETRY_CALLS
 
 
 def added_lines(diff: str) -> dict[str, set[int]]:
@@ -57,7 +74,7 @@ def copied_fields(call: ast.Call) -> list[str]:
 def hand_mappers(relative: str, source: str, lines: set[int]) -> list[str]:
     found: list[str] = []
     for node in ast.walk(ast.parse(source)):
-        if not isinstance(node, ast.Call):
+        if not isinstance(node, ast.Call) or is_telemetry(node):
             continue
         fields = copied_fields(node)
         end = node.end_lineno or node.lineno

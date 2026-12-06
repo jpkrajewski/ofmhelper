@@ -5,8 +5,9 @@ from datetime import date, timedelta
 import pytest
 from pydantic import ValidationError
 
+from ofmhelpers.db.models import ShortLinkRow
 from ofmhelpers.db.short_links.models import GenerateLinks, LinkSummary, ShortLink
-from ofmhelpers.db.short_links.schema import LinkPeriod
+from ofmhelpers.db.short_links.schema import LinkPeriod, PlannedLink
 from ofmhelpers.integrations.short_links import (
     Usage,
     detect_target,
@@ -196,3 +197,10 @@ def test_every_target_prefix_is_its_own_host():
 def test_generate_form_rejects(changes, message):
     with pytest.raises(ValidationError, match=message):
         GenerateLinks.model_validate(_form(**changes))
+
+
+def test_a_planned_link_writes_only_short_link_columns_it_has():
+    fields = PlannedLink.row_fields()
+
+    assert fields <= set(ShortLinkRow.__table__.c.keys())
+    assert fields <= set(PlannedLink.model_fields)

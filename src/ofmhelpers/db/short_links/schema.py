@@ -66,6 +66,10 @@ class PlannedLink(BaseModel):
     account_id: int | None = None
     creator: str = ""
 
+    @classmethod
+    def row_fields(cls) -> set[str]:
+        return {"slug", "domain", "destination", "target", "account_id"}
+
 
 class CreatedLink(BaseModel):
     model_config = ConfigDict(frozen=True, from_attributes=True)

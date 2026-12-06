@@ -3,7 +3,7 @@
 import json
 from typing import Any, Self, override
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from ofmhelpers.db.clone_ai_checks.schema import CloneFromLink, ReviewReason
 from ofmhelpers.db.documents.jobs import JobPreview, JobStatus
@@ -55,6 +55,8 @@ class JobInputs(BaseModel):
 
 
 class JobStatusPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     job_id: str
     task: str
     params: dict[str, Any]

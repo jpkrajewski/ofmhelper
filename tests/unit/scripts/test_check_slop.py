@@ -72,3 +72,29 @@ def test_a_file_that_does_not_parse_is_reported_not_skipped(tmp_path: Path):
     [found] = check_slop.new_slop(tmp_path, diff_adding(relative, 1, 1))
 
     assert found == "src/ofmhelpers/broken.py:1: does not parse, so it was not checked"
+
+
+SPAN_THEN_MAPPER = """\
+def perform(taken, span):
+    span.set_attributes(dict(rq_job_id=taken.rq_job_id, func=taken.func))
+    with logfire.span(
+        "rq {func}",
+        func=taken.func,
+        rq_job_id=taken.rq_job_id,
+        waited_s=taken.waited_s,
+        waiting=taken.waiting,
+    ):
+        return Device(
+            id=taken.id, name=taken.name, model=taken.model, serial=taken.serial
+        )
+"""
+
+
+def test_span_attributes_are_a_chosen_telemetry_schema_not_an_object_copy(
+    tmp_path: Path,
+):
+    relative = written(tmp_path, "src/ofmhelpers/x.py", SPAN_THEN_MAPPER)
+
+    [found] = check_slop.new_slop(tmp_path, diff_adding(relative, 1, 11))
+
+    assert found.startswith("src/ofmhelpers/x.py:10: hand-mapped-object:")

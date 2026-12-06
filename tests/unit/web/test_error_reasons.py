@@ -219,6 +219,33 @@ def test_status_payload_carries_the_reason_for_the_polling_cards():
     assert payload.model_dump()["error_reason"] == "No credits"
 
 
+def test_status_json_has_exactly_the_keys_the_polling_cards_read():
+    payload = JobStatusPayload(
+        job_id="j",
+        task="t",
+        params={"a": 1},
+        status="running",
+        error=None,
+        result=[],
+        failed_sources=[],
+    )
+
+    assert set(payload.model_dump(mode="json")) == {
+        "job_id",
+        "task",
+        "params",
+        "status",
+        "error",
+        "result",
+        "failed_sources",
+        "preview",
+        "stage",
+        "error_reason",
+        "error_line",
+        "error_text",
+    }
+
+
 @pytest.mark.parametrize(
     ("error", "reason"),
     [

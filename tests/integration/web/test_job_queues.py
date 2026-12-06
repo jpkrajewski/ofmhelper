@@ -2,9 +2,11 @@
 
 import json
 
+import logfire
 import pytest
 import worker_tasks
-from logfire.testing import CaptureLogfire
+from logfire.testing import CaptureLogfire, TestExporter
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from rq import SimpleWorker, Worker
 
 from ofmhelpers.background.worker import ConfiguredWorker
@@ -21,6 +23,7 @@ from ofmhelpers.config import settings
 from ofmhelpers.config.settings import QueuePriority
 from ofmhelpers.db.jobs.store import create_job
 from ofmhelpers.features.jobs.runner import run_job
+from ofmhelpers.monitoring import telemetry
 
 
 @pytest.fixture(autouse=True)
@@ -177,3 +180,26 @@ def test_a_run_says_its_queue_how_long_it_waited_and_who_still_waits(
     assert [r["rq_job_id"] for r in runs] == [first.id, second.id]
     assert all(r["waited_s"] >= 0 for r in runs)
     assert all("note_down" in r["func"] for r in runs)
+    chosen = {name for name in runs[0] if not name.startswith(("logfire.", "code."))}
+    assert chosen == {"func", "rq_job_id", "queue", "waited_s", "waiting"}
+
+
+def test_a_secret_in_a_jobs_arguments_never_reaches_its_run_span():
+    exporter = TestExporter()
+    logfire.configure(
+        send_to_logfire=False,
+        console=False,
+        additional_span_processors=[
+            telemetry._Redactor(),
+            SimpleSpanProcessor(exporter),
+        ],
+    )
+    secret = "sk-" + "a1" * 20
+    JobQueue(name=QueueName.MEDIA).put(worker_tasks.note_down, (secret,))
+
+    _drain_media()
+
+    spans = exporter.exported_spans_as_dict()
+    [run] = [s["attributes"] for s in spans if s["name"] == "rq {func}"]
+    assert "note_down" in run["func"]
+    assert secret not in json.dumps(spans, default=str)

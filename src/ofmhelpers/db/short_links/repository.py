@@ -235,7 +235,7 @@ class ShortLinkRepository(CachedRepository):
                     ).scalar_one_or_none()
                 planned = (
                     insert(ShortLinkRow)
-                    .values(link.model_dump(exclude={"creator"}))
+                    .values(link.model_dump(include=PlannedLink.row_fields()))
                     .values(
                         user_id=user_id,
                         provider=provider,
