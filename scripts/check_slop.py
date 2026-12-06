@@ -32,13 +32,9 @@ TELEMETRY_CALLS = frozenset(
         "logfire.exception",
     ),
 )
-TELEMETRY_METHODS = frozenset(("set_attribute", "set_attributes"))
 
 
 def is_telemetry(call: ast.Call) -> bool:
-    match call.func:
-        case ast.Attribute(attr=method) if method in TELEMETRY_METHODS:
-            return True
     return ast.unparse(call.func) in TELEMETRY_CALLS
 
 

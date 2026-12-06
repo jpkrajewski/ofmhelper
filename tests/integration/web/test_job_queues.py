@@ -1,6 +1,8 @@
 # Copyright (C) 2026 jpkrajewski
 
 import json
+import threading
+lazy from collections.abc import Iterator
 
 import logfire
 import pytest
@@ -184,16 +186,31 @@ def test_a_run_says_its_queue_how_long_it_waited_and_who_still_waits(
     assert chosen == {"func", "rq_job_id", "queue", "waited_s", "waiting"}
 
 
-def test_a_secret_in_a_jobs_arguments_never_reaches_its_run_span():
+@pytest.fixture
+def production_processors(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestExporter]:
+    configure = logfire.configure
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(telemetry.logfire, "configure", lambda **kw: seen.update(kw))
+    for name in ("instrument_sqlalchemy", "instrument_requests", "instrument_httpx"):
+        monkeypatch.setattr(telemetry.logfire, name, lambda: None)
+    monkeypatch.setattr(telemetry, "_configured", threading.Event())
+    telemetry.configure_telemetry("ascend-test")
     exporter = TestExporter()
-    logfire.configure(
+    production = seen["additional_span_processors"]
+    assert isinstance(production, list)
+    configure(
         send_to_logfire=False,
         console=False,
-        additional_span_processors=[
-            telemetry._Redactor(),
-            SimpleSpanProcessor(exporter),
-        ],
+        additional_span_processors=[*production, SimpleSpanProcessor(exporter)],
     )
+    yield exporter
+    configure(send_to_logfire=False, console=False)
+
+
+def test_a_secret_in_a_jobs_arguments_never_reaches_its_run_span(
+    production_processors: TestExporter,
+):
+    exporter = production_processors
     secret = "sk-" + "a1" * 20
     JobQueue(name=QueueName.MEDIA).put(worker_tasks.note_down, (secret,))
 

@@ -200,7 +200,6 @@ def test_generate_form_rejects(changes, message):
 
 
 def test_a_planned_link_writes_only_short_link_columns_it_has():
-    fields = PlannedLink.row_fields()
+    shared = set(PlannedLink.model_fields) & set(ShortLinkRow.__table__.c.keys())
 
-    assert fields <= set(ShortLinkRow.__table__.c.keys())
-    assert fields <= set(PlannedLink.model_fields)
+    assert PlannedLink.row_fields() == shared
